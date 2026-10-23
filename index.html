@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tiny Map</title>
+<meta name="description" content="Vẽ một khu trên bản đồ, dựng thành mô hình 3D từ OpenStreetMap và Open Buildings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<!--STYLES-->
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand">
+      <svg class="brand__logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21 7.5v9L12 21.5 3 16.5v-9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 12 21 7.5M12 12 3 7.5M12 12v9.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <b>Tiny Map</b>
+      <span class="brand__sub">Vẽ một khu, dựng thành mô hình 3D</span>
+    </div>
+    <div class="top__actions">
+      <button class="btn btn--ghost" id="btnExample" type="button">Ví dụ Khương Thượng</button>
+      <button class="btn btn--ghost" id="btnExamplePh" type="button" title="Quy hoạch phân khu KCN Phú Hà 1/2000: sử dụng đất, tim đường, đường sắt đô thị, đèn chiếu sáng">KCN Phú Hà</button>
+      <button class="btn btn--ghost" id="btnExampleQh" type="button" title="Nạp bản đồ quy hoạch QH03_SDD_84 và dựng cả khu">Ví dụ quy hoạch</button>
+      <button class="btn btn--ghost" id="btnFull" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span id="btnFullText">Toàn màn hình</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="panes" id="panes">
+    <!-- ===== Bản đồ 2D ===== -->
+    <section class="pane-map" id="paneMap" aria-label="Bản đồ để vẽ khu">
+      <div id="map"></div>
+      <div class="map-top">
+        <div class="search" id="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8"/></svg>
+          <input id="q" type="search" placeholder="Tìm địa chỉ, ngõ, địa điểm" autocomplete="off" aria-label="Tìm địa điểm">
+          <button class="search__clear" id="qClear" type="button" aria-label="Xoá tìm kiếm" hidden>×</button>
+          <kbd>/</kbd>
+          <ul class="results" id="results" role="listbox" hidden></ul>
+        </div>
+        <div class="tools" role="toolbar" aria-label="Công cụ vẽ">
+          <button class="tool" id="toolRect" type="button" title="Vẽ hình chữ nhật (kéo chuột)" aria-label="Vẽ hình chữ nhật">
+            <svg viewBox="0 0 24 24"><rect x="4.5" y="6.5" width="15" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          </button>
+          <button class="tool" id="toolPoly" type="button" title="Vẽ đa giác (bấm từng điểm, bấm đúp để xong)" aria-label="Vẽ đa giác">
+            <svg viewBox="0 0 24 24"><path d="M6 5.5 18 8l1.5 9.5-9 2L4.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="tool" id="toolShp" type="button" title="Nạp bản đồ quy hoạch / sử dụng đất (.zip Shapefile)" aria-label="Nạp bản đồ quy hoạch">
+            <svg viewBox="0 0 24 24"><path d="m12 4 8.5 4.5L12 13 3.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5M3.5 16.5 12 21l8.5-4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+          </button>
+          <input type="file" id="shpInput" accept=".zip,.shp,.dbf,.prj,.cpg,.shx" multiple hidden>
+          <button class="tool" id="toolClear" type="button" title="Xoá vùng đã vẽ" aria-label="Xoá vùng đã vẽ">
+            <svg viewBox="0 0 24 24"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="lu-legend card" id="luLegend" hidden>
+        <div class="lu-legend__head"><b id="luName">Quy hoạch</b><button type="button" id="luRemove" class="lu-x" aria-label="Bỏ bản đồ quy hoạch">×</button></div>
+        <label class="lu-legend__field">Cột loại đất <select id="luField" aria-label="Cột loại đất"></select></label>
+        <ul class="lu-legend__cats" id="luCats"></ul>
+        <label class="lu-legend__show"><input type="checkbox" id="luShow" checked> Hiện trên bản đồ</label>
+        <button type="button" class="btn btn--primary lu-whole" id="luWhole">Dựng cả khu</button>
+      </div>
+      <div class="drop-hint">Thả file quy hoạch (.zip Shapefile) vào đây</div>
+      <div class="map-zoom">
+        <button class="tool" id="mapIn" type="button" aria-label="Phóng to">+</button>
+        <button class="tool" id="mapOut" type="button" aria-label="Thu nhỏ">−</button>
+      </div>
+      <footer class="map-status">
+        <div class="map-status__text">
+          <div class="map-status__title"><span class="dot" id="stDot"></span><span id="stTitle">Chưa có vùng</span></div>
+          <div class="map-status__sub" id="stSub">Tìm hoặc phóng tới khu bạn muốn, rồi chọn công cụ vẽ ở trên.</div>
+        </div>
+        <button class="btn btn--primary" id="btnBuild" type="button" disabled>Dựng khu này</button>
+      </footer>
+    </section>
+
+    <div class="divider" id="divider" role="separator" aria-orientation="vertical" aria-label="Kéo để đổi độ rộng" tabindex="0"></div>
+
+    <!-- ===== Cảnh 3D ===== -->
+    <section class="pane-3d" id="pane3d" aria-label="Mô hình 3D">
+      <div id="viewport" class="viewport"></div>
+      <div id="labels" class="labels"></div>
+      <div id="tip" class="tip" hidden></div>
+
+      <div class="hud-tl">
+        <div class="card info" id="infoCard">
+          <div class="info__title" id="infoTitle">Đang chuẩn bị…</div>
+          <div class="info__line" id="infoLine">Mô hình sẽ hiện ở đây sau khi dựng.</div>
+          <div class="info__traffic" id="infoTraffic" hidden><span class="dot dot--ok"></span><span id="infoTrafficText"></span></div>
+          <div class="info__detail" id="infoDetail" hidden></div>
+        </div>
+        <button class="card weather" id="weatherCard" type="button" aria-expanded="false">
+          <span class="weather__icon" id="wxIcon"></span>
+          <span class="weather__temp" id="wxTemp">--°</span>
+          <span class="weather__text"><span id="wxText">Thời tiết</span><small id="wxWhen">—</small></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span class="weather__more" id="wxMore" hidden></span>
+        </button>
+      </div>
+
+      <div class="hud-tr card">
+        <button class="compass" id="compass" type="button" title="Quay về hướng Bắc">
+          <svg viewBox="0 0 24 24" id="compassIcon" aria-hidden="true"><path d="M12 3 15 12h-6z" fill="#ff5a4a"/><path d="M12 21 9 12h6z" fill="#cfd3da"/></svg>
+          <span><b id="cmpDeg">0° B</b><small id="cmpTilt">nghiêng 0°</small></span>
+        </button>
+        <span class="sep"></span>
+        <button class="tool tool--sm" id="btnTraffic" type="button" title="Lớp giao thông (mô phỏng)" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M5 16V11l2-4.5h10L19 11v5M5 16h14M5 16v2.5h2.5V16M16.5 16v2.5H19V16M7.5 12.5h.01M16.5 12.5h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <button class="tool tool--sm" id="btnUnder" type="button" title="Hạ tầng ngầm (ống nước, cống, cáp)" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24"><path d="M3 9h18M5 9v3M19 9v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 16h16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 0"/><circle cx="8" cy="16" r="1.6" fill="currentColor"/><circle cx="15" cy="17.5" r="1.2" fill="currentColor"/></svg>
+        </button>
+        <div class="tune">
+          <button class="tool tool--sm" id="btnTune" type="button" title="Mật độ nhà, cây, đèn" aria-haspopup="dialog" aria-expanded="false">
+            <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          </button>
+          <div class="tune__panel card" id="tunePanel" role="dialog" aria-label="Chỉnh mật độ" hidden>
+            <label class="tune__row" for="denHouse">
+              <span class="tune__head"><b>Mật độ nhà</b><output id="denHouseVal">70%</output></span>
+              <input type="range" id="denHouse" min="0" max="100" step="5" value="70">
+              <small>Lấp chỗ đất trống bằng nhà ống ước tính. 0 = chỉ nhà có trong OSM và Open Buildings.</small>
+            </label>
+            <label class="tune__row" for="denTree">
+              <span class="tune__head"><b>Cây xanh</b><output id="denTreeVal">75%</output></span>
+              <input type="range" id="denTree" min="0" max="100" step="5" value="75">
+              <small>Cây vỉa hè, ven sông, công viên và trong sân.</small>
+            </label>
+            <label class="tune__check" for="lampsOn"><input type="checkbox" id="lampsOn" checked> <span><b>Cột đèn đường</b><small>Sáng và toả quầng khi trời tối.</small></span></label>
+            <label class="tune__row" for="baseSel">
+              <span class="tune__head"><b>Nền bản đồ</b></span>
+              <select id="baseSel" class="tune__select"></select>
+              <small>Hiện quanh khu trong 3D và làm nền bản đồ 2D. Vùng ngoài khu không dựng 3D.</small>
+            </label>
+            <div class="tune__key">
+              <label for="customTiles"><b>Đường dẫn ô ảnh tuỳ chỉnh</b><small>Dạng XYZ có {x}, {y}, {z} (vd. máy chủ ảnh của bạn). Bạn tự chịu trách nhiệm về điều khoản của nguồn ảnh.</small></label>
+              <div class="tune__keyrow"><input id="customTiles" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/{z}/{x}/{y}.png"><button id="customSave" type="button" class="btn">Dùng</button></div>
+            </div>
+            <div class="tune__key">
+              <label for="googleKey"><b>Khoá Google Maps</b><small>Khoá Google Cloud đã bật Map Tiles API (cần bật thanh toán). Khác khoá Goong.</small></label>
+              <div class="tune__keyrow"><input id="googleKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"><button id="googleSave" type="button" class="btn">Lưu</button></div>
+              <small id="googleStatus"></small>
+            </div>
+            <div class="tune__key">
+              <label for="goongKey"><b>Khoá Goong</b><small>Tìm địa chỉ Việt Nam chi tiết (số nhà, ngõ) và tên phường. Để trống thì dùng Nominatim.</small></label>
+              <div class="tune__keyrow"><input id="goongKey" type="password" autocomplete="off" spellcheck="false" placeholder="REST API key"><button id="goongSave" type="button" class="btn">Lưu</button></div>
+              <small id="goongStatus"></small>
+            </div>
+          </div>
+        </div>
+        <div class="style-pick">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.6-.8 1.6-1.6 0-1.4-1.1-1.6-1.1-2.8 0-.9.7-1.6 1.6-1.6h2.1a4.3 4.3 0 0 0 4.3-4.3c0-3.7-3.8-6.7-8.5-6.7z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="10" r="1.2" fill="currentColor"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor"/><circle cx="16" cy="10" r="1.2" fill="currentColor"/></svg>
+          <select id="styleSel" aria-label="Phong cách hiển thị">
+            <option value="default">Mặc định</option>
+            <option value="pixel">Pixel</option>
+            <option value="illustration">Minh hoạ</option>
+            <option value="isometric">Isometric</option>
+          </select>
+        </div>
+        <button class="tool tool--sm" id="btnSound" type="button" title="Âm thanh phố" aria-pressed="false">
+          <svg viewBox="0 0 24 24" id="soundIcon"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m16 9.5 4 5m0-5-4 5" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+        <div class="dl">
+          <button class="tool tool--sm" id="btnDownload" type="button" title="Tải xuống" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          </button>
+          <div class="menu" id="dlMenu" role="menu" hidden>
+            <button type="button" role="menuitem" id="dlPng">Ảnh PNG</button>
+            <button type="button" role="menuitem" id="dlGlb">Mô hình 3D (.glb)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-r card card--col">
+        <button class="tool tool--sm" id="zIn" type="button" aria-label="Phóng to">+</button>
+        <button class="tool tool--sm" id="zOut" type="button" aria-label="Thu nhỏ">−</button>
+        <span class="sep sep--h"></span>
+        <button class="tool tool--sm" id="rotL" type="button" aria-label="Xoay trái"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2-5M5 4v4h4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+        <button class="tool tool--sm" id="rotR" type="button" aria-label="Xoay phải"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M19 4v4h-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+        <span class="sep sep--h"></span>
+        <button class="tool tool--sm" id="resetView" type="button" aria-label="Về góc nhìn ban đầu"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg></button>
+        <button class="tool tool--sm" id="full3d" type="button" aria-label="Mở rộng cảnh 3D"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+      </div>
+
+      <div class="progress card" id="progress" hidden aria-live="polite">
+        <div class="progress__head"><b>Đang dựng</b><span id="pgArea"></span></div>
+        <div class="progress__pct"><span id="pgPct">0</span><small>%</small></div>
+        <div class="progress__bar"><i id="pgBar"></i></div>
+        <ul class="progress__steps">
+          <li id="pgOsm"><span class="st"></span><span class="nm">OpenStreetMap</span><span class="vl"></span></li>
+          <li id="pgOb"><span class="st"></span><span class="nm">Open Buildings</span><span class="vl"></span></li>
+          <li id="pgMerge"><span class="st"></span><span class="nm">Ghép dữ liệu</span><span class="vl"></span></li>
+          <li id="pgBuild"><span class="st"></span><span class="nm">Dựng mô hình</span><span class="vl"></span></li>
+        </ul>
+        <details class="progress__log"><summary>Chi tiết</summary><ol id="pgLog"></ol></details>
+      </div>
+
+      <div class="timebar card">
+        <button class="play" id="btnPlay" type="button" aria-label="Chạy thời gian" aria-pressed="false">
+          <svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5.5v13l10-6.5z" fill="currentColor"/></svg>
+        </button>
+        <div class="timebar__now"><b id="tClock">12:00</b><small id="tDesc">—</small></div>
+        <div class="timebar__track">
+          <input type="range" id="tSlider" min="0" max="1439" step="1" value="720" aria-label="Giờ trong ngày">
+          <div class="ticks"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>
+        </div>
+        <label class="timebar__date"><input type="date" id="tDate" aria-label="Ngày"></label>
+      </div>
+
+      <div class="chunk-pill" id="chunkPill" hidden></div>
+      <div class="map-attr" id="mapAttr" hidden></div>
+      <button class="credits-btn" id="creditsBtn" type="button" aria-label="Nguồn dữ liệu">i</button>
+      <div class="credits card" id="credits" hidden>
+        Dữ liệu: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) qua Overpass API ·
+        Open Buildings: Google (CC BY 4.0) và Microsoft (ODbL), bản gộp của <a href="https://source.coop/vida/google-microsoft-open-buildings" target="_blank" rel="noopener">VIDA</a> trên source.coop ·
+        Địa danh: Nominatim, <a href="https://goong.io" target="_blank" rel="noopener">Goong</a> (khi có khoá) · Thời tiết: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.
+        Chiều cao nhà không có trong dữ liệu được ước tính. Mật độ xe và lớp giao thông là mô phỏng theo giờ.
+      </div>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" hidden></div>
+</div>
+<!--SCRIPT-->
+</body>
+</html>

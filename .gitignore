@@ -1,0 +1,7 @@
+node_modules/
+test/fixtures/
+.env
+
+.playwright-mcp/
+dist/
+*.zip
