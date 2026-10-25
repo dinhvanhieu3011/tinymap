@@ -2,6 +2,7 @@
 import { makeSim } from './sim.js';
 import { eventCache, diffEvents, applyStates, mergeLive, setState } from './events.js';
 import { Hud } from './hud.js';
+import { makeEditor } from './editor.js';
 import { fromGeoJSON } from '../landuse.js';
 import { weatherText } from '../sources/weather.js';
 import { bboxOf } from '../geo.js';
@@ -32,7 +33,7 @@ export function weatherLine(weather, t, storage = globalThis.localStorage, live 
 }
 
 /**
- * opts: { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather?, onLayout?(on), camImg?{ cam1: dataURL… } }
+ * opts: { world, store, rec, proj, infra, sites, lat, lon, onRebuild, onReplace?(rec), getWeather?, onLayout?(on), camImg?{ cam1: dataURL… } }
  * onLayout(true/false): main.js ẩn/hiện bảng cũ + bản đồ 2D.
  * onClock(t | null): main.js đặt đồng hồ ngày/đêm 3D theo t (ms UTC) khi tua lại; null = về giờ thật.
  */
@@ -64,7 +65,7 @@ export const zoneOf = key => String(key).match(/^[A-ZĐ]+/i)?.[0].toUpperCase() 
 
 export function enterTwin(opts) {
   exitTwin();
-  const { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather = () => null, onLayout, onClock, camImg = {} } = opts;
+  const { world, store, rec, proj, infra, sites, lat, lon, onRebuild, onReplace, getWeather = () => null, onLayout, onClock, camImg = {} } = opts;
   const features = fromGeoJSON(rec.name || rec.id, rec.features).features;
   const sim = makeSim({ features, keyField: rec.keyField, overrides: rec.overrides, infra, sites, seed: rec.id, lat, lon, field: rec.field });
   const host = document.getElementById('twinHud');
@@ -135,7 +136,7 @@ export function enterTwin(opts) {
   }
 
   const twin = {
-    sim, rec, store, proj, world, onRebuild, selected: null, module: 'overview',
+    sim, rec, store, proj, world, onRebuild, onReplace, selected: null, module: 'overview',
     get events() { return events; },
     setModule(name) { twin.module = name; hud.setModule(name); if (lastSnap) refreshTint(lastSnap); },
     /** t: ms UTC để tua lại; null = về trực tiếp. */
@@ -149,7 +150,9 @@ export function enterTwin(opts) {
       if (on && timeAt == null) twin.setTime(Date.now() - 24 * HOUR);
       playing = !!on; hud.setReplay(timeAt, Date.now(), playing);
     },
-    selectLot(key) { twin.selected = key; refreshPins(); }, // Task 9: thẻ lô
+    /** Chọn lô: ghim + thẻ lô; b = công trình đã bấm (form rút gọn đổi mẫu riêng nó). */
+    selectLot(key, b = null) { twin.selected = key; refreshPins(); editor.showLot(key, b); },
+    openCatalog() { editor.openCatalog(); },
     flyLevel, lotCenter,
     destroy() { exitTwin(); },
   };
@@ -165,8 +168,11 @@ export function enterTwin(opts) {
     onLive: () => twin.setTime(null),
     onPlay: () => twin.setPlaying(!playing),
     onExit: exitTwin,
+    onCatalog: () => twin.openCatalog(),
   });
   twin.hud = hud;
+  const editor = makeEditor(twin, host);
+  twin.editor = editor;
   const showCam = c => c && hud.setCamera({ id: c.id, name: c.name, src: camImg[c.img] });
   showCam(sites?.cameras?.[0]);
   /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên). */
@@ -205,6 +211,7 @@ export function enterTwin(opts) {
       months = [0.8, 0.85, 0.89, 0.93, 0.97, 1].map(k => k * snap.lease.occupancyPct);
     }
     hud.render(snap, events, { lots: sim.lots, hist, months, sites });
+    editor.render(snap);
     hud.setReplay(timeAt, Date.now(), playing);
     refreshTint(snap);
     refreshPins();
@@ -212,12 +219,15 @@ export function enterTwin(opts) {
   }
 
   const onKey = e => {
-    if (e.key !== 'Escape' || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+    if (e.key !== 'Escape') return;
+    if (editor.close()) { e.preventDefault(); return; } // Esc đóng form → thẻ lô → bảng cấu hình trước, lần sau mới thoát
+    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
     if (hud.camBig) hud.setCamBig(false); // Esc thu camera phóng to trước, lần sau mới thoát twin
     else hud.cb.onExit();
   };
   document.addEventListener('keydown', onKey);
-  world.onLotPick = key => { twin.selectLot(key); return true; };
+  world.onLotPick = (key, sx, sy, b) => { twin.selectLot(key, b); return true; };
+  twin.refresh = () => tick();
   onLayout?.(true);
   tick();
   // phát tua: 1 giờ / 2 giây, tới hiện tại thì về trực tiếp

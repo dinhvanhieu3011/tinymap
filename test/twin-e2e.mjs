@@ -234,6 +234,69 @@ await page.click('#twinExit');
 assert.ok(await page.$eval('#twinHud', e => e.hidden), 'nút Thoát twin không chạy');
 assert.equal(await page.$$eval('.pin', e => e.length), 0, 'ghim còn sau khi thoát');
 
+// Task 9: thẻ lô → Sửa → số tầng 6 + "Trống" → Lưu ⇒ điện 0; tải lại vẫn giữ; bảng cấu hình mẫu có ảnh
+await page.click('#btnTwin');
+await page.waitForSelector('#twinHud:not([hidden]) .twin-panel');
+await page.waitForTimeout(1200);
+// CN-01 vốn "Trống" trong sim ⇒ lấy lô CN đang chạy đầu tiên để thấy điện về 0
+const LOT = await page.evaluate(() => { const tw = window.__twin, s = tw.hud.last[0]; return tw.sim.lots.find(l => l.key.startsWith('CN') && s.lots[l.key].powerMW > 0).key; });
+await page.evaluate(k => window.__twin.selectLot(k), LOT);
+await page.waitForTimeout(1100);
+const card0 = await page.evaluate(() => ({ title: document.querySelector('.twin-lotcard h3').textContent, rows: document.querySelectorAll('.twin-lotcard .twin-row').length, mw: +document.querySelector('.twin-lotcard [data-mw]').dataset.mw }));
+console.log('lot card', LOT, JSON.stringify(card0));
+assert.ok(card0.title === 'Lô ' + LOT && card0.rows >= 12 && card0.mw > 0, 'thẻ lô thiếu');
+await page.screenshot({ path: `${OUT}/twin-lotcard.png` });
+await page.click('.twin-lotcard .ed-actions .twin-btn');
+await page.selectOption('.ed-form select', 'vacant');
+await page.fill('.ed-form input[type=number]', '6');
+await page.waitForFunction(() => document.querySelectorAll('.ed-form img[src^="data:image/jpeg"]').length >= 5, null, { timeout: 90000 });
+await page.screenshot({ path: `${OUT}/twin-lotform.png` });
+await page.click('.ed-form .ed-save');
+await page.waitForTimeout(2500); // tick + dựng lại cảnh
+const saved = await page.evaluate(k => ({
+  mw: +document.querySelector('.twin-lotcard [data-mw]').dataset.mw, st: [...document.querySelectorAll('.twin-lotcard .twin-row')].find(r => r.firstChild.textContent === 'Trạng thái').lastChild.textContent,
+  ov: window.__twin.rec.overrides[k], maxH: Math.max(0, ...window.__twin.world.buildings.filter(b => b.lot === k && b.levels === 6).map(b => b.height)),
+}), LOT);
+console.log('saved', JSON.stringify(saved));
+assert.ok(saved.mw === 0 && saved.st === 'Trống', 'điện chưa về 0 sau khi đặt Trống');
+assert.ok(saved.ov.status === 'vacant' && saved.ov.levels === 6, 'chưa ghi overrides');
+assert.ok(saved.maxH >= 6 * 3.2, 'chưa dựng lại số tầng');
+// bấm một nhà ⇒ form rút gọn, đổi mẫu riêng công trình đó
+const obj = await page.evaluate(k => { const tw = window.__twin, b = tw.world.buildings.find(x => x.lot === k && x.kind === 'factory'); tw.selectLot(k, b); return b.id; }, LOT);
+await page.click('.ed-obj .ed-tile:has-text("Kho")');
+await page.click('.ed-obj .twin-btn');
+await page.waitForTimeout(2000);
+const objR = await page.evaluate(({ k, id }) => ({ ov: window.__twin.rec.overrides[k].objects, b: window.__twin.world.buildings.find(x => x.id === id) }), { k: LOT, id: obj });
+console.log('object', obj, JSON.stringify(objR.ov), objR.b.kind);
+assert.ok(objR.ov[obj].house === 'kho' && objR.b.kind === 'warehouse', 'mẫu riêng công trình chưa áp');
+await page.screenshot({ path: `${OUT}/twin-object.png` });
+// Esc đóng thẻ trước, twin vẫn mở
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+assert.ok(await page.$eval('.twin-lotcard', e => e.hidden) && await page.$eval('#twinHud', e => !e.hidden), 'Esc thoát twin khi thẻ lô đang mở');
+// bảng cấu hình mẫu
+await page.click('#twinCatalogBtn');
+await page.waitForFunction(() => document.querySelectorAll('.twin-catalog img[src^="data:image/jpeg"]').length >= 5, null, { timeout: 90000 });
+const cat = await page.evaluate(() => ({ imgs: document.querySelectorAll('.twin-catalog img[src^="data:image/jpeg"]').length, rows: document.querySelectorAll('.ed-catrow').length,
+  scroll: document.documentElement.scrollWidth <= innerWidth }));
+console.log('catalog', JSON.stringify(cat));
+assert.ok(cat.imgs >= 5 && cat.rows >= 5 && cat.scroll, 'bảng cấu hình thiếu ảnh/hàng');
+await page.screenshot({ path: `${OUT}/twin-catalog.png` });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+assert.ok(await page.$eval('.twin-catalog', e => e.hidden) && await page.$eval('#twinHud', e => !e.hidden), 'Esc không đóng bảng cấu hình trước');
+// tải lại trang, vào twin: chỉnh tay còn nguyên
+await page.reload();
+await page.click('#btnExamplePh');
+await page.waitForSelector('#twinHud:not([hidden]) .twin-panel', { timeout: 120000 });
+await page.waitForTimeout(1500);
+const after9 = await page.evaluate(k => ({
+  st: window.__twin.sim.lots.find(l => l.key === k).status, mw: window.__twin.hud.last[0].lots[k].powerMW,
+  maxH: Math.max(0, ...window.__twin.world.buildings.filter(b => b.lot === k && b.levels === 6).map(b => b.height)),
+}), LOT);
+console.log('after reload', JSON.stringify(after9));
+assert.ok(after9.st === 'vacant' && after9.mw === 0 && after9.maxH >= 6 * 3.2, 'chỉnh tay mất sau tải lại');
+
 assert.deepEqual(real(), [], 'lỗi console');
 await browser.close();
 console.log('twin e2e: PASS');

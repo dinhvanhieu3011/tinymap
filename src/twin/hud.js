@@ -101,7 +101,7 @@ const h = (tag, cls, text, parent) => {
 const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 
 export class Hud {
-  constructor(host, { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onLive, onPlay, onExit, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
+  constructor(host, { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onLive, onPlay, onExit, onCatalog, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
     this.host = host;
     this.cb = { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onLive, onPlay, onExit };
     host.replaceChildren();
@@ -146,6 +146,7 @@ export class Hud {
       tog.textContent = off ? 'Hiện bảng' : 'Ẩn bảng';
       onTogglePanels?.(!off);
     });
+    if (onCatalog) { const b = h('button', 'twin-btn', 'Cấu hình mẫu', tools); b.type = 'button'; b.id = 'twinCatalogBtn'; b.addEventListener('click', () => onCatalog()); }
     if (onTour) { const b = h('button', 'twin-btn', '▶ Tự chạy', tools); b.type = 'button'; b.addEventListener('click', () => onTour()); }
     const ex = h('button', 'twin-btn twin-btn--exit', 'Thoát twin', tools);
     ex.type = 'button'; ex.id = 'twinExit';
