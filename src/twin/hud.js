@@ -19,7 +19,8 @@ export const EV_STATE = { new: 'Mới', ack: 'Đã tiếp nhận', done: 'Đã x
 /** Thanh tua: giá trị −288..0, mỗi nấc 5 phút tính lùi từ mốc 5 phút gần nhất ≤ now; 0 = trực tiếp (null). */
 export const STEP = 5 * 60e3, SPAN = 288;
 export const sliderToTime = (v, now) => (v >= 0 ? null : Math.floor(now / STEP) * STEP + Math.max(-SPAN, v) * STEP);
-export const timeToSlider = (t, now) => (t == null ? 0 : Math.max(-SPAN, Math.min(0, Math.round((t - Math.floor(now / STEP) * STEP) / STEP))));
+// đang tua thì luôn ≤ −1 (không rơi về nấc trực tiếp khi t sát hiện tại)
+export const timeToSlider = (t, now) => (t == null ? 0 : Math.max(-SPAN, Math.min(-1, Math.floor((t - Math.floor(now / STEP) * STEP) / STEP))));
 export const LEVELS = [['site', 'Toàn khu'], ['zone', 'Phân khu'], ['lot', 'Lô']];
 
 const top = (obj, f, n) => Object.entries(obj).map(([k, v]) => [k, f(v)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, n);

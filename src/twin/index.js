@@ -1,6 +1,6 @@
 // Chế độ twin (trung tâm điều hành KCN Phú Hà): sim + dòng cảnh báo + HUD big screen, cập nhật mỗi giây.
 import { makeSim } from './sim.js';
-import { eventCache, diffEvents, applyStates, mergeLive } from './events.js';
+import { eventCache, diffEvents, applyStates, mergeLive, setState } from './events.js';
 import { Hud } from './hud.js';
 import { fromGeoJSON } from '../landuse.js';
 import { weatherText } from '../sources/weather.js';
@@ -72,11 +72,11 @@ export function enterTwin(opts) {
   const window6h = eventCache(sim), states = new Map(); // states: id → 'ack' | 'done' do người dùng đặt, sống qua tua lại
   /** Cảnh báo 6 giờ trước t (lưới phút), kèm trạng thái đã đặt. */
   const eventsAt = t => { const m = Math.floor(t / MIN) * MIN; return applyStates(window6h(m - 6 * HOUR, m), states); };
-  let live = [], events = live;
-  /** Về trực tiếp: bù sự kiện đã xảy ra trong lúc tua (gộp, bỏ trùng id), tick đầu chỉ diff từ phút hiện tại. */
+  let live = [], events = live, leftAt = -Infinity; // leftAt: nhịp trực tiếp cuối trước khi tua
+  /** Về trực tiếp: giữ nguyên danh sách cũ, chỉ bù chuyển trạng thái xảy ra sau leftAt; tick đầu diff từ phút hiện tại. */
   function goLive() {
     const now = Date.now(), m = Math.floor(now / MIN) * MIN;
-    live = mergeLive(applyStates(live, states), eventsAt(now)).slice(-MAX_EVENTS);
+    live = mergeLive(applyStates(live, states), eventsAt(now), leftAt).slice(-MAX_EVENTS); // trạng thái đặt lúc tua áp lại cho bản trực tiếp
     events = live; prev = sim.snapshot(m);
   }
   goLive(); // dải cảnh báo có sẵn nội dung khi mở
@@ -141,7 +141,7 @@ export function enterTwin(opts) {
     /** t: ms UTC để tua lại; null = về trực tiếp. */
     setTime(t) {
       if (t == null || t >= Date.now()) { if (timeAt == null) return; timeAt = null; playing = false; goLive(); onClock?.(null); }
-      else { timeAt = t; events = eventsAt(t); onClock?.(t); }
+      else { if (timeAt == null) leftAt = prev?.t ?? Date.now(); timeAt = t; events = eventsAt(t); onClock?.(t); }
       histHour = -1; tick();
     },
     /** Phát tua (1 giờ / 2 giây); đang trực tiếp thì phát từ 24 giờ trước. */
@@ -159,7 +159,7 @@ export function enterTwin(opts) {
     onModule: name => twin.setModule(name),
     onLevel: (level, zone) => flyLevel(level, zone),
     onEvent: e => focusEvent(e),
-    onEventDone: e => { states.set(e.id, 'done'); pinSig = null; refreshPins(); },
+    onEventDone: e => { setState(states, e, 'done'); pinSig = null; refreshPins(); },
     onTogglePanels: () => {},
     onSeek: t => twin.setTime(t),
     onLive: () => twin.setTime(null),
@@ -172,7 +172,7 @@ export function enterTwin(opts) {
   /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên). */
   function focusEvent(e) {
     const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);
-    if (e.state === 'new') { e.state = 'ack'; states.set(e.id, 'ack'); }
+    if (e.state === 'new') { e.state = 'ack'; setState(states, e, 'ack'); }
     hud.showEvent(e);
     if (!xy) return Promise.resolve();
     showCam(nearestCamera(sites?.cameras, xy, proj.toXY));

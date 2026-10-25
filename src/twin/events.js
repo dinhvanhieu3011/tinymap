@@ -50,7 +50,7 @@ export function eventCache(sim, stepMs = 60000) {
   const diffs = new Map();
   return (t0, t1) => {
     let prev = sim.snapshot(t0);
-    const out = diffEvents(null, prev);
+    const out = diffEvents(null, prev).map(e => ({ ...e, seed: true })); // seed: đang vượt từ trước t0 (id mang phút t0, không ổn định)
     for (let t = t0 + stepMs; t <= t1; t += stepMs) {
       let d = diffs.get(t);
       if (!d) {
@@ -71,13 +71,24 @@ export function eventCache(sim, stepMs = 60000) {
 const shiftId = (id, d) => id.replace(/-?\d+$/, m => String(+m + d));
 const prevMinuteId = id => shiftId(id, -1);
 
-/** Sao chép sự kiện, gắn trạng thái người dùng đã đặt (states: id → 'ack' | 'done'; tra cả id lệch ±1 phút), để sống qua tua lại. */
-export const applyStates = (list, states) => list.map(e => ({ ...e, state: states.get(e.id) ?? states.get(shiftId(e.id, -1)) ?? states.get(shiftId(e.id, 1)) ?? e.state }));
+/** Khoá chỗ của sự kiện (bỏ phút): 'kind:lô|điểm'. */
+export const placeKey = e => `${e.kind}:${e.at.lot ?? e.at.site}`;
+/** Ghi trạng thái người dùng đặt: theo id, và theo chỗ cho sự kiện seed của cửa sổ tua. */
+export function setState(states, e, st) { states.set(e.id, st); states.set('@' + placeKey(e), st); }
 
-/** Gộp sự kiện trực tiếp cũ (old, giữ nguyên) với bản dựng lại (fresh): bỏ bản dựng lại trùng id hoặc trùng id phút trước. */
-export function mergeLive(old, fresh) {
+/**
+ * Sao chép sự kiện, gắn trạng thái đã đặt (tra id, id lệch ±1 phút; seed thì tra theo chỗ), để sống qua tua lại.
+ * ponytail: seed tra theo chỗ nên trạng thái của lần vượt cũ ở cùng chỗ có thể dính sang; cần chính xác thì dò ngược lúc bắt đầu vượt.
+ */
+export const applyStates = (list, states) => list.map(e => ({ ...e, state: states.get(e.id) ?? states.get(shiftId(e.id, -1)) ?? states.get(shiftId(e.id, 1)) ?? (e.seed && states.get('@' + placeKey(e))) ?? e.state }));
+
+/**
+ * Gộp danh sách trực tiếp cũ (old, giữ nguyên) với bản dựng lại (fresh): chỉ lấy chuyển trạng thái thật sau `since`
+ * (lúc rời trực tiếp — seed của cửa sổ dựng lại có t = đầu cửa sổ nên bị loại), bỏ trùng id hoặc id phút trước.
+ */
+export function mergeLive(old, fresh, since = -Infinity) {
   const have = new Set(old.map(e => e.id));
-  return [...old, ...fresh.filter(f => !have.has(f.id) && !have.has(prevMinuteId(f.id)))].sort((a, b) => a.t - b.t);
+  return [...old, ...fresh.filter(f => f.t > since && !have.has(f.id) && !have.has(prevMinuteId(f.id)))].sort((a, b) => a.t - b.t);
 }
 
 /** Chạy diffEvents trên [t0, t1] (cho tua lại và mở màn). */

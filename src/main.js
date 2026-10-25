@@ -226,6 +226,7 @@ async function startTwin() {
     world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin, camImg: { cam1, cam2, cam3, cam4 },
     lat: c.lat, lon: c.lon, onRebuild: rebuildScene, getWeather: () => state.weather,
     onClock(t) { // twin tua lại: ngày/đêm + xe theo t; null = về giờ thật
+      if (state.playing) $('btnPlay').click(); // dừng vòng ngày/đêm tự chạy, không thì onFrame ghi đè giờ tua
       if (t == null) initClock();
       else {
         const d = new Date(t + state.tzOffsetH * 3600e3);

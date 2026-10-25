@@ -91,7 +91,9 @@ const fly = await page.evaluate(async () => {
   return { ms: performance.now() - t0, dx: Math.hypot(tg.x - x, -tg.z - y) };
 });
 console.log('flyTo', JSON.stringify(fly));
-assert.ok(fly.ms < 2000 && fly.dx < 1, 'flyTo chậm hoặc lệch');
+// thời gian thật dưới SwiftShader (~0,5 s/khung) dao động, kể cả bản trước Task 8 ⇒ chỉ chặn treo; kiểm tra chính là tới đúng chỗ
+assert.ok(fly.dx < 1, 'flyTo lệch');
+assert.ok(fly.ms <= 5000, 'flyTo treo');
 await page.click('.twin-levels [data-level="zone"]');
 await page.waitForTimeout(1400);
 await page.screenshot({ path: `${OUT}/twin-zone.png` });
@@ -138,7 +140,14 @@ await page.click('.twin-evcard .twin-btn');
 assert.equal(await page.textContent('.twin-evcard__state'), 'Đã xử lý');
 assert.ok(await page.evaluate(id => window.__twin.events.find(e => e.id === id).state === 'done', pick.id));
 
-// Task 8: tua về 02:00 hôm nay (giờ VN) ⇒ điện mặt trời 0, viền hổ phách + "XEM LẠI 02:00", đồng hồ 3D theo; "Trực tiếp" ⇒ về giờ máy
+// Task 8: đếm sự kiện theo loại+chỗ trước vòng tua (để so sau "Trực tiếp")
+const byPlace = () => page.evaluate(() => {
+  const c = {};
+  for (const e of window.__twin.events) { const k = e.kind + ':' + (e.at.lot ?? e.at.site); c[k] = (c[k] || 0) + 1; }
+  return c;
+});
+const before = await byPlace(), pickT = await page.evaluate(id => window.__twin.events.find(e => e.id === id).t, pick.id);
+// tua về 02:00 hôm nay (giờ VN) ⇒ điện mặt trời 0, viền hổ phách + "XEM LẠI 02:00", đồng hồ 3D theo; "Trực tiếp" ⇒ về giờ máy
 const seek = async t => page.$eval('.twin-seek', (el, t) => {
   const now = Date.now(), step = 300e3;
   el.value = String(Math.round((t - Math.floor(now / step) * step) / step));
@@ -161,11 +170,14 @@ assert.ok(rp.tag === 'XEM LẠI 02:00' && rp.amber, 'thiếu nhãn/viền XEM L�
 assert.ok(rp.clock.startsWith('02:00') && rp.clock3d === '02:00', 'đồng hồ HUD/3D không theo giờ tua');
 assert.equal(rp.late, 0, 'danh sách cảnh báo có sự kiện sau giờ tua');
 await page.screenshot({ path: `${OUT}/twin-replay.png` });
-// tua gần hiện tại: sự kiện đã "Đã xử lý" vẫn giữ trạng thái
-await seek(Date.now() - 5 * 60e3);
+// tua tới ngay sau sự kiện đã chọn: vẫn "Đã xử lý"
+await seek(pickT + 5 * 60e3);
 await page.waitForTimeout(300);
-const kept = await page.evaluate(id => window.__twin.events.find(e => e.id === id)?.state ?? 'absent', pick.id);
-assert.ok(kept === 'done' || kept === 'absent', 'trạng thái sự kiện mất khi tua: ' + kept);
+const kept = await page.evaluate(({ id, t }) => {
+  const [kind, site] = id.split(':'); // sự kiện dựng lại cho cửa sổ tua có thể lệch phút trong id ⇒ tìm theo loại+chỗ quanh t
+  return window.__twin.events.find(e => e.kind === kind && (e.at.lot ?? e.at.site) === site && (e.seed || Math.abs(e.t - t) <= 120e3))?.state ?? 'absent';
+}, { id: pick.id, t: pickT });
+assert.equal(kept, 'done', 'trạng thái sự kiện mất khi tua');
 // phát: 1 giờ / 2 giây
 await seek(Date.now() - 20 * 3600e3);
 const p0 = await page.evaluate(() => window.__twin.hud.last[0].t);
@@ -184,6 +196,10 @@ const lv = await page.evaluate(id => {
   return { tag: document.querySelector('.twin-replay-tag').hidden, amber: document.getElementById('twinHud').classList.contains('twin--replay'),
     diff: Math.min(diff, 1440 - diff), dup: ids.length - new Set(ids).size, st: window.__twin.events.find(e => e.id === id)?.state };
 }, pick.id);
+// điều kiện kéo dài (KNK bắt buộc không bao giờ đổi) phải giữ đúng số; chỗ khác chỉ được thêm chuyển trạng thái thật lúc tua (≤ 1)
+const after = await byPlace(), grew = Object.keys(before).filter(k => (after[k] ?? 0) > before[k] + (k.startsWith('mandatory:') ? 0 : 1));
+console.log('places grew', JSON.stringify(grew));
+assert.deepEqual(grew, [], 'sự kiện kéo dài bị nhân đôi sau vòng tua');
 console.log('live', JSON.stringify(lv));
 assert.ok(lv.tag && !lv.amber, 'nhãn XEM LẠI còn sau Trực tiếp');
 assert.ok(lv.diff < 2, 'đồng hồ HUD lệch giờ máy');

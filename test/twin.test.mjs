@@ -323,7 +323,7 @@ test('nearestCamera: camera gần nhất theo khoảng cách phẳng', async () 
   assert.equal(nearestCamera([], [0, 0], toXY), null);
 });
 
-import { eventCache, applyStates, mergeLive } from '../src/twin/events.js';
+import { eventCache, applyStates, mergeLive, setState } from '../src/twin/events.js';
 import { sliderToTime, timeToSlider, STEP, SPAN } from '../src/twin/hud.js';
 
 test('eventCache khớp eventsBetween, kể cả khi cửa sổ trượt', () => {
@@ -346,6 +346,24 @@ test('mergeLive: bù sự kiện lúc tua, bỏ trùng id và trùng lệch 1 ph
   assert.deepEqual(mergeLive(old, fresh).map(e => e.id), ['gate:gate:10', 'wwtp:xlnt:20', 'camera:C-01:30']);
 });
 
+test('trực tiếp → tua → trực tiếp: điều kiện kéo dài không nhân đôi, giữ Đã xử lý; bù chuyển trạng thái lúc tua', () => {
+  const M = 60e3, T = 1000 * M, off = t => (t >= T + 20 * M ? ['C-07'] : []);
+  const sim = { snapshot: t => fake(t, { ghg: { mandatory: ['CN-05'] }, security: { offline: off(t), smoke: [] } }) };
+  const win = eventCache(sim), states = new Map(), at = t => applyStates(win(t - 360 * M, t), states);
+  let live = at(T); // mở twin
+  const k = placeKey => live.filter(e => e.kind === placeKey).length;
+  assert.equal(k('mandatory'), 1);
+  setState(states, live.find(e => e.kind === 'mandatory'), 'done');
+  const leftAt = T + 10 * M; // rời trực tiếp
+  assert.equal(at(T + 5 * M).find(e => e.kind === 'mandatory').state, 'done', 'seed của cửa sổ tua giữ trạng thái');
+  live = mergeLive(applyStates(live, states), at(T + 30 * M), leftAt); // về trực tiếp
+  assert.equal(k('mandatory'), 1);
+  assert.equal(live.find(e => e.kind === 'mandatory').state, 'done');
+  assert.equal(k('camera'), 1, 'thiếu sự kiện xảy ra lúc tua');
+  live = mergeLive(applyStates(live, states), at(T + 50 * M), T + 40 * M); // vòng thứ hai
+  assert.deepEqual([k('mandatory'), k('camera')], [1, 1]);
+});
+
 test('thanh tua: nấc 5 phút, 24 giờ, 0 = trực tiếp', () => {
   const now = Date.UTC(2026, 9, 25, 3, 17, 42);
   assert.equal(sliderToTime(0, now), null);
@@ -354,6 +372,7 @@ test('thanh tua: nấc 5 phút, 24 giờ, 0 = trực tiếp', () => {
   assert.equal(sliderToTime(-SPAN, now), Date.UTC(2026, 9, 24, 3, 15));
   assert.equal(sliderToTime(-999, now), sliderToTime(-SPAN, now));
   for (const v of [-1, -37, -SPAN]) assert.equal(timeToSlider(sliderToTime(v, now), now), v);
+  assert.equal(timeToSlider(now - 60e3, now), -1, 'tua sát hiện tại không rơi về nấc trực tiếp');
   assert.equal(timeToSlider(now - 48 * 3600e3, now), -SPAN);
   assert.equal(STEP, 300e3);
 });
