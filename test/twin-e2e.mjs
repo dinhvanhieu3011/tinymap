@@ -297,6 +297,35 @@ const after9 = await page.evaluate(k => ({
 console.log('after reload', JSON.stringify(after9));
 assert.ok(after9.st === 'vacant' && after9.mw === 0 && after9.maxH >= 6 * 3.2, 'chỉnh tay mất sau tải lại');
 
+// Task 10: Tự chạy (điểm dừng rút ngắn qua móc kiểm thử) — đổi module, chạm chuột ⇒ dừng; Esc dừng trước khi thoát; phím H ẩn bảng
+const mod = () => page.evaluate(() => window.__twin.module);
+await page.evaluate(() => { window.__twin.tourMs = 1500; });
+await page.click('#twinTourBtn');
+assert.equal(await page.textContent('#twinTourBtn'), '■ Dừng');
+await page.waitForFunction(() => window.__twin.module !== 'overview', null, { timeout: 10000 });
+await page.waitForFunction(() => window.__twin.module === 'lease' && !document.querySelector('.twin-lotcard').hidden, null, { timeout: 15000 });
+await page.screenshot({ path: `${OUT}/twin-tour.png` });
+await page.mouse.click(683, 470);
+const m0 = await mod();
+await page.waitForTimeout(2000);
+assert.ok(await mod() === m0 && !(await page.evaluate(() => window.__twin.touring)), 'chạm chuột không dừng tour');
+assert.equal(await page.textContent('#twinTourBtn'), '▶ Tự chạy');
+await page.click('#twinTourBtn');
+await page.waitForTimeout(500);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+assert.ok(!(await page.evaluate(() => window.__twin.touring)) && await page.$eval('#twinHud', e => !e.hidden), 'Esc không dừng tour / thoát twin luôn');
+await page.keyboard.press('h');
+const bare = await page.evaluate(() => ({
+  on: document.getElementById('twinHud').classList.contains('twin--bare'), panel: !!document.querySelector('.twin-panel')?.offsetParent,
+  alarms: getComputedStyle(document.querySelector('.twin-alarms')).visibility, clock: !!document.querySelector('.twin-clock').offsetParent, title: !!document.querySelector('.twin-title').offsetParent,
+}));
+console.log('bare', JSON.stringify(bare));
+assert.ok(bare.on && !bare.panel && bare.alarms === 'hidden' && bare.clock && bare.title, 'phím H không ẩn bảng');
+await page.screenshot({ path: `${OUT}/twin-bare.png` });
+await page.keyboard.press('h');
+assert.ok(await page.$eval('#twinHud', e => !e.classList.contains('twin--bare')) && await page.$eval('.twin-panel', e => !!e.offsetParent), 'phím H không hiện lại bảng');
+
 assert.deepEqual(real(), [], 'lỗi console');
 await browser.close();
 console.log('twin e2e: PASS');

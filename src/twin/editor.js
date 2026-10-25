@@ -297,8 +297,10 @@ export function makeEditor(twin, host) {
   }
 
   return {
-    showLot, openCatalog, render,
+    showLot, openCatalog, render, closeLot: closeCard,
     get open() { return !card.hidden || !catPanel.hidden; },
+    /** Đang mở form sửa / bảng cấu hình (phím tắt H tạm tắt). */
+    get editing() { return !card.hidden && !form.hidden || !catPanel.hidden; },
     /** Esc: đóng form → thẻ → bảng; true nếu vừa đóng gì đó. */
     close() {
       if (!form.hidden) { form.hidden = true; editBtn.hidden = false; return true; }

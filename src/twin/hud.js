@@ -147,7 +147,8 @@ export class Hud {
       onTogglePanels?.(!off);
     });
     if (onCatalog) { const b = h('button', 'twin-btn', 'Cấu hình mẫu', tools); b.type = 'button'; b.id = 'twinCatalogBtn'; b.addEventListener('click', () => onCatalog()); }
-    if (onTour) { const b = h('button', 'twin-btn', '▶ Tự chạy', tools); b.type = 'button'; b.addEventListener('click', () => onTour()); }
+    if (onTour) { const b = (this.tourBtn = h('button', 'twin-btn', '▶ Tự chạy', tools)); b.type = 'button'; b.id = 'twinTourBtn'; b.addEventListener('click', () => onTour()); }
+    this.panelsBtn = tog;
     const ex = h('button', 'twin-btn twin-btn--exit', 'Thoát twin', tools);
     ex.type = 'button'; ex.id = 'twinExit';
     ex.addEventListener('click', () => onExit?.());
@@ -351,6 +352,7 @@ export class Hud {
   }
 
   setWeather(text) { setText(this.wxEl, text); }
+  setTour(on) { if (this.tourBtn) { setText(this.tourBtn, on ? '■ Dừng' : '▶ Tự chạy'); this.tourBtn.setAttribute('aria-pressed', String(!!on)); } }
 
   destroy() { this.host.replaceChildren(); this.host.classList.remove('twin', 'twin--bare'); this.host.hidden = true; }
 }

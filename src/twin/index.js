@@ -2,6 +2,7 @@
 import { makeSim } from './sim.js';
 import { eventCache, diffEvents, applyStates, mergeLive, setState } from './events.js';
 import { Hud } from './hud.js';
+import { runTour } from './tour.js';
 import { makeEditor } from './editor.js';
 import { fromGeoJSON } from '../landuse.js';
 import { weatherText } from '../sources/weather.js';
@@ -138,6 +139,7 @@ export function enterTwin(opts) {
   const twin = {
     sim, rec, store, proj, world, onRebuild, onReplace, selected: null, module: 'overview',
     get events() { return events; },
+    get snap() { return lastSnap; },
     setModule(name) { twin.module = name; hud.setModule(name); if (lastSnap) refreshTint(lastSnap); },
     /** t: ms UTC để tua lại; null = về trực tiếp. */
     setTime(t) {
@@ -153,7 +155,13 @@ export function enterTwin(opts) {
     /** Chọn lô: ghim + thẻ lô; b = công trình đã bấm (form rút gọn đổi mẫu riêng nó). */
     selectLot(key, b = null) { twin.selected = key; refreshPins(); editor.showLot(key, b); },
     openCatalog() { editor.openCatalog(); },
+    closeLot() { twin.selected = null; refreshPins(); editor.closeLot(); },
+    /** Bay tới hạ tầng/cổng/camera theo id (TBA-01, gate...). */
+    flySite(id) { const c = siteAt[id]; if (!c) return Promise.resolve(); const [x, y] = proj.toXY(...c); return world.flyTo({ x, y, dist: 260, pitch: 55 }); },
     flyLevel, lotCenter,
+    /** Tự chạy: bật/tắt; tourMs (chỉ kiểm thử) rút ngắn mỗi điểm dừng. */
+    toggleTour() { if (tour) stopTour(); else startTour(); },
+    get touring() { return !!tour; },
     destroy() { exitTwin(); },
   };
   const hud = new Hud(host, {
@@ -163,7 +171,7 @@ export function enterTwin(opts) {
     onLevel: (level, zone) => flyLevel(level, zone),
     onEvent: e => focusEvent(e),
     onEventDone: e => { setState(states, e, 'done'); pinSig = null; refreshPins(); },
-    onTogglePanels: () => {},
+    onTour: () => twin.toggleTour(),
     onSeek: t => twin.setTime(t),
     onLive: () => twin.setTime(null),
     onPlay: () => twin.setPlaying(!playing),
@@ -218,10 +226,27 @@ export function enterTwin(opts) {
     hud.setWeather(weatherLine(getWeather(), t, globalThis.localStorage, timeAt == null));
   }
 
+  let tour = null;
+  function startTour() {
+    const ac = (tour = new AbortController());
+    hud.setTour(true);
+    runTour(twin, { signal: ac.signal, ms: twin.tourMs }).catch(e => console.warn(e)).finally(() => { if (tour === ac) stopTour(); });
+  }
+  function stopTour() { tour?.abort(); tour = null; hud.setTour(false); }
+  // chạm chuột / cuộn / phím bất kỳ ⇒ dừng tour (trừ nút tour, nút ẩn bảng; Esc, H xử lý ở onKey)
+  const onTouch = e => {
+    if (!tour || e.target?.closest?.('#twinTourBtn, #twinPanelsBtn')) return;
+    if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'h' || e.key === 'H')) return;
+    stopTour();
+  };
+  for (const t of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(t, onTouch, true);
   const onKey = e => {
+    const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
+    if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey && !typing && !editor.editing) { hud.panelsBtn.click(); return; }
     if (e.key !== 'Escape') return;
+    if (tour) { e.preventDefault(); stopTour(); return; } // Esc dừng tour trước, lần sau mới đóng/thoát
     if (editor.close()) { e.preventDefault(); return; } // Esc đóng form → thẻ lô → bảng cấu hình trước, lần sau mới thoát
-    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+    if (typing) return;
     if (hud.camBig) hud.setCamBig(false); // Esc thu camera phóng to trước, lần sau mới thoát twin
     else hud.cb.onExit();
   };
@@ -232,7 +257,7 @@ export function enterTwin(opts) {
   tick();
   // phát tua: 1 giờ / 2 giây, tới hiện tại thì về trực tiếp
   const timer = setInterval(() => (playing ? twin.setTime(timeAt + HOUR / 2) : tick()), 1000);
-  active = { twin, cleanup() { clearInterval(timer); document.removeEventListener('keydown', onKey); hud.destroy(); if (timeAt != null) onClock?.(null); world.onLotPick = null; world.setLotTint(null); world.setPins([]); world.setLots({}); onLayout?.(false); } };
+  active = { twin, cleanup() { stopTour(); clearInterval(timer); document.removeEventListener('keydown', onKey); for (const t of ['pointerdown', 'wheel', 'keydown']) document.removeEventListener(t, onTouch, true); hud.destroy(); if (timeAt != null) onClock?.(null); world.onLotPick = null; world.setLotTint(null); world.setPins([]); world.setLots({}); onLayout?.(false); } };
   if (new URLSearchParams(location.search).has('test')) window.__twin = twin;
   return twin;
 }
