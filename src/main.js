@@ -14,6 +14,7 @@ import { readShapefile, fromGeoJSON, detectField, categorize, planLandUse, planO
 import qhZip from './assets/QH03_SDD_84.zip';
 import phuha from './assets/phuha.json';
 import phuhaHT from './assets/phuha-hatang.json';
+import { openStore, planId, mergeReimport } from './twin/store.js';
 import { UTIL } from './scene/utilities.js';import { connectToOsm } from './planroads.js';
 import L from 'leaflet';
 import { makeProjection, ensureCCW, lonLatRingAreaM2, hashSeed, pointInPolygon } from './geo.js';
@@ -178,14 +179,27 @@ $('btnExample').addEventListener('click', () => { map2d.setRing(EXAMPLE); build(
 // Khu ví dụ có bản đồ quy hoạch nhúng sẵn
 // Khu có đủ lớp quy hoạch (sử dụng đất + tim đường + đường sắt + đèn), xuất sẵn từ CSDL GIS (schema geogis, bảng *_ph)
 const PRESETS = {
-  phuha: () => ({
-    ...fromGeoJSON(phuha.name, phuha.landuse, phuha.roads, {
+  phuha: rec => ({
+    ...fromGeoJSON(phuha.name, rec.features, phuha.roads, {
       rails: phuha.rails, lamps: phuha.lamps.map(f => f.geometry.coordinates), utilities: phuhaHT,
     }), id: 'phuha', boundary: phuha.boundary,
   }),
 };
-luStore('readonly', s => s.get('landuse')).then(v => v && loadLanduse(v.files, v, v.preset && PRESETS[v.preset]?.())).catch(console.warn);$('btnExamplePh').addEventListener('click', async () => {
-  await loadLanduse(null, null, PRESETS.phuha());
+// Bộ dữ liệu theo quy hoạch (IndexedDB 'tinymap-plans'): Phú Hà lấy từ kho, chưa có thì tạo từ phuha.json
+const planStore = openStore();
+async function phuhaRec() {
+  const st = await planStore;
+  let rec = await st.get('phuha');
+  if (!rec) {
+    rec = { id: 'phuha', name: phuha.name, keyField: 'kyhieu', features: phuha.landuse, field: 'kyhieu', overrides: {}, catalog: null, savedAt: Date.now() };
+    await st.put(rec);
+  }
+  return rec;
+}
+const presetOf = async id => PRESETS[id]?.(await phuhaRec());
+luStore('readonly', s => s.get('landuse')).then(async v => v && loadLanduse(v.files, v, v.preset && await presetOf(v.preset))).catch(console.warn);
+$('btnExamplePh').addEventListener('click', async () => {
+  await loadLanduse(null, null, await presetOf('phuha'));
   // dựng đúng theo ranh giới quy hoạch
   const b = phuha.boundary, ring = (b.type === 'MultiPolygon' ? b.coordinates[0] : b.coordinates)[0];
   map2d.setRing(ring.slice(0, -1));
@@ -342,6 +356,10 @@ async function loadLanduse(files, saved, preset) {
   if (!preset && (!files || !files.length)) return;
   try {
     const lu = preset || await readShapefile(files = [...files]);
+    if (!preset && !saved) { // nhập lại Phú Hà: thay lô, giữ chỉnh sửa
+      const main = files.find(f => /\.(zip|shp|geojson|json)$/i.test(f.name));
+      if (main && planId(main.name) === 'phuha') return reimportPhuHa(lu);
+    }
     lu.field = saved?.field && saved.field in (lu.features[0]?.properties || {}) ? saved.field : detectField(lu.features);
     for (const f of lu.features) f.bbox = bboxOfRing(f.rings[0]);
     lu.name = lu.name.replace(/^[0-9a-f]{6,}-\d+_/i, ''); // bỏ tiền tố tên file tải lên
@@ -360,6 +378,14 @@ async function loadLanduse(files, saved, preset) {
     console.error(err);
     toast('Không đọc được file quy hoạch: ' + err.message, true, 9000);
   }
+}
+async function reimportPhuHa(lu) {
+  const old = await phuhaRec();
+  const feats = lu.features.map(f => ({ type: 'Feature', properties: f.properties, geometry: { type: 'Polygon', coordinates: f.rings } }));
+  const { rec, kept, dropped, replaced } = mergeReimport(old, feats, old.keyField); // lỗi thì giữ bản cũ
+  await (await planStore).put(rec);
+  await loadLanduse(null, null, PRESETS.phuha(rec));
+  toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
 }
 function bboxOfRing(r) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of r) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }
 

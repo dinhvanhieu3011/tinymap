@@ -82,13 +82,17 @@ export function categorize(props, field) {
 export async function readShapefile(files) {
   files = [...files];
   const zip = files.find(f => /\.zip$/i.test(f.name));
+  const gj = files.find(f => /\.(geo)?json$/i.test(f.name));
   let geo, name;
-  if (zip) {
+  if (!zip && gj) {
+    geo = JSON.parse(await gj.text());
+    name = gj.name.replace(/\.(geo)?json$/i, '');
+  } else if (zip) {
     geo = await getShapefile(await zip.arrayBuffer());
     name = zip.name.replace(/\.zip$/i, '');
   } else {
     const shp = files.find(f => /\.shp$/i.test(f.name));
-    if (!shp) throw new Error('Cần file .zip, hoặc bộ .shp + .dbf (+ .prj)');
+    if (!shp) throw new Error('Cần file .zip, .geojson, hoặc bộ .shp + .dbf (+ .prj)');
     const base = shp.name.replace(/\.shp$/i, '').toLowerCase();
     const pick = ext => files.find(f => f.name.toLowerCase() === base + ext);
     const dbf = pick('.dbf'), prj = pick('.prj'), cpg = pick('.cpg');
