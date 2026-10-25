@@ -16,6 +16,14 @@ npm run dev      # http://localhost:5173, tự đóng gói lại mỗi lần t�
 npm run build    # xuất dist/index.html (một file duy nhất, ~1 MB)
 ```
 
+Kiểm thử:
+
+```bash
+npm test                          # kiểm thử lõi (node --test "test/*.test.mjs")
+npm run build && npm run test:e2e # chế độ twin trên Chromium headless, ảnh chụp ở test/out/
+npx playwright install chromium   # chỉ khi máy chưa có trình duyệt cho Playwright
+```
+
 Đưa lên mạng: chép `dist/index.html` lên GitHub Pages, Netlify, Cloudflare Pages hay bất kỳ hosting tĩnh nào.
 
 ## Nguồn dữ liệu

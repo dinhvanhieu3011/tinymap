@@ -11,14 +11,16 @@ const hhmm = t => new Intl.DateTimeFormat('vi-VN', { ...VN, hour: '2-digit', min
 /** Khoá giờ của state.weather.map ('YYYY-MM-DDTHH', giờ địa phương VN). */
 const wxKey = t => new Date(t + 7 * HOUR).toISOString().slice(0, 13);
 
-let active = null;
+let active = null, lastSaved = null;
 
-/** Thời tiết cho HUD: có số liệu thì lưu lại; không có thì dùng bản lưu kèm giờ cập nhật (spec 7b). */
-export function weatherLine(weather, t, storage = globalThis.localStorage) {
+/** Thời tiết cho HUD: có số liệu thì lưu lại (chỉ khi trực tiếp, chỉ khi chữ đổi); không có thì dùng bản lưu kèm giờ cập nhật (spec 7b). */
+export function weatherLine(weather, t, storage = globalThis.localStorage, live = true) {
   const w = weather?.map?.get(wxKey(t));
   if (w) {
     const text = `${weatherText(w.code)} · ${Math.round(w.temp)}°C · gió ${Math.round(w.wind)} km/h`;
-    try { storage?.setItem(WX_KEY, JSON.stringify({ text, at: t })); } catch { /* bỏ qua */ }
+    if (live && text !== lastSaved) {
+      try { storage?.setItem(WX_KEY, JSON.stringify({ text, at: t })); lastSaved = text; } catch { /* bỏ qua */ }
+    }
     return text;
   }
   try {
@@ -86,7 +88,7 @@ export function enterTwin(opts) {
       months = [0.8, 0.85, 0.89, 0.93, 0.97, 1].map(k => k * snap.lease.occupancyPct);
     }
     hud.render(snap, events, { lots: sim.lots, hist, months, sites });
-    hud.setWeather(weatherLine(getWeather(), t));
+    hud.setWeather(weatherLine(getWeather(), t, globalThis.localStorage, timeAt == null));
   }
 
   const onKey = e => { if (e.key === 'Escape' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) hud.cb.onExit(); };

@@ -389,6 +389,7 @@ async function loadLanduse(files, saved, preset) {
     for (const f of lu.features) f.bbox = bboxOfRing(f.rings[0]);
     lu.name = lu.name.replace(/^[0-9a-f]{6,}-\d+_/i, ''); // bỏ tiền tố tên file tải lên
     lu.files = files;
+    if (lu.id !== 'phuha') exitTwin(); // twin chỉ cho Phú Hà
     state.landuse = lu;
     applyLanduseField();
     if (!saved) {

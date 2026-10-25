@@ -1,6 +1,7 @@
 // Khung giao diện big screen của twin: tiêu đề, đồng hồ + thời tiết, cấp nhìn, menu module, 2 cột bảng, dải cảnh báo, ô camera.
 // Dựng DOM một lần mỗi module; render() mỗi giây chỉ ghi textContent / thuộc tính SVG.
 import * as charts from './charts.js';
+import { QCVN40 as QCVN } from './sim.js';
 
 const nf0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +17,6 @@ export const MODULES = [
 ];
 export const LEVELS = [['site', 'Toàn khu'], ['zone', 'Phân khu'], ['lot', 'Lô']];
 
-const QCVN = { COD: 150, BOD5: 50, TSS: 100 }; // mg/L, ngưỡng QCVN 40 cột B (trùng sim.QCVN40)
 const top = (obj, f, n) => Object.entries(obj).map(([k, v]) => [k, f(v)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
 
 // ---- bảng theo module: [tiêu đề, ...mục]; mục là [kiểu, ...] ----
@@ -25,7 +25,7 @@ const wwtp = ['Nước thải (QCVN 40)',
   ['row', 'COD (mg/L)', s => s.water.wwtp.COD, f0, v => v > QCVN.COD],
   ['row', 'BOD₅ (mg/L)', s => s.water.wwtp.BOD5, f0, v => v > QCVN.BOD5],
   ['row', 'TSS (mg/L)', s => s.water.wwtp.TSS, f0, v => v > QCVN.TSS],
-  ['row', 'pH', s => s.water.wwtp.pH, f1, v => v < 5.5 || v > 9]];
+  ['row', 'pH', s => s.water.wwtp.pH, f1, v => v < QCVN.pH[0] || v > QCVN.pH[1]]];
 const leaseDonut = ['Cho thuê đất',
   ['donut', s => s.lease.occupancyPct],
   ['row', 'Đã thuê', s => s.lease.signed, f0], ['row', 'Đàm phán', s => s.lease.negotiating, f0], ['row', 'Trống', s => s.lease.vacant, f0]];

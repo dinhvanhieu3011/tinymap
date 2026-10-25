@@ -293,4 +293,9 @@ test('weatherLine: lưu lần lấy được, mất mạng thì hiện bản lư
   assert.equal(weatherLine(weather, t, storage), 'Nhiều mây · 31°C · gió 11 km/h');
   assert.equal(weatherLine(null, t + 3600e3, storage), 'Nhiều mây · 31°C · gió 11 km/h (lần cập nhật 09:42)');
   assert.equal(weatherLine(null, t, { getItem: () => null }), 'Chưa có thời tiết');
+  let writes = 0;
+  const counting = { getItem: storage.getItem, setItem: (k, v) => { writes++; storage.setItem(k, v); } };
+  weatherLine(weather, t + 60e3, counting); // chữ không đổi: không ghi lại
+  weatherLine(weather, t - 1800e3, counting, false); // đang tua lại: không ghi
+  assert.equal(writes, 0);
 });
