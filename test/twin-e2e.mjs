@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 const OUT = 'test/out';
 mkdirSync(OUT, { recursive: true });
 const html = readFileSync('dist/index.html');
-assert.ok(statSync('dist/index.html').size < 3 * 1024 * 1024, 'dist/index.html ≥ 3 MB');
+const size = statSync('dist/index.html').size;
+console.log('dist/index.html', (size / 1048576).toFixed(2), 'MB');
+assert.ok(size < 3 * 1024 * 1024, 'dist/index.html ≥ 3 MB');
 const CAMS = JSON.parse(readFileSync('src/assets/phuha-twin.json', 'utf8')).cameras;
 const errors = [];
 
@@ -22,6 +24,10 @@ await page.route('**/*', route => {
 });
 
 await page.goto('http://tinymap.test/?noauto&test');
+// app thường (chưa nạp Phú Hà): nút Twin và HUD ẩn, không lỗi console
+await page.waitForTimeout(800);
+assert.ok(await page.$eval('#btnTwin', e => e.hidden) && await page.$eval('#twinHud', e => e.hidden), 'nút Twin hiện ở app thường');
+assert.deepEqual(errors.filter(e => !/net::ERR_|Failed to load resource|Open-Meteo|Failed to fetch/i.test(e)), [], 'lỗi console ở app thường');
 await page.click('#btnExamplePh');
 await page.waitForSelector('#twinHud:not([hidden]) .twin-panel', { timeout: 120000 });
 await page.waitForTimeout(2500); // để đồng hồ chạy vài nhịp
@@ -66,6 +72,13 @@ async function check(name) {
 }
 
 await check('twin-1366');
+// fps 5 s ở Tổng quan: chỉ ghi log (SwiftShader chậm, không fail); đo lại trên laptop demo thật, mục tiêu ≥ 30
+const fps = await page.evaluate(() => new Promise(res => {
+  let n = 0; const t0 = performance.now();
+  const f = () => { n++; performance.now() - t0 < 5000 ? requestAnimationFrame(f) : res(n / ((performance.now() - t0) / 1000)); };
+  requestAnimationFrame(f);
+}));
+console.log('fps Tổng quan (SwiftShader, 5 s):', fps.toFixed(1));
 // mọi module dựng được, không tràn
 for (const m of ['lease', 'energy', 'env', 'ghg', 'security', 'traffic']) {
   await page.click(`.twin-modules [data-module="${m}"]`);
