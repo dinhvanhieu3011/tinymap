@@ -501,6 +501,7 @@ export class World {
 
   // ---------------- camera ----------------
   resetView() {
+    this._fly?.done(); // huỷ chuyến bay đang chạy, nếu không nó ghi đè camera
     const R = this.radius;
     this.controls.target.set(0, 0, 0);
     if (this.camera === this.ortho) {
