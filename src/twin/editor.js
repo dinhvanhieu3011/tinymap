@@ -281,7 +281,7 @@ export function makeEditor(twin, host) {
         const next = await importPlan(f);
         if (next.id !== rec.id) throw new Error(`File là quy hoạch "${String(next.id).slice(0, 40)}", không phải ${rec.id}`);
         msg.textContent = 'Đã nhập, đang dựng lại…';
-        await twin.onReplace?.(next); // main.js: lưu, dựng lại, vào lại twin với bản ghi mới
+        await twin.onReplace?.(next); // main.js: lưu, dựng lại, vào lại twin với bản ghi mới (lưu hỏng thì main.js báo đỏ)
       } catch (e) { msg.textContent = 'Không nhập được: ' + e.message; }
     });
     const cat = catalog();

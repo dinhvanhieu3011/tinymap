@@ -208,15 +208,21 @@ async function phuhaRec() {
   }
   return (planRec = rec);
 }
-/** Thay bản ghi Phú Hà (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới. */
+/**
+ * Thay bản ghi Phú Hà (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới.
+ * Lưu hỏng: vẫn áp bản ghi trong phiên, báo đỏ và trả false.
+ */
 async function replacePhuHa(rec) {
   const lu = PRESETS.phuha(rec); // dựng thử trước: hỏng thì ném lỗi, chưa lưu / chưa thay gì
-  await (await planStore).put(rec).catch(console.warn);
+  const saved = await (await planStore).put(rec).then(() => true, e => (console.warn(e), false));
   planRec = rec;
   const wasTwin = twinActive();
   await loadLanduse(null, null, lu);
-  if (wasTwin) startTwin();
+  if (wasTwin) await startTwin(); // vào twin ẩn toast ⇒ báo sau
+  if (!saved) toast(UNSAVED, true, 10000);
+  return saved;
 }
+const UNSAVED = 'Đã nhập nhưng không lưu được: dữ liệu sẽ mất khi tải lại trang';
 const presetOf = async id => PRESETS[id]?.(await phuhaRec());
 luStore('readonly', s => s.get('landuse')).then(async v => v && loadLanduse(v.files, v, v.preset && await presetOf(v.preset))).catch(console.warn);
 $('btnExamplePh').addEventListener('click', async () => {
@@ -437,8 +443,7 @@ async function reimportPhuHa(lu) {
   const old = await phuhaRec();
   const feats = lu.features.map(f => ({ type: 'Feature', properties: f.properties, geometry: { type: 'Polygon', coordinates: f.rings } }));
   const { rec, kept, dropped, replaced } = mergeReimport(old, feats, old.keyField, 'phuha'); // lỗi thì giữ bản cũ
-  await replacePhuHa(rec);
-  toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
+  if (await replacePhuHa(rec)) toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
 }
 function bboxOfRing(r) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of r) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }
 
@@ -449,7 +454,8 @@ function applyLanduseField() {
   if (landuseLayer) map2d.map.removeLayer(landuseLayer);
   landuseLayer = L.geoJSON({ type: 'FeatureCollection', features: lu.features.map(f => ({ type: 'Feature', properties: { cat: f.cat, label: f.properties[lu.field] }, geometry: { type: 'Polygon', coordinates: f.rings } })) }, {
     style: ft => ({ color: CATEGORIES[ft.properties.cat].map, weight: 0.6, fillColor: CATEGORIES[ft.properties.cat].map, fillOpacity: 0.38, opacity: 0.9 }),
-    onEachFeature: (ft, layer) => layer.bindTooltip(`${String(ft.properties.label ?? '')} · ${CATEGORIES[ft.properties.cat].label}`, { sticky: true }),
+    // chuỗi Leaflet hiểu là HTML ⇒ nhãn từ file đi qua escapeHtml
+    onEachFeature: (ft, layer) => layer.bindTooltip(escapeHtml(`${ft.properties.label ?? ''} · ${CATEGORIES[ft.properties.cat].label}`), { sticky: true }),
     interactive: true,
   }).addTo(map2d.map);
   if (map2d.shape) map2d.shape.bringToFront();
