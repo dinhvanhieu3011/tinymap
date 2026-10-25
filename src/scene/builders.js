@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Grid, bboxOf, distToSegment, orientedRect, pointInPolygon, rng, hashSeed } from '../geo.js';
 import { DRIVABLE } from '../osm.js';
+import { TREE_TEMPLATES } from '../twin/catalog.js';
 
 const col = new THREE.Color();
 function pushColor(arr, hex, n = 1, mul = 1) {
@@ -932,11 +933,11 @@ export function placeTrees({ osm, buildings, areaRing, seed, density = 0.7, yard
     for (const t of occ.query([x - gap, y - gap, x + gap, y + gap])) if (Math.hypot(t.x - x, t.y - y) < gap) return false;
     return true;
   };
-  const add = (x, y, s, kind) => { const t = { x, y, s, kind }; trees.push(t); occ.insert(t, [x, y, x, y]); };
+  const add = (x, y, s, kind, species) => { const t = { x, y, s, kind }; if (species) t.species = species; trees.push(t); occ.insert(t, [x, y, x, y]); };
   const D = Math.max(0, Math.min(1, density));
-  if (D <= 0.01) return osm.trees.filter(t => ok(t.x, t.y)).map(t => ({ x: t.x, y: t.y, s: 1, kind: 'osm' }));
+  if (D <= 0.01) return osm.trees.filter(t => ok(t.x, t.y)).map(t => ({ x: t.x, y: t.y, s: 1, kind: 'osm', ...(t.species && { species: t.species }) }));
 
-  for (const t of osm.trees) if (ok(t.x, t.y)) add(t.x, t.y, t.h ? Math.min(2, t.h / 8) : 0.9 + r() * 0.5, 'osm');
+  for (const t of osm.trees) if (ok(t.x, t.y)) add(t.x, t.y, t.h ? Math.min(2, t.h / 8) : 0.9 + r() * 0.5, 'osm', t.species);
 
   // cây vỉa hè dọc đường (đường to: trên vỉa hè; đường nhỏ: sát mép)
   const pStreet = 0.25 + 0.7 * D;
@@ -1012,7 +1013,7 @@ export function placeTrees({ osm, buildings, areaRing, seed, density = 0.7, yard
   return trees;
 }
 
-/** Ba dáng tán: tròn, hai tầng, cao thon. */
+/** Ba dáng tán: tròn, hai tầng, cao thon. Cây có species (mẫu TREE_TEMPLATES) lấy dáng/màu/cỡ theo mẫu. */
 export function buildTrees(trees, seed, lite = trees.length > 30000) {
   const r = rng(seed ^ 0x9e3779b9);
   const big = lite; // khu lớn: tán ít đa giác, thân cây đơn giản, không đổ bóng thân
@@ -1028,6 +1029,8 @@ export function buildTrees(trees, seed, lite = trees.length > 30000) {
 
   const groups = shapes.map(() => []);
   for (const t of trees) {
+    const tpl = TREE_TEMPLATES[t.species];
+    if (tpl) { groups[tpl.shape].push(t); continue; }
     const k = t.kind === 'street' ? (r() < 0.6 ? 0 : 1) : t.kind === 'wood' ? (r() < 0.45 ? 2 : r() < 0.5 ? 0 : 1) : Math.floor(r() * 3);
     groups[k].push(t);
   }
@@ -1041,12 +1044,13 @@ export function buildTrees(trees, seed, lite = trees.length > 30000) {
     const mesh = new THREE.InstancedMesh(shapes[k], crownMat, Math.max(1, list.length));
     list.forEach((t, i) => {
       q.setFromAxisAngle(up, r() * Math.PI * 2);
-      s.set(t.s * (0.9 + r() * 0.2), t.s * (0.85 + r() * 0.35), t.s * (0.9 + r() * 0.2));
+      const tpl = TREE_TEMPLATES[t.species], sc = t.s * (tpl ? tpl.scale : 1);
+      s.set(sc * (0.9 + r() * 0.2), sc * (0.85 + r() * 0.35), sc * (0.9 + r() * 0.2));
       p.set(t.x, 0, -t.y);
       m.compose(p, q, s);
       mesh.setMatrixAt(i, m); trunkMesh.setMatrixAt(ti++, m);
       const blossom = (t.kind === 'street' || t.kind === 'shore') && r() < 0.06;
-      c.set(blossom ? PALETTE.blossom[Math.floor(r() * PALETTE.blossom.length)] : PALETTE.trees[Math.floor(r() * PALETTE.trees.length)]);
+      c.set(tpl ? tpl.color : blossom ? PALETTE.blossom[Math.floor(r() * PALETTE.blossom.length)] : PALETTE.trees[Math.floor(r() * PALETTE.trees.length)]);
       c.offsetHSL(0, 0, (r() - 0.5) * 0.06);
       mesh.setColorAt(i, c);
     });

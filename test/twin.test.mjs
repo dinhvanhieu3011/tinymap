@@ -199,3 +199,75 @@ test('eventsBetween 24h Phu Ha', () => {
   assert.ok(ev.length >= 5 && ev.length <= 200, `n=${ev.length}`);
   assert.equal(new Set(ev.map(e => e.id)).size, ev.length);
 });
+
+import { categorize, planLandUse } from '../src/landuse.js';
+import { makeProjection, ensureCCW } from '../src/geo.js';
+import { parseOSM } from '../src/osm.js';
+import { HOUSE_TEMPLATES, TREE_TEMPLATES, defaultCatalog, resolveLot } from '../src/twin/catalog.js';
+
+// dựng Phú Hà trong Node như main.js buildScene
+const phPlan = (() => {
+  const lu = fromGeoJSON(phuha.name, phuha.landuse, phuha.roads);
+  const ring = phuha.boundary.coordinates[0][0];
+  const proj = makeProjection(ring.reduce((s, p) => s + p[1], 0) / ring.length, ring.reduce((s, p) => s + p[0], 0) / ring.length);
+  const areaRing = ensureCCW(ring.map(p => proj.toXY(p[0], p[1])));
+  const parcels = lu.features.map(f => ({ rings: f.rings, cat: categorize(f.properties, 'phanloai'), label: String(f.properties.kyhieu), props: f.properties }));
+  return extra => planLandUse({ parcels, proj, areaRing, osm: parseOSM({ elements: [] }, proj, areaRing), realBuildings: [], seed: 7, density: 0.7, roadLines: lu.roadLines, ...extra });
+})();
+const geom = o => JSON.stringify([o.buildings.map(b => [b.rings, b.height, b.levels, b.color, b.roofColor, b.roofShape, b.seed]), o.edgeTrees.map(t => [t.x, t.y]), o.greens.length, o.parked.length]);
+
+test('no overrides unchanged', () => {
+  const a = phPlan({}), b = phPlan({ overrides: {}, catalog: defaultCatalog() });
+  assert.equal(a.buildings.length, 229); // số nhà Phú Hà trước Task 4
+  assert.equal(b.buildings.length, a.buildings.length);
+  assert.equal(b.buildings[0].height, a.buildings[0].height);
+  assert.equal(geom(b), geom(a));
+  assert.ok(a.edgeTrees.every(t => !('species' in t)));
+});
+
+test('levels override', () => {
+  const o = phPlan({ overrides: { 'CN-01': { levels: 6 } } });
+  const xs = o.buildings.filter(b => b.lot === 'CN-01' && b.kind === 'factory');
+  assert.ok(xs.length > 0);
+  for (const b of xs) assert.equal(b.levels, 6);
+  assert.ok(o.buildings.filter(b => b.lot === 'CN-02' && b.kind === 'factory').every(b => b.levels === 1));
+});
+
+test('tree species', () => {
+  const o = phPlan({ overrides: { 'CN-01': { tree: 'phuong' } } });
+  const ts = o.edgeTrees.filter(t => t.lot === 'CN-01');
+  assert.ok(ts.length > 0);
+  for (const t of ts) assert.equal(t.species, 'phuong');
+  assert.ok(o.edgeTrees.filter(t => t.lot !== 'CN-01').every(t => !t.species));
+});
+
+test('house template changes lot only', () => {
+  const a = phPlan({}), o = phPlan({ overrides: { 'CN-01': { house: 'kho' } } });
+  const xs = o.buildings.filter(b => b.lot === 'CN-01' && b.kind === 'warehouse');
+  assert.ok(xs.length > 0);
+  for (const b of xs) { assert.equal(b.color, HOUSE_TEMPLATES.kho.wall); assert.equal(b.roofColor, HOUSE_TEMPLATES.kho.roof); }
+  const other = x => JSON.stringify(x.buildings.filter(b => b.lot !== 'CN-01').map(b => [b.rings, b.height, b.color]));
+  assert.equal(other(o), other(a));
+});
+
+test('catalog ids + resolveLot', () => {
+  assert.deepEqual(Object.keys(HOUSE_TEMPLATES).sort(), ['dich-vu', 'dieu-hanh', 'kho', 'tram-ky-thuat', 'xuong-mai-ton']);
+  assert.deepEqual(Object.keys(TREE_TEMPLATES).sort(), ['bang-lang', 'cao', 'cau', 'doi', 'keo', 'phuong', 'sao-den', 'tron']);
+  assert.deepEqual(resolveLot('industrial', null, null), { house: null, tree: null, levels: null });
+  assert.deepEqual(resolveLot('industrial', { house: 'xuong-mai-ton' }, null).house, null); // trùng mặc định = giữ cách dựng sẵn
+  assert.equal(resolveLot('industrial', { house: 'kho', levels: 4, tree: 'keo' }, null).house, HOUSE_TEMPLATES.kho);
+  assert.equal(resolveLot('industrial', { levels: 4 }, null).levels, 4);
+  assert.equal(resolveLot('industrial', { levels: -2 }, null).levels, null);
+  assert.equal(resolveLot('industrial', { tree: 'nope' }, null).tree, null);
+  const cat = { byCat: { industrial: { house: 'kho', tree: 'sao-den' } }, images: {} };
+  assert.equal(resolveLot('industrial', null, cat).house, HOUSE_TEMPLATES.kho);
+  assert.equal(resolveLot('industrial', null, cat).tree, TREE_TEMPLATES['sao-den']);
+});
+
+test('buildTrees honors species', async () => {
+  const { buildTrees } = await import('../src/scene/builders.js');
+  const [round, , tall] = buildTrees([{ x: 0, y: 0, s: 1, kind: 'street', species: 'phuong' }, { x: 5, y: 0, s: 1, kind: 'street', species: 'sao-den' }], 1);
+  assert.equal(round.count, 1); assert.equal(tall.count, 1);
+  const c = [0, 0, 0]; round.instanceColor.array.slice(0, 3).forEach((v, i) => (c[i] = v));
+  assert.ok(c[0] > c[1] && c[0] > c[2], 'phượng màu đỏ');
+});
