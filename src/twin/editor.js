@@ -12,7 +12,7 @@ export const MAX_COMPANY = 60;
 const IW = 160, IH = 120;
 const nf1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nf0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
-const isImg = s => typeof s === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(s); // ảnh nhập từ JSON lạ: chỉ nhận data URL
+const isImg = s => typeof s === 'string' && /^data:image\/(jpeg|png);base64,/.test(s); // ảnh nhập từ JSON lạ: chỉ nhận data URL
 const has = (T, id) => Object.hasOwn(T, id ?? '');
 
 const h = (tag, cls, text, parent) => {
@@ -68,9 +68,14 @@ export function makeEditor(twin, host) {
     }
   };
   /** Lưu bản ghi; lỗi (hết dung lượng, IndexedDB bị chặn...) thì báo, không ném. */
+  let warnedMem = false;
   async function persist(msgEl) {
     rec.savedAt = Date.now();
-    try { await store.put(rec); return true; } catch (e) {
+    try {
+      await store.put(rec);
+      if (!store.persistent && !warnedMem && msgEl) { warnedMem = true; msgEl.textContent = 'Trình duyệt không cho lưu: chỉnh sửa sẽ mất khi tải lại trang.'; }
+      return true;
+    } catch (e) {
       console.warn(e);
       if (msgEl) msgEl.textContent = 'Không lưu được vào trình duyệt: ' + (e?.message || e);
       return false;
@@ -81,11 +86,12 @@ export function makeEditor(twin, host) {
   function ensureImages() {
     return (imgJob ||= (async () => {
       const im = (catalog().images ||= {});
-      let n = 0;
+      let n = 0, failed = false;
       for (const [kind, T] of [['house', HOUSE_TEMPLATES], ['tree', TREE_TEMPLATES]]) for (const [id, t] of Object.entries(T)) {
         if (isImg(im[kind + ':' + id])) continue;
-        try { im[kind + ':' + id] = await world.snapshotTemplate(t, kind); n++; } catch (e) { console.warn('Không chụp được ảnh mẫu', id, e); }
+        try { im[kind + ':' + id] = await world.snapshotTemplate(t, kind); n++; } catch (e) { failed = true; console.warn('Không chụp được ảnh mẫu', id, e); }
       }
+      if (failed) imgJob = null; // lần mở sau chụp lại ảnh còn thiếu
       if (n) await persist();
       fillTiles();
     })());
@@ -177,7 +183,8 @@ export function makeEditor(twin, host) {
     objBox.replaceChildren();
     objBox.hidden = !curB;
     if (!curB) return;
-    const id = curB.id, key = curKey;
+    const id = curB.objId, key = curKey;
+    if (!id) { objBox.hidden = true; return; }
     h('h4', null, 'Công trình ' + id, objBox);
     let pick = rec.overrides?.[key]?.objects?.[id]?.house ?? null;
     grid(objBox, 'house', pick, v => { pick = v; });
@@ -187,7 +194,8 @@ export function makeEditor(twin, host) {
       if (pick) objs[id] = { house: pick }; else delete objs[id];
       if (Object.keys(objs).length) ov.objects = objs; else delete ov.objects;
       setOv(key, ov);
-      if (await persist(msg)) msg.textContent = 'Đã lưu';
+      msg.textContent = '';
+      if (await persist(msg) && !msg.textContent) msg.textContent = 'Đã lưu';
       twin.onRebuild?.();
     });
     ensureImages();
@@ -210,7 +218,7 @@ export function makeEditor(twin, host) {
       for (const s of STATUSES) { const o = h('option', null, STATUS_VN[s], status); o.value = s; }
       status.value = l.status;
       company = field('Tên doanh nghiệp', h('input', 'ed-in'));
-      company.maxLength = MAX_COMPANY; company.value = (l.company ?? '').slice(0, MAX_COMPANY);
+      company.maxLength = MAX_COMPANY; company.value = String(l.company ?? '').slice(0, MAX_COMPANY);
     }
     let house = has(HOUSE_TEMPLATES, ov.house) ? ov.house : null, tree = has(TREE_TEMPLATES, ov.tree) ? ov.tree : null;
     h('span', 'ed-lab', 'Mẫu nhà', form);
@@ -231,14 +239,16 @@ export function makeEditor(twin, host) {
       const next = { ...ov };
       const put = (k, v) => { if (v == null || v === '') delete next[k]; else next[k] = v; };
       if (status && (status.value !== l.status || ov.status !== undefined)) put('status', status.value);
-      if (company) { const c = company.value.trim().slice(0, MAX_COMPANY); if (c !== (l.company ?? '') || ov.company !== undefined) put('company', c); }
+      if (company) { const c = company.value.trim().slice(0, MAX_COMPANY); if (c !== String(l.company ?? '') || ov.company !== undefined) put('company', c); }
+      if (!['signed', 'building', 'operating'].includes(next.status ?? l.status)) delete next.company; // lô chưa thuê: không giữ tên DN
       put('house', house); put('levels', lv); put('tree', tree);
       const geo = ['house', 'levels', 'tree'].some(k => next[k] !== ov[k]);
       setOv(key, next);
       sim.setOverride(key, { status: next.status, company: next.company });
+      msg.textContent = '';
       const saved = await persist(msg);
-      form.hidden = true; editBtn.hidden = false;
-      if (saved) msg.textContent = '';
+      // lưu lỗi / kho tạm: giữ form mở với thông báo (chỉnh vẫn áp trong phiên)
+      if (saved && !msg.textContent) { form.hidden = true; editBtn.hidden = false; }
       twin.refresh?.(); // tick lại ngay: điện/lao động theo trạng thái mới
       if (geo) twin.onRebuild?.();
     };

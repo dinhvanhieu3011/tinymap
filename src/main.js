@@ -210,10 +210,11 @@ async function phuhaRec() {
 }
 /** Thay bản ghi Phú Hà (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới. */
 async function replacePhuHa(rec) {
+  const lu = PRESETS.phuha(rec); // dựng thử trước: hỏng thì ném lỗi, chưa lưu / chưa thay gì
   await (await planStore).put(rec).catch(console.warn);
   planRec = rec;
   const wasTwin = twinActive();
-  await loadLanduse(null, null, PRESETS.phuha(rec));
+  await loadLanduse(null, null, lu);
   if (wasTwin) startTwin();
 }
 const presetOf = async id => PRESETS[id]?.(await phuhaRec());

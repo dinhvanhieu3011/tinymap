@@ -189,8 +189,8 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
   const free = bases.filter(b => b.leasable && !OCCUPIED.includes(b.status)), want = ['vacant', 'negotiating', 'negotiating', 'reserved'];
   free.slice(0, 4).forEach((b, i) => { b.status = want[i]; });
   if (free.length < 4) { const dv = bases.find(b => b.leasable && b.key.startsWith('DV') && b.status === 'building'); if (dv) dv.status = 'reserved'; }
-  const ov = {};
-  for (const [k, v] of Object.entries(overrides || {})) ov[k] = { ...v };
+  const ov = Object.create(null);
+  for (const [k, v] of Object.entries(overrides || {})) if (k !== '__proto__') ov[k] = { ...v };
   const tbas = (infra?.points || []).filter(p => p.t === 'tba').map((p, i) => ({ id: 'TBA-' + String(i + 1).padStart(2, '0'), name: p.p, c: p.c }));
   const tbaOf = bases.map(b => (tbas.length ? nearestTba(b, tbas) : -1));
   // Công suất trạm = 1.25 × tổng công suất đỉnh các lô nối vào (ponytail: bỏ qua KVA ghi trong tên trạm)

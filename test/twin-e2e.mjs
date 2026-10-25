@@ -262,11 +262,11 @@ assert.ok(saved.mw === 0 && saved.st === 'Trống', 'điện chưa về 0 sau kh
 assert.ok(saved.ov.status === 'vacant' && saved.ov.levels === 6, 'chưa ghi overrides');
 assert.ok(saved.maxH >= 6 * 3.2, 'chưa dựng lại số tầng');
 // bấm một nhà ⇒ form rút gọn, đổi mẫu riêng công trình đó
-const obj = await page.evaluate(k => { const tw = window.__twin, b = tw.world.buildings.find(x => x.lot === k && x.kind === 'factory'); tw.selectLot(k, b); return b.id; }, LOT);
+const obj = await page.evaluate(k => { const tw = window.__twin, b = tw.world.buildings.find(x => x.lot === k && x.kind === 'factory'); tw.selectLot(k, b); return b.objId; }, LOT);
 await page.click('.ed-obj .ed-tile:has-text("Kho")');
 await page.click('.ed-obj .twin-btn');
 await page.waitForTimeout(2000);
-const objR = await page.evaluate(({ k, id }) => ({ ov: window.__twin.rec.overrides[k].objects, b: window.__twin.world.buildings.find(x => x.id === id) }), { k: LOT, id: obj });
+const objR = await page.evaluate(({ k, id }) => ({ ov: window.__twin.rec.overrides[k].objects, b: window.__twin.world.buildings.find(x => x.objId === id) }), { k: LOT, id: obj });
 console.log('object', obj, JSON.stringify(objR.ov), objR.b.kind);
 assert.ok(objR.ov[obj].house === 'kho' && objR.b.kind === 'warehouse', 'mẫu riêng công trình chưa áp');
 await page.screenshot({ path: `${OUT}/twin-object.png` });

@@ -299,12 +299,13 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
     return o;
   };
 
-  const f = 3.2;
+  const f = 3.2, objCount = Object.create(null);
   const addB = (p, ring, levels, opts = {}) => {
     const rg = ensureCCW(ring);
     const id = out.buildings.length;
-    // mẫu riêng cho đúng công trình này (bấm một nhà ⇒ overrides[lô].objects['plan/N'].house)
-    const oid = overrides?.[p.lot]?.objects?.['plan/' + id]?.house;
+    // mẫu riêng cho đúng công trình này: objId = 'lô#k' (k đếm trong lô) ⇒ không xê dịch khi lô khác đổi; khoá cũ 'plan/N' bị bỏ qua
+    const objId = p.lot != null ? `${p.lot}#${(objCount[p.lot] = (objCount[p.lot] ?? -1) + 1)}` : null;
+    const oid = objId && overrides?.[p.lot]?.objects?.[objId]?.house;
     if (Object.hasOwn(HOUSE_TEMPLATES, oid ?? '')) opts = { ...opts, ...houseOpts(HOUSE_TEMPLATES[oid], opts.levels ?? levels) };
     let height = opts.height ?? levels * f + 0.6, lv = opts.levels ?? levels;
     const want = MAIN_KINDS.has(opts.kind) ? p.L?.levels : null;
@@ -314,7 +315,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
       area: Math.abs(ringArea(rg)), bbox: bboxOf(rg), seed: hashSeed('plan' + seed + ':' + id), height, minHeight: 0,
       levels: lv, estimated: true, type: opts.type || 'yes', color: opts.color || null, roofColor: opts.roofColor || null,
       roofShape: opts.roofShape || null, roofHeight: opts.roofHeight, plain: !!opts.plain, worship: !!opts.worship, mark: opts.mark || null, name: '',
-      lot: p.lot, kind: opts.kind || null,
+      lot: p.lot, objId, kind: opts.kind || null,
     });
   };
   const axes = p => {

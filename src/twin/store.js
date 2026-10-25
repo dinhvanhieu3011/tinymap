@@ -1,3 +1,6 @@
+import { HOUSE_TEMPLATES, TREE_TEMPLATES } from './catalog.js';
+import { STATUSES } from './sim.js';
+import { fromGeoJSON } from '../landuse.js';
 // Bộ dữ liệu theo quy hoạch: mỗi quy hoạch một bản ghi (IndexedDB 'tinymap-plans'), kèm chỉnh sửa theo mã lô.
 
 /** Tên file -> mã quy hoạch: 'Phú Hà (3).zip' / 'PhuHa_v2.zip' -> 'phuha'. */
@@ -64,8 +67,56 @@ export async function openStore() {
 
 export const exportPlan = rec => new Blob([JSON.stringify(rec)], { type: 'application/json' });
 
+export const MAX_IMPORT = 20 * 1024 * 1024;
+const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
+const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v);
+const entries = v => (isObj(v) ? Object.entries(v).filter(([k]) => !BAD_KEY.has(k)) : []);
+const str = (v, n = 60) => (v == null ? undefined : String(v).slice(0, n));
+const known = (T, id) => (typeof id === 'string' && Object.hasOwn(T, id) ? id : undefined);
+const num = v => (Number.isFinite(v) ? v : undefined);
+const IMG = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+const drop = o => { for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k]; return o; };
+
+/** Chỉnh tay từ nguồn lạ (file nhập): chỉ giữ trường biết, mẫu có thật, số tầng 1–12, chữ ≤ 60 ký tự. */
+export function sanitizeOverrides(v) {
+  const out = {};
+  for (const [key, o] of entries(v)) {
+    if (!isObj(o)) continue;
+    const lv = Number.isFinite(o.levels) ? Math.max(1, Math.min(12, Math.round(o.levels))) : undefined;
+    const objs = {};
+    for (const [id, x] of entries(o.objects)) { const house = known(HOUSE_TEMPLATES, x?.house); if (house) objs[id] = { house }; }
+    const r = drop({
+      status: STATUSES.includes(o.status) ? o.status : undefined,
+      company: str(o.company), industry: str(o.industry), country: str(o.country), leaseEnd: str(o.leaseEnd, 10),
+      capitalMUSD: num(o.capitalMUSD), rentUSD: num(o.rentUSD), buildPct: num(o.buildPct),
+      house: known(HOUSE_TEMPLATES, o.house), tree: known(TREE_TEMPLATES, o.tree), levels: lv,
+      objects: Object.keys(objs).length ? objs : undefined,
+    });
+    if (Object.keys(r).length) out[key] = r;
+  }
+  return out;
+}
+/** Bảng cấu hình mẫu từ nguồn lạ: null nếu hỏng; ảnh chỉ nhận data URL JPEG/PNG. */
+export function sanitizeCatalog(v) {
+  if (!isObj(v)) return null;
+  const byCat = {}, images = {};
+  for (const [cat, x] of entries(v.byCat)) { const r = drop({ house: known(HOUSE_TEMPLATES, x?.house), tree: known(TREE_TEMPLATES, x?.tree) }); if (Object.keys(r).length) byCat[cat] = r; }
+  for (const [k, src] of entries(v.images)) if (typeof src === 'string' && src.length < 2e6 && IMG.test(src)) images[k] = src;
+  return { byCat, images };
+}
+
+/** Đọc bản đã xuất; kiểm đủ (cỡ file, lô dựng được, chỉnh tay/cấu hình hợp lệ) trước khi trả về — chưa lưu gì. */
 export async function importPlan(file) {
-  const rec = JSON.parse(await file.text());
-  if (!rec || !rec.id || !Array.isArray(rec.features)) throw new Error('File không phải bản quy hoạch đã xuất');
-  return { overrides: {}, catalog: null, ...rec };
+  if (file.size > MAX_IMPORT) throw new Error('File quá lớn (> 20 MB)');
+  let rec;
+  try { rec = JSON.parse(await file.text()); } catch { throw new Error('File không phải JSON'); }
+  if (!isObj(rec) || typeof rec.id !== 'string' || !rec.id || !Array.isArray(rec.features)) throw new Error('File không phải bản quy hoạch đã xuất');
+  if (rec.overrides != null && !isObj(rec.overrides)) throw new Error('Chỉnh tay (overrides) sai dạng');
+  if (rec.catalog != null && !isObj(rec.catalog)) throw new Error('Cấu hình mẫu (catalog) sai dạng');
+  fromGeoJSON(String(rec.name ?? rec.id), rec.features); // ném lỗi nếu không có đa giác / sai toạ độ
+  return {
+    id: rec.id, name: String(rec.name ?? rec.id).slice(0, 200), keyField: typeof rec.keyField === 'string' ? rec.keyField : 'kyhieu',
+    features: rec.features, field: typeof rec.field === 'string' ? rec.field : 'kyhieu',
+    overrides: sanitizeOverrides(rec.overrides), catalog: sanitizeCatalog(rec.catalog), savedAt: Number.isFinite(rec.savedAt) ? rec.savedAt : Date.now(),
+  };
 }

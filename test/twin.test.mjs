@@ -381,7 +381,7 @@ test('thanh tua: nấc 5 phút, 24 giờ, 0 = trực tiếp', () => {
 test('override survives roundtrip', async () => {
   const { exportPlan, importPlan } = await import('../src/twin/store.js');
   const rec = { id: 'phuha', name: 'Phú Hà', keyField: 'kyhieu', field: 'kyhieu', features: phuha.landuse.slice(0, 3), savedAt: 1,
-    overrides: { 'CN-01': { status: 'vacant', levels: 6, house: 'kho', tree: 'keo', company: 'Công ty <b>X</b>', objects: { 'plan/3': { house: 'dieu-hanh' } } } },
+    overrides: { 'CN-01': { status: 'vacant', levels: 6, house: 'kho', tree: 'keo', company: 'Công ty <b>X</b>', objects: { 'CN-01#3': { house: 'dieu-hanh' } } } },
     catalog: { byCat: { industrial: { house: 'kho', tree: 'sao-den' } }, images: { 'house:kho': 'data:image/jpeg;base64,AAAA' } } };
   const back = await importPlan(new File([exportPlan(rec)], 'phuha.json'));
   assert.deepEqual(back, rec);
@@ -411,7 +411,8 @@ test('buildTrees: đổi mẫu cây một nhóm không xáo dáng/vị trí cây
 
 test('objects override: đổi mẫu đúng một công trình', () => {
   const a = phPlan({}), b0 = a.buildings.find(b => b.lot === 'CN-01' && b.kind === 'factory');
-  const o = phPlan({ overrides: { 'CN-01': { objects: { [b0.id]: { house: 'kho' } } } } });
+  assert.equal(b0.objId.split('#')[0], 'CN-01');
+  const o = phPlan({ overrides: { 'CN-01': { objects: { [b0.objId]: { house: 'kho' } } } } });
   const diff = o.buildings.filter((b, i) => b.color !== a.buildings[i].color || b.kind !== a.buildings[i].kind).map(b => b.id);
   assert.deepEqual(diff, [b0.id]);
   assert.equal(o.buildings.find(b => b.id === b0.id).color, HOUSE_TEMPLATES.kho.wall);
@@ -428,4 +429,32 @@ test('sim Phú Hà: có lô đàm phán và giữ chỗ (demo không phẳng)', 
   const lots = mk().lots;
   assert.ok(lots.filter(l => l.status === 'negotiating').length >= 2);
   assert.ok(lots.filter(l => l.status === 'reserved').length >= 1);
+});
+
+test('objId theo lô: đổi mẫu nhà lô A không dời objId lô khác; khoá cũ plan/N bị bỏ qua', () => {
+  const a = phPlan({}), o = phPlan({ overrides: { 'CN-01': { house: 'kho' }, 'CN-02': { objects: { 'plan/0': { house: 'kho' } } } } });
+  const ids = x => JSON.stringify(x.buildings.filter(b => b.lot && b.lot !== 'CN-01').map(b => [b.objId, b.rings[0][0]]));
+  assert.equal(ids(o), ids(a));
+  assert.ok(o.buildings.filter(b => b.lot === 'CN-02').every(b => b.kind !== 'warehouse'));
+});
+
+test('importPlan: kiểm đủ trước khi trả về, làm sạch chỉnh tay', async () => {
+  const { importPlan, exportPlan, MAX_IMPORT } = await import('../src/twin/store.js');
+  const f = o => new File([JSON.stringify(o)], 'x.json');
+  const base = { id: 'phuha', name: 'P', keyField: 'kyhieu', field: 'kyhieu', features: phuha.landuse.slice(0, 2) };
+  await assert.rejects(importPlan(f({ ...base, features: [] })), /đa giác/);
+  await assert.rejects(importPlan(f({ ...base, features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [1, 2] } }] })), /đa giác/);
+  await assert.rejects(importPlan(f({ ...base, overrides: [] })), /overrides/);
+  await assert.rejects(importPlan(f({ ...base, catalog: 'x' })), /catalog/);
+  await assert.rejects(importPlan({ size: MAX_IMPORT + 1, text: async () => '{}' }), /quá lớn/);
+  const raw = '{"id":"phuha","features":' + JSON.stringify(base.features) + ',"overrides":{"__proto__":{"status":"vacant"},"CN-01":{"status":"bad","house":"nope","tree":"keo","levels":40,"company":' + JSON.stringify('x'.repeat(100)) + ',"objects":{"CN-01#0":{"house":"kho"},"CN-01#1":{"house":"toString"}}},"CN-02":5},'
+    + '"catalog":{"byCat":{"industrial":{"house":"kho","tree":"constructor"}},"images":{"house:kho":"data:image/webp;base64,AAAA","tree:keo":"data:image/png;base64,AAAA","x":"javascript:alert(1)"}}}';
+  const r = await importPlan(new File([raw], 'x.json'));
+  assert.equal(Object.getPrototypeOf(r.overrides), Object.prototype);
+  assert.deepEqual(Object.keys(r.overrides), ['CN-01']);
+  assert.deepEqual(r.overrides['CN-01'], { company: 'x'.repeat(60), tree: 'keo', levels: 12, objects: { 'CN-01#0': { house: 'kho' } } });
+  assert.deepEqual(r.catalog, { byCat: { industrial: { house: 'kho' } }, images: { 'tree:keo': 'data:image/png;base64,AAAA' } });
+  // bản xuất hợp lệ đi vòng giữ nguyên
+  const ok = { ...base, overrides: { 'CN-01': { status: 'vacant', levels: 6 } }, catalog: { byCat: {}, images: {} }, savedAt: 5 };
+  assert.deepEqual(await importPlan(new File([exportPlan(ok)], 'x.json')), ok);
 });
