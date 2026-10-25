@@ -16,6 +16,10 @@ export const MODULES = [
   ['ghg', 'KNK'], ['security', 'An ninh'], ['traffic', 'Giao thông'],
 ];
 export const EV_STATE = { new: 'Mới', ack: 'Đã tiếp nhận', done: 'Đã xử lý' };
+/** Thanh tua: giá trị −288..0, mỗi nấc 5 phút tính lùi từ mốc 5 phút gần nhất ≤ now; 0 = trực tiếp (null). */
+export const STEP = 5 * 60e3, SPAN = 288;
+export const sliderToTime = (v, now) => (v >= 0 ? null : Math.floor(now / STEP) * STEP + Math.max(-SPAN, v) * STEP);
+export const timeToSlider = (t, now) => (t == null ? 0 : Math.max(-SPAN, Math.min(0, Math.round((t - Math.floor(now / STEP) * STEP) / STEP))));
 export const LEVELS = [['site', 'Toàn khu'], ['zone', 'Phân khu'], ['lot', 'Lô']];
 
 const top = (obj, f, n) => Object.entries(obj).map(([k, v]) => [k, f(v)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -96,9 +100,9 @@ const h = (tag, cls, text, parent) => {
 const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 
 export class Hud {
-  constructor(host, { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onExit, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
+  constructor(host, { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onLive, onPlay, onExit, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
     this.host = host;
-    this.cb = { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onExit };
+    this.cb = { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onLive, onPlay, onExit };
     host.replaceChildren();
     host.classList.add('twin');
     host.hidden = false;
@@ -108,6 +112,8 @@ export class Hud {
     this.screenEl = h('span', 'twin-screen', '◧ Tổng quan KCN', left);
     h('div', 'twin-title', title, hdr);
     const right = h('div', 'twin-hdr__r', null, hdr);
+    this.replayTag = h('span', 'twin-replay-tag', '', right);
+    this.replayTag.hidden = true;
     this.wxEl = h('span', 'twin-wx', '', right);
     const clk = h('span', 'twin-clock', null, right);
     this.clockEl = h('b', null, '--:--:--', clk);
@@ -185,7 +191,7 @@ export class Hud {
       b.addEventListener('click', () => onModule ? onModule(id) : this.setModule(id));
       return b;
     });
-    // ---- dải đáy: cảnh báo + chỗ cho thanh tua lại (Task 8) ----
+    // ---- dải đáy: cảnh báo + thanh tua lại 24 giờ ----
     const strip = h('footer', 'twin-strip', null, host);
     this.alarmEl = h('div', 'twin-alarms', null, strip);
     this.slots = Array.from({ length: 5 }, () => {
@@ -196,7 +202,16 @@ export class Hud {
       return { b, dot, t, x };
     });
     this.replayEl = h('div', 'twin-replay', null, strip);
-    this.replayEl.hidden = true;
+    this.playBtn = h('button', 'twin-btn', '▶', this.replayEl);
+    this.playBtn.type = 'button'; this.playBtn.setAttribute('aria-label', 'Phát tua nhanh');
+    this.playBtn.addEventListener('click', () => onPlay?.());
+    this.seekEl = h('input', 'twin-seek', null, this.replayEl);
+    Object.assign(this.seekEl, { type: 'range', min: -SPAN, max: 0, step: 1, value: 0 });
+    this.seekEl.setAttribute('aria-label', 'Tua lại 24 giờ qua');
+    this.seekEl.addEventListener('input', () => onSeek?.(sliderToTime(+this.seekEl.value, Date.now())));
+    this.liveBtn = h('button', 'twin-btn twin-live', 'Trực tiếp', this.replayEl);
+    this.liveBtn.type = 'button';
+    this.liveBtn.addEventListener('click', () => onLive?.());
     this.setLevel('site');
     this.setModule('overview');
   }
@@ -314,6 +329,23 @@ export class Hud {
     setText(this.cardState, EV_STATE[e.state]);
     this.cardEl.classList.toggle('twin-evcard--done', e.state === 'done');
     this.cardDone.hidden = e.state === 'done';
+  }
+
+  /** t: giờ đang tua (null = trực tiếp). Viền hổ phách + nhãn "XEM LẠI hh:mm" khi tua. */
+  setReplay(t, now, playing) {
+    const sig = `${t}|${timeToSlider(t, now)}|${playing}`;
+    if (sig === this._rsig) return; // chỉ chạm DOM khi đổi (gọi mỗi giây)
+    this._rsig = sig;
+    const on = t != null;
+    this.host.classList.toggle('twin--replay', on);
+    this.replayTag.hidden = !on;
+    if (on) setText(this.replayTag, 'XEM LẠI ' + hhmmVN(t));
+    const v = String(timeToSlider(t, now));
+    if (this.seekEl.value !== v) this.seekEl.value = v;
+    this.seekEl.setAttribute('aria-valuetext', on ? 'Xem lại ' + hhmmVN(t) : 'Trực tiếp');
+    this.liveBtn.disabled = !on;
+    setText(this.playBtn, playing ? '❚❚' : '▶');
+    this.playBtn.setAttribute('aria-label', playing ? 'Dừng tua' : 'Phát tua nhanh');
   }
 
   setWeather(text) { setText(this.wxEl, text); }

@@ -322,3 +322,38 @@ test('nearestCamera: camera gần nhất theo khoảng cách phẳng', async () 
   assert.equal(nearestCamera(cams, [4, 4], toXY).id, 'C');
   assert.equal(nearestCamera([], [0, 0], toXY), null);
 });
+
+import { eventCache, applyStates, mergeLive } from '../src/twin/events.js';
+import { sliderToTime, timeToSlider, STEP, SPAN } from '../src/twin/hud.js';
+
+test('eventCache khớp eventsBetween, kể cả khi cửa sổ trượt', () => {
+  const sim = mk(), win = eventCache(sim), ids = l => l.map(e => e.id);
+  for (const [a, b] of [[vn(4), vn(10)], [vn(6), vn(12)], [vn(2), vn(8)], [vn(9, 5), vn(15, 5)]])
+    assert.deepEqual(ids(win(a, b)), ids(eventsBetween(sim, a, b)));
+});
+
+test('applyStates: trạng thái theo id (lệch ±1 phút) và không sửa bản gốc', () => {
+  const src = [{ id: 'gate:gate:100', state: 'new' }, { id: 'tba:TBA-02:200', state: 'new' }, { id: 'x:y:5', state: 'new' }];
+  const out = applyStates(src, new Map([['gate:gate:100', 'done'], ['tba:TBA-02:199', 'ack']]));
+  assert.deepEqual(out.map(e => e.state), ['done', 'ack', 'new']);
+  assert.equal(src[0].state, 'new');
+});
+
+test('mergeLive: bù sự kiện lúc tua, bỏ trùng id và trùng lệch 1 phút', () => {
+  const ev = (id, t) => ({ id, t, state: 'new' });
+  const old = [ev('gate:gate:10', 600e3), ev('wwtp:xlnt:20', 1200e3)];
+  const fresh = [ev('gate:gate:10', 600e3), ev('wwtp:xlnt:21', 1260e3), ev('camera:C-01:30', 1800e3)];
+  assert.deepEqual(mergeLive(old, fresh).map(e => e.id), ['gate:gate:10', 'wwtp:xlnt:20', 'camera:C-01:30']);
+});
+
+test('thanh tua: nấc 5 phút, 24 giờ, 0 = trực tiếp', () => {
+  const now = Date.UTC(2026, 9, 25, 3, 17, 42);
+  assert.equal(sliderToTime(0, now), null);
+  assert.equal(timeToSlider(null, now), 0);
+  assert.equal(sliderToTime(-1, now), Date.UTC(2026, 9, 25, 3, 10));
+  assert.equal(sliderToTime(-SPAN, now), Date.UTC(2026, 9, 24, 3, 15));
+  assert.equal(sliderToTime(-999, now), sliderToTime(-SPAN, now));
+  for (const v of [-1, -37, -SPAN]) assert.equal(timeToSlider(sliderToTime(v, now), now), v);
+  assert.equal(timeToSlider(now - 48 * 3600e3, now), -SPAN);
+  assert.equal(STEP, 300e3);
+});

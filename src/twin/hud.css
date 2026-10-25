@@ -146,7 +146,17 @@
 .twin-dot--red { background: var(--t-red); box-shadow: 0 0 6px var(--t-red); }
 .twin-dot--amber { background: var(--t-amber); box-shadow: 0 0 6px var(--t-amber); }
 .twin-dot--green { background: var(--t-green); box-shadow: 0 0 6px var(--t-green); }
-.twin-replay { flex: 0 0 34%; }
+.twin-replay { flex: 0 0 34%; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: rgba(4, 24, 46, 0.82); border: 1px solid var(--t-line); }
+.twin-replay .twin-btn { height: 28px; }
+.twin-replay .twin-btn:disabled { opacity: 0.4; cursor: default; }
+.twin-seek { flex: 1; min-width: 0; accent-color: var(--t-cyan); }
+.twin--replay .twin-seek { accent-color: var(--t-amber); }
+/* đang tua: viền hổ phách + nhãn XEM LẠI */
+.twin--replay { box-shadow: inset 0 0 0 3px var(--t-amber), inset 0 0 24px rgba(245, 158, 11, 0.35); }
+.twin--replay .twin-hdr { border-bottom-color: var(--t-amber); }
+.twin-replay-tag { padding: 2px 8px; border: 1px solid var(--t-amber); color: var(--t-amber); font-weight: 700; letter-spacing: 1px; white-space: nowrap; }
+.twin-replay-tag[hidden] { display: none; }
+.twin--replay .twin-cam__live { visibility: hidden; }
 
 @media (max-width: 1500px) { .twin-title { padding: 0 44px; letter-spacing: 2px; } .twin-alarm:nth-child(5) { display: none; } }
 @media (max-height: 800px) { .twin-panel { padding: 6px 9px; } .twin-panel h3 { margin-bottom: 4px; } }

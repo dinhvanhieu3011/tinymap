@@ -42,6 +42,44 @@ export function diffEvents(prev, cur) {
   return [...byId.values()];
 }
 
+/**
+ * eventsBetween có nhớ: kết quả diff từng bước được giữ lại, kéo thanh tua chỉ tính các phút chưa gặp.
+ * Trả về đúng như eventsBetween(sim, t0, t1, stepMs). Đối tượng sự kiện dùng chung giữa các lần gọi — sao chép trước khi sửa.
+ */
+export function eventCache(sim, stepMs = 60000) {
+  const diffs = new Map();
+  return (t0, t1) => {
+    let prev = sim.snapshot(t0);
+    const out = diffEvents(null, prev);
+    for (let t = t0 + stepMs; t <= t1; t += stepMs) {
+      let d = diffs.get(t);
+      if (!d) {
+        if (diffs.size > 5000) diffs.clear(); // ponytail: xoá cả khi quá ~3 ngày phút; đủ cho tua 24 h
+        const cur = sim.snapshot(t);
+        diffs.set(t, d = diffEvents(prev ?? sim.snapshot(t - stepMs), cur));
+        prev = cur;
+      } else prev = null;
+      out.push(...d);
+    }
+    return out;
+  };
+}
+
+/**
+ * Trực tiếp bắt sự kiện theo giây (id mang phút m), dựng lại theo lưới phút bắt ở mốc m+1 ⇒ cùng một sự kiện có thể lệch 1 phút trong id.
+ */
+const shiftId = (id, d) => id.replace(/-?\d+$/, m => String(+m + d));
+const prevMinuteId = id => shiftId(id, -1);
+
+/** Sao chép sự kiện, gắn trạng thái người dùng đã đặt (states: id → 'ack' | 'done'; tra cả id lệch ±1 phút), để sống qua tua lại. */
+export const applyStates = (list, states) => list.map(e => ({ ...e, state: states.get(e.id) ?? states.get(shiftId(e.id, -1)) ?? states.get(shiftId(e.id, 1)) ?? e.state }));
+
+/** Gộp sự kiện trực tiếp cũ (old, giữ nguyên) với bản dựng lại (fresh): bỏ bản dựng lại trùng id hoặc trùng id phút trước. */
+export function mergeLive(old, fresh) {
+  const have = new Set(old.map(e => e.id));
+  return [...old, ...fresh.filter(f => !have.has(f.id) && !have.has(prevMinuteId(f.id)))].sort((a, b) => a.t - b.t);
+}
+
 /** Chạy diffEvents trên [t0, t1] (cho tua lại và mở màn). */
 export function eventsBetween(sim, t0, t1, stepMs = 60000) {
   const out = [];

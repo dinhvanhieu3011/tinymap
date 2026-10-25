@@ -225,6 +225,16 @@ async function startTwin() {
   enterTwin({
     world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin, camImg: { cam1, cam2, cam3, cam4 },
     lat: c.lat, lon: c.lon, onRebuild: rebuildScene, getWeather: () => state.weather,
+    onClock(t) { // twin tua lại: ngày/đêm + xe theo t; null = về giờ thật
+      if (t == null) initClock();
+      else {
+        const d = new Date(t + state.tzOffsetH * 3600e3);
+        state.date = dateIn.value = d.toISOString().slice(0, 10);
+        state.minutes = d.getUTCHours() * 60 + d.getUTCMinutes();
+        slider.value = String(state.minutes);
+      }
+      applyTime();
+    },
     onLayout(on) {
       if (on) toastEl.hidden = true;
       $('app').classList.toggle('twin-on', on);

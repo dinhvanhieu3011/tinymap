@@ -137,6 +137,58 @@ await page.screenshot({ path: `${OUT}/twin-event.png` });
 await page.click('.twin-evcard .twin-btn');
 assert.equal(await page.textContent('.twin-evcard__state'), 'Đã xử lý');
 assert.ok(await page.evaluate(id => window.__twin.events.find(e => e.id === id).state === 'done', pick.id));
+
+// Task 8: tua về 02:00 hôm nay (giờ VN) ⇒ điện mặt trời 0, viền hổ phách + "XEM LẠI 02:00", đồng hồ 3D theo; "Trực tiếp" ⇒ về giờ máy
+const seek = async t => page.$eval('.twin-seek', (el, t) => {
+  const now = Date.now(), step = 300e3;
+  el.value = String(Math.round((t - Math.floor(now / step) * step) / step));
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}, t);
+const day = 864e5, vn2 = Math.floor((Date.now() + 7 * 3600e3) / day) * day + 2 * 3600e3 - 7 * 3600e3;
+await seek(vn2 > Date.now() ? vn2 - day : vn2);
+await page.waitForTimeout(300);
+const rp = await page.evaluate(() => ({
+  solar: [...document.querySelectorAll('.twin-panel')].find(p => p.querySelector('h3').textContent === 'Điện mặt trời').querySelector('.twin-big').textContent,
+  tag: document.querySelector('.twin-replay-tag').hidden ? null : document.querySelector('.twin-replay-tag').textContent,
+  amber: document.getElementById('twinHud').classList.contains('twin--replay'),
+  clock: document.querySelector('.twin-clock b').textContent, clock3d: document.getElementById('tClock').textContent,
+  alarms: document.querySelectorAll('.twin-alarm:not([hidden])').length,
+  late: window.__twin.events.filter(e => e.t > window.__twin.hud.last[0].t).length,
+}));
+console.log('replay 02:00', JSON.stringify(rp));
+assert.equal(parseFloat(rp.solar.replace(',', '.')), 0, 'điện mặt trời lúc 02:00 khác 0');
+assert.ok(rp.tag === 'XEM LẠI 02:00' && rp.amber, 'thiếu nhãn/viền XEM LẠI');
+assert.ok(rp.clock.startsWith('02:00') && rp.clock3d === '02:00', 'đồng hồ HUD/3D không theo giờ tua');
+assert.equal(rp.late, 0, 'danh sách cảnh báo có sự kiện sau giờ tua');
+await page.screenshot({ path: `${OUT}/twin-replay.png` });
+// tua gần hiện tại: sự kiện đã "Đã xử lý" vẫn giữ trạng thái
+await seek(Date.now() - 5 * 60e3);
+await page.waitForTimeout(300);
+const kept = await page.evaluate(id => window.__twin.events.find(e => e.id === id)?.state ?? 'absent', pick.id);
+assert.ok(kept === 'done' || kept === 'absent', 'trạng thái sự kiện mất khi tua: ' + kept);
+// phát: 1 giờ / 2 giây
+await seek(Date.now() - 20 * 3600e3);
+const p0 = await page.evaluate(() => window.__twin.hud.last[0].t);
+await page.click('.twin-replay .twin-btn');
+await page.waitForTimeout(2100);
+const dp = (await page.evaluate(() => window.__twin.hud.last[0].t)) - p0;
+await page.click('.twin-replay .twin-btn');
+console.log('play advanced min', dp / 60e3);
+assert.ok(dp >= 30 * 60e3 && dp <= 90 * 60e3, 'tốc độ phát sai');
+await page.click('.twin-live');
+await page.waitForTimeout(1200);
+const lv = await page.evaluate(id => {
+  const [h, m] = document.querySelector('.twin-clock b').textContent.split(':').map(Number);
+  const n = new Date(Date.now() + 7 * 3600e3), diff = Math.abs((h * 60 + m) - (n.getUTCHours() * 60 + n.getUTCMinutes()));
+  const ids = window.__twin.events.map(e => e.id);
+  return { tag: document.querySelector('.twin-replay-tag').hidden, amber: document.getElementById('twinHud').classList.contains('twin--replay'),
+    diff: Math.min(diff, 1440 - diff), dup: ids.length - new Set(ids).size, st: window.__twin.events.find(e => e.id === id)?.state };
+}, pick.id);
+console.log('live', JSON.stringify(lv));
+assert.ok(lv.tag && !lv.amber, 'nhãn XEM LẠI còn sau Trực tiếp');
+assert.ok(lv.diff < 2, 'đồng hồ HUD lệch giờ máy');
+assert.equal(lv.dup, 0, 'sự kiện trùng id sau Trực tiếp');
+assert.equal(lv.st, 'done', 'mất trạng thái Đã xử lý sau Trực tiếp');
 // camera phóng to; Esc thu lại mà không thoát twin
 await page.click('.twin-cam');
 await page.waitForTimeout(400);

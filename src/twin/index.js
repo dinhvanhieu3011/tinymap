@@ -1,12 +1,12 @@
 // Chế độ twin (trung tâm điều hành KCN Phú Hà): sim + dòng cảnh báo + HUD big screen, cập nhật mỗi giây.
 import { makeSim } from './sim.js';
-import { eventsBetween, diffEvents } from './events.js';
+import { eventCache, diffEvents, applyStates, mergeLive } from './events.js';
 import { Hud } from './hud.js';
 import { fromGeoJSON } from '../landuse.js';
 import { weatherText } from '../sources/weather.js';
 import { bboxOf } from '../geo.js';
 
-const HOUR = 3600e3, WX_KEY = 'tinymap.twin.wx', MAX_EVENTS = 300;
+const HOUR = 3600e3, MIN = 60e3, WX_KEY = 'tinymap.twin.wx', MAX_EVENTS = 300;
 const VN = { timeZone: 'Asia/Ho_Chi_Minh', hour12: false };
 const hhmm = t => new Intl.DateTimeFormat('vi-VN', { ...VN, hour: '2-digit', minute: '2-digit' }).format(t);
 /** Khoá giờ của state.weather.map ('YYYY-MM-DDTHH', giờ địa phương VN). */
@@ -34,6 +34,7 @@ export function weatherLine(weather, t, storage = globalThis.localStorage, live 
 /**
  * opts: { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather?, onLayout?(on), camImg?{ cam1: dataURL… } }
  * onLayout(true/false): main.js ẩn/hiện bảng cũ + bản đồ 2D.
+ * onClock(t | null): main.js đặt đồng hồ ngày/đêm 3D theo t (ms UTC) khi tua lại; null = về giờ thật.
  */
 export const LEASE_COLORS = { vacant: '#64748b', reserved: '#a78bfa', negotiating: '#f59e0b', signed: '#38bdf8', building: '#facc15', operating: '#22c55e' };
 const SCALE = [[0x22, 0xc5, 0x5e], [0xfa, 0xcc, 0x15], [0xef, 0x44, 0x44]]; // xanh → vàng → đỏ
@@ -63,13 +64,22 @@ export const zoneOf = key => String(key).match(/^[A-ZĐ]+/i)?.[0].toUpperCase() 
 
 export function enterTwin(opts) {
   exitTwin();
-  const { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather = () => null, onLayout, camImg = {} } = opts;
+  const { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather = () => null, onLayout, onClock, camImg = {} } = opts;
   const features = fromGeoJSON(rec.name || rec.id, rec.features).features;
   const sim = makeSim({ features, keyField: rec.keyField, overrides: rec.overrides, infra, sites, seed: rec.id, lat, lon, field: rec.field });
   const host = document.getElementById('twinHud');
-  let timeAt = null, prev = null, lastSnap = null, histHour = -1, hist = null, months = null;
-  const t0 = Date.now();
-  let events = eventsBetween(sim, t0 - 6 * HOUR, t0); // dải cảnh báo có sẵn nội dung khi mở
+  let timeAt = null, prev = null, lastSnap = null, histHour = -1, hist = null, months = null, playing = false;
+  const window6h = eventCache(sim), states = new Map(); // states: id → 'ack' | 'done' do người dùng đặt, sống qua tua lại
+  /** Cảnh báo 6 giờ trước t (lưới phút), kèm trạng thái đã đặt. */
+  const eventsAt = t => { const m = Math.floor(t / MIN) * MIN; return applyStates(window6h(m - 6 * HOUR, m), states); };
+  let live = [], events = live;
+  /** Về trực tiếp: bù sự kiện đã xảy ra trong lúc tua (gộp, bỏ trùng id), tick đầu chỉ diff từ phút hiện tại. */
+  function goLive() {
+    const now = Date.now(), m = Math.floor(now / MIN) * MIN;
+    live = mergeLive(applyStates(live, states), eventsAt(now)).slice(-MAX_EVENTS);
+    events = live; prev = sim.snapshot(m);
+  }
+  goLive(); // dải cảnh báo có sẵn nội dung khi mở
 
   // ---- hình học lô (mét) cho tô màu / chọn lô / bay máy quay ----
   const lotRings = {};
@@ -128,7 +138,17 @@ export function enterTwin(opts) {
     sim, rec, store, proj, world, onRebuild, selected: null, module: 'overview',
     get events() { return events; },
     setModule(name) { twin.module = name; hud.setModule(name); if (lastSnap) refreshTint(lastSnap); },
-    setTime(t) { timeAt = t; prev = null; histHour = -1; tick(); },
+    /** t: ms UTC để tua lại; null = về trực tiếp. */
+    setTime(t) {
+      if (t == null || t >= Date.now()) { if (timeAt == null) return; timeAt = null; playing = false; goLive(); onClock?.(null); }
+      else { timeAt = t; events = eventsAt(t); onClock?.(t); }
+      histHour = -1; tick();
+    },
+    /** Phát tua (1 giờ / 2 giây); đang trực tiếp thì phát từ 24 giờ trước. */
+    setPlaying(on) {
+      if (on && timeAt == null) twin.setTime(Date.now() - 24 * HOUR);
+      playing = !!on; hud.setReplay(timeAt, Date.now(), playing);
+    },
     selectLot(key) { twin.selected = key; refreshPins(); }, // Task 9: thẻ lô
     flyLevel, lotCenter,
     destroy() { exitTwin(); },
@@ -139,9 +159,11 @@ export function enterTwin(opts) {
     onModule: name => twin.setModule(name),
     onLevel: (level, zone) => flyLevel(level, zone),
     onEvent: e => focusEvent(e),
-    onEventDone: () => { pinSig = null; refreshPins(); },
+    onEventDone: e => { states.set(e.id, 'done'); pinSig = null; refreshPins(); },
     onTogglePanels: () => {},
-    onSeek: t => twin.setTime(t), // Task 8: thanh tua lại
+    onSeek: t => twin.setTime(t),
+    onLive: () => twin.setTime(null),
+    onPlay: () => twin.setPlaying(!playing),
     onExit: exitTwin,
   });
   twin.hud = hud;
@@ -150,7 +172,7 @@ export function enterTwin(opts) {
   /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên). */
   function focusEvent(e) {
     const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);
-    if (e.state === 'new') e.state = 'ack';
+    if (e.state === 'new') { e.state = 'ack'; states.set(e.id, 'ack'); }
     hud.showEvent(e);
     if (!xy) return Promise.resolve();
     showCam(nearestCamera(sites?.cameras, xy, proj.toXY));
@@ -172,9 +194,9 @@ export function enterTwin(opts) {
   function tick() {
     const t = timeAt ?? Date.now(), snap = (lastSnap = sim.snapshot(t));
     if (timeAt == null) {
-      if (prev) events.push(...diffEvents(prev, snap));
-      if (events.length > MAX_EVENTS) events = events.slice(-MAX_EVENTS);
-      prev = snap;
+      live.push(...diffEvents(prev, snap));
+      if (live.length > MAX_EVENTS) live = live.slice(-MAX_EVENTS);
+      events = live; prev = snap;
     }
     const hr = Math.floor(t / HOUR);
     if (hr !== histHour) {
@@ -183,6 +205,7 @@ export function enterTwin(opts) {
       months = [0.8, 0.85, 0.89, 0.93, 0.97, 1].map(k => k * snap.lease.occupancyPct);
     }
     hud.render(snap, events, { lots: sim.lots, hist, months, sites });
+    hud.setReplay(timeAt, Date.now(), playing);
     refreshTint(snap);
     refreshPins();
     hud.setWeather(weatherLine(getWeather(), t, globalThis.localStorage, timeAt == null));
@@ -197,8 +220,9 @@ export function enterTwin(opts) {
   world.onLotPick = key => { twin.selectLot(key); return true; };
   onLayout?.(true);
   tick();
-  const timer = setInterval(tick, 1000);
-  active = { twin, cleanup() { clearInterval(timer); document.removeEventListener('keydown', onKey); hud.destroy(); world.onLotPick = null; world.setLotTint(null); world.setPins([]); world.setLots({}); onLayout?.(false); } };
+  // phát tua: 1 giờ / 2 giây, tới hiện tại thì về trực tiếp
+  const timer = setInterval(() => (playing ? twin.setTime(timeAt + HOUR / 2) : tick()), 1000);
+  active = { twin, cleanup() { clearInterval(timer); document.removeEventListener('keydown', onKey); hud.destroy(); if (timeAt != null) onClock?.(null); world.onLotPick = null; world.setLotTint(null); world.setPins([]); world.setLots({}); onLayout?.(false); } };
   if (new URLSearchParams(location.search).has('test')) window.__twin = twin;
   return twin;
 }
