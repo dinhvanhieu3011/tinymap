@@ -13,7 +13,7 @@ Nếu muốn sửa mã:
 ```bash
 npm install
 npm run dev      # http://localhost:5173, tự đóng gói lại mỗi lần tải trang
-npm run build    # xuất dist/index.html (một file duy nhất, ~1 MB)
+npm run build    # xuất dist/index.html (một file duy nhất, ~2,5 MB, < 3 MB)
 ```
 
 Kiểm thử:
@@ -47,7 +47,7 @@ Khai báo ở `src/twin/sim.js`:
 | `GRID_EF` | 0,66 tCO₂/MWh | Hệ số phát thải lưới điện. Cố định, chưa theo năm; cần thay bằng hệ số theo công bố mới nhất của Bộ TN&MT. |
 | `TOE_PER_MWH` | 0,1543 toe/MWh | Quy đổi điện sang tấn dầu quy đổi. |
 | `MANDATORY_T` | 3.000 tCO₂e/năm | Ngưỡng phải kiểm kê khí nhà kính. |
-| `MANDATORY_TOE` | 1.000 TOE/năm | Ngưỡng cơ sở sử dụng năng lượng trọng điểm. |
+| `MANDATORY_TOE` | 1.000 TOE/năm | Ngưỡng cơ sở sử dụng năng lượng trọng điểm; chính là ngưỡng 1.000 TOE/năm nêu dưới đây (một hằng số, không phải hai ngưỡng). |
 
 Cả bốn đều **chưa được xác nhận**: cần đối chiếu NĐ 06/2022 và NĐ 119/2025 (ngưỡng kiểm kê 3.000 tCO₂e/năm hoặc 1.000 TOE/năm) và hệ số lưới theo công bố mới nhất của Bộ TN&MT. Cột B QCVN 40:2011/BTNMT (`QCVN40`) cũng nên rà lại nếu dùng cho báo cáo thật.
 
@@ -68,12 +68,12 @@ Cả bốn đều **chưa được xác nhận**: cần đối chiếu NĐ 06/20
 
 | Phím | Tác dụng |
 |---|---|
-| `H` | Ẩn / hiện các bảng (còn lại tiêu đề, đồng hồ, cảnh báo ẩn) để quay phim |
+| `H` | Ẩn / hiện các bảng (còn lại tiêu đề, đồng hồ, cảnh báo ẩn) để quay phim. H/Esc bị bỏ qua khi đang gõ trong ô nhập |
 | `Esc` | Đóng từng lớp một: dừng Tự chạy → đóng form sửa → thẻ lô / bảng cấu hình → thu ô camera phóng to → thoát twin |
 
 ### Khi mất mạng
 
-Twin không cần mạng để chạy. Thời tiết (Open-Meteo) lưu lại lần gần nhất và hiện kèm "(lần cập nhật hh:mm)"; chưa từng có thì hiện "Chưa có thời tiết". Nền bản đồ ngoài khu (ô ảnh) không tải được thì nền tối, cảnh khu vẫn dựng bình thường.
+Twin không cần mạng để chạy. Phông chữ (Be Vietnam Pro, IBM Plex Mono) tải từ Google Fonts; mất mạng thì dùng phông hệ thống thay thế. Thời tiết (Open-Meteo) lưu lại lần gần nhất và hiện kèm "(lần cập nhật hh:mm)"; chưa từng có thì hiện "Chưa có thời tiết". Nền bản đồ ngoài khu (ô ảnh) không tải được thì nền tối, cảnh khu vẫn dựng bình thường.
 
 ### Danh sách kiểm trước buổi demo trên laptop
 
