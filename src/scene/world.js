@@ -670,7 +670,7 @@ export class World {
       }
       const b = hit.object.userData.buildings[hit.object.geometry.attributes.bIndex.getX(hit.face.a)];
       if (!b) return;
-      if (b.lot && this.onLotPick?.(b.lot, sx, sy)) { this.tipEl.hidden = true; return; }
+      if (b.lot && this.onLotPick?.(b.lot, sx, sy, b)) { this.tipEl.hidden = true; return; }
       this.showTip(b, sx, sy);
     });
   }
@@ -694,6 +694,61 @@ export class World {
     this.tipEl.innerHTML = lines.join('<br>');
     this.tipEl.style.left = `${x}px`; this.tipEl.style.top = `${y}px`;
     this.tipEl.hidden = false;
+  }
+
+  /**
+   * Ảnh minh hoạ một mẫu (danh mục mẫu twin): dựng riêng trên WebGLRenderTarget 160×120 ⇒ JPEG data URL.
+   * tpl: HOUSE_TEMPLATES[x] (kind 'house') hoặc TREE_TEMPLATES[x] (kind 'tree'). Khối đơn giản, cùng màu tường/mái/tán của mẫu.
+   */
+  snapshotTemplate(tpl, kind) {
+    const W = 160, H = 120, sc = new THREE.Scene(), mats = [], geos = [];
+    sc.background = new THREE.Color(0x0b2a47);
+    sc.add(new THREE.HemisphereLight(0xdbe9ff, 0x4a4438, 1.4));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(30, 50, 40); sc.add(sun);
+    const mesh = (g, color, x = 0, y = 0, z = 0) => {
+      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true });
+      const o = new THREE.Mesh(g, m); o.position.set(x, y, z); sc.add(o); mats.push(m); geos.push(g); return o;
+    };
+    let size;
+    if (kind === 'house') {
+      const h = tpl.floorH + (tpl.levels[0] - 1) * 3.2, w = tpl.kind === 'factory' || tpl.kind === 'warehouse' ? 26 : 16, d = w * 0.6;
+      mesh(new THREE.BoxGeometry(w, h, d), tpl.wall, 0, h / 2, 0);
+      if (tpl.roofShape === 'gabled') { // mái dốc hai mái: tam giác đùn dọc nóc
+        const tri = new THREE.Shape([new THREE.Vector2(-d / 2 - 0.3, 0), new THREE.Vector2(d / 2 + 0.3, 0), new THREE.Vector2(0, 2.4)]);
+        const rg = new THREE.ExtrudeGeometry(tri, { depth: w + 0.6, bevelEnabled: false }); rg.translate(0, 0, -(w + 0.6) / 2); rg.rotateY(Math.PI / 2);
+        mesh(rg, tpl.roof, 0, h, 0);
+      } else mesh(new THREE.BoxGeometry(w + 0.4, 0.6, d + 0.4), tpl.roof, 0, h + 0.3, 0);
+      mesh(new THREE.BoxGeometry(w * 1.6, 0.2, d * 2), 0x3b4552, 0, -0.1, 0);
+      size = Math.max(w, h * 1.4);
+    } else {
+      mesh(new THREE.CylinderGeometry(0.16, 0.24, 3, 6), 0x6b4a33, 0, 1.5, 0);
+      if (tpl.shape === 1) { mesh(new THREE.IcosahedronGeometry(2.3, 0), tpl.color, 0, 4.6, 0); mesh(new THREE.IcosahedronGeometry(1.6, 0), tpl.color, 0.9, 5.9, 0.4); }
+      else if (tpl.shape === 2) mesh(new THREE.IcosahedronGeometry(1.7, 0), tpl.color, 0, 6.2, 0).scale.set(1, 2, 1);
+      else mesh(new THREE.IcosahedronGeometry(2.4, 1), tpl.color, 0, 4.7, 0);
+      mesh(new THREE.CylinderGeometry(4, 4, 0.2, 16), 0x3b4552, 0, -0.1, 0);
+      size = 9;
+    }
+    const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 1000);
+    const yMid = kind === 'house' ? size * 0.3 : 4;
+    cam.position.set(size * 1.25, yMid + size * 0.8, size * 1.6); cam.lookAt(0, yMid, 0);
+    const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), r = this.renderer, prev = r.getRenderTarget();
+    const px = new Uint8Array(W * H * 4);
+    try {
+      r.setRenderTarget(rt); r.clear(); r.render(sc, cam);
+      r.readRenderTargetPixels(rt, 0, 0, W, H, px);
+    } finally {
+      r.setRenderTarget(prev); rt.dispose(); mats.forEach(m => m.dispose()); geos.forEach(g => g.dispose());
+    }
+    // render target ra màu tuyến tính ⇒ đổi sang sRGB; đảo dòng (WebGL đọc từ đáy)
+    const lut = new Uint8ClampedArray(256).map((_, i) => { const c = i / 255; return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055); });
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'), img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W * 4; x++) {
+      const v = px[(H - 1 - y) * W * 4 + x];
+      img.data[y * W * 4 + x] = x % 4 === 3 ? 255 : lut[v];
+    }
+    g.putImageData(img, 0, 0);
+    return Promise.resolve(cv.toDataURL('image/jpeg', 0.85));
   }
 
   // ---------------- vòng lặp ----------------
