@@ -376,3 +376,56 @@ test('thanh tua: nấc 5 phút, 24 giờ, 0 = trực tiếp', () => {
   assert.equal(timeToSlider(now - 48 * 3600e3, now), -SPAN);
   assert.equal(STEP, 300e3);
 });
+
+// ---------------- Task 9: chỉnh tay, xuất/nhập ----------------
+test('override survives roundtrip', async () => {
+  const { exportPlan, importPlan } = await import('../src/twin/store.js');
+  const rec = { id: 'phuha', name: 'Phú Hà', keyField: 'kyhieu', field: 'kyhieu', features: phuha.landuse.slice(0, 3), savedAt: 1,
+    overrides: { 'CN-01': { status: 'vacant', levels: 6, house: 'kho', tree: 'keo', company: 'Công ty <b>X</b>', objects: { 'plan/3': { house: 'dieu-hanh' } } } },
+    catalog: { byCat: { industrial: { house: 'kho', tree: 'sao-den' } }, images: { 'house:kho': 'data:image/jpeg;base64,AAAA' } } };
+  const back = await importPlan(new File([exportPlan(rec)], 'phuha.json'));
+  assert.deepEqual(back, rec);
+  await assert.rejects(importPlan(new File(['{"x":1}'], 'x.json')), /không phải bản quy hoạch/);
+});
+
+test('buildTrees: đổi mẫu cây một nhóm không xáo dáng/vị trí cây khác', async () => {
+  const { buildTrees } = await import('../src/scene/builders.js');
+  const trees = Array.from({ length: 60 }, (_, i) => ({ x: i * 7, y: (i % 5) * 3, s: 1, kind: ['street', 'wood', 'yard'][i % 3], lot: i < 10 ? 'A' : 'B' }));
+  const mats = list => { // ma trận theo vị trí cây (bộ gom theo dáng đổi chỉ số instance)
+    const out = new Map();
+    for (const mesh of buildTrees(list, 5).slice(0, 3)) for (let i = 0; i < mesh.count; i++) {
+      const a = mesh.instanceMatrix.array.slice(i * 16, i * 16 + 16);
+      out.set(`${a[12].toFixed(2)},${a[14].toFixed(2)}`, [...a].map(v => v.toFixed(5)).join() + '|' + [...mesh.instanceColor.array.slice(i * 3, i * 3 + 3)].map(v => v.toFixed(4)).join());
+    }
+    return out;
+  };
+  const shapeOf = list => { const o = new Map(); buildTrees(list, 5).slice(0, 3).forEach((mesh, k) => { for (let i = 0; i < mesh.count; i++) o.set(mesh.instanceMatrix.array[i * 16 + 12].toFixed(2), k); }); return o; };
+  const a = mats(trees), b = mats(trees.map(t => (t.lot === 'A' ? { ...t, species: 'phuong' } : t)));
+  const sa = shapeOf(trees), sb = shapeOf(trees.map(t => (t.lot === 'A' ? { ...t, species: 'phuong' } : t)));
+  for (const t of trees.filter(t => t.lot === 'B')) {
+    const k = `${t.x.toFixed(2)},${(-t.y).toFixed(2)}`;
+    assert.equal(b.get(k), a.get(k), 'cây lô B đổi');
+    assert.equal(sb.get(t.x.toFixed(2)), sa.get(t.x.toFixed(2)), 'dáng cây lô B đổi');
+  }
+});
+
+test('objects override: đổi mẫu đúng một công trình', () => {
+  const a = phPlan({}), b0 = a.buildings.find(b => b.lot === 'CN-01' && b.kind === 'factory');
+  const o = phPlan({ overrides: { 'CN-01': { objects: { [b0.id]: { house: 'kho' } } } } });
+  const diff = o.buildings.filter((b, i) => b.color !== a.buildings[i].color || b.kind !== a.buildings[i].kind).map(b => b.id);
+  assert.deepEqual(diff, [b0.id]);
+  assert.equal(o.buildings.find(b => b.id === b0.id).color, HOUSE_TEMPLATES.kho.wall);
+});
+
+test('green parcels: mẫu cây theo bảng cấu hình', () => {
+  const o = phPlan({ catalog: { byCat: { buffer: { tree: 'sao-den' }, green: { tree: 'phuong' } }, images: {} } });
+  const g = o.greens.filter(x => x.landuse);
+  assert.ok(g.length && g.every(x => x.species === 'sao-den' || x.species === 'phuong'));
+  assert.ok(phPlan({}).greens.every(x => !x.species));
+});
+
+test('sim Phú Hà: có lô đàm phán và giữ chỗ (demo không phẳng)', () => {
+  const lots = mk().lots;
+  assert.ok(lots.filter(l => l.status === 'negotiating').length >= 2);
+  assert.ok(lots.filter(l => l.status === 'reserved').length >= 1);
+});

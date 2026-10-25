@@ -22,6 +22,7 @@ import cam3 from './assets/cam/cam3.jpg';
 import cam4 from './assets/cam/cam4.jpg';
 import { openStore, planId, mergeReimport } from './twin/store.js';
 import { enterTwin, exitTwin, twinActive } from './twin/index.js';
+import { defaultCatalog } from './twin/catalog.js';
 import { UTIL } from './scene/utilities.js';
 import { connectToOsm } from './planroads.js';
 import L from 'leaflet';
@@ -196,14 +197,24 @@ const PRESETS = {
 // Bộ dữ liệu theo quy hoạch (IndexedDB 'tinymap-plans'): Phú Hà lấy từ kho, chưa có thì tạo từ phuha.json
 const planStore = openStore();
 planStore.then(st => { if (!st.persistent) toast('Trình duyệt không cho lưu dữ liệu: chỉnh sửa sẽ mất khi tải lại trang.', false, 7000); });
+let planRec = null; // bản ghi Phú Hà đang dùng (chung đối tượng với twin.rec): buildScene đọc overrides + catalog
 async function phuhaRec() {
+  if (planRec) return planRec;
   const st = await planStore;
   let rec = await st.get('phuha').catch(() => null);
   if (!rec) {
     rec = { id: 'phuha', name: phuha.name, keyField: 'kyhieu', features: phuha.landuse, field: 'kyhieu', overrides: {}, catalog: null, savedAt: Date.now() };
     await st.put(rec).catch(console.warn); // lưu lỗi vẫn dùng dữ liệu gốc
   }
-  return rec;
+  return (planRec = rec);
+}
+/** Thay bản ghi Phú Hà (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới. */
+async function replacePhuHa(rec) {
+  await (await planStore).put(rec).catch(console.warn);
+  planRec = rec;
+  const wasTwin = twinActive();
+  await loadLanduse(null, null, PRESETS.phuha(rec));
+  if (wasTwin) startTwin();
 }
 const presetOf = async id => PRESETS[id]?.(await phuhaRec());
 luStore('readonly', s => s.get('landuse')).then(async v => v && loadLanduse(v.files, v, v.preset && await presetOf(v.preset))).catch(console.warn);
@@ -224,7 +235,7 @@ async function startTwin() {
   const c = state.center || { lat: 20.81, lon: 105.87 };
   enterTwin({
     world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin, camImg: { cam1, cam2, cam3, cam4 },
-    lat: c.lat, lon: c.lon, onRebuild: rebuildScene, getWeather: () => state.weather,
+    lat: c.lat, lon: c.lon, onRebuild: rebuildScene, onReplace: replacePhuHa, getWeather: () => state.weather,
     onClock(t) { // twin tua lại: ngày/đêm + xe theo t; null = về giờ thật
       if (state.playing) $('btnPlay').click(); // dừng vòng ngày/đêm tự chạy, không thì onFrame ghi đè giờ tua
       if (t == null) initClock();
@@ -425,8 +436,7 @@ async function reimportPhuHa(lu) {
   const old = await phuhaRec();
   const feats = lu.features.map(f => ({ type: 'Feature', properties: f.properties, geometry: { type: 'Polygon', coordinates: f.rings } }));
   const { rec, kept, dropped, replaced } = mergeReimport(old, feats, old.keyField, 'phuha'); // lỗi thì giữ bản cũ
-  await (await planStore).put(rec).catch(console.warn);
-  await loadLanduse(null, null, PRESETS.phuha(rec));
+  await replacePhuHa(rec);
   toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
 }
 function bboxOfRing(r) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of r) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }
@@ -854,7 +864,8 @@ function buildScene(last, keepView) {
         const pts = cs.map(c => proj.toXY(c[0], c[1]));
         if (pts.length >= 2) osm.rails.push({ id: 'plan-rail-' + osm.rails.length, kind: 'light_rail', pts, layer: 0, bridge: false, nodes: pts.map(() => null), width: 7.5 });
       }
-      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: state.tune.house, roadLines: lu.roadLines });
+      const rec = lu.id === 'phuha' ? planRec : null; // chỉnh tay + bảng cấu hình mẫu (chỉ Phú Hà có bản ghi)
+      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
       osm = {
         ...osm,
         greens: osm.greens.concat(plan.paved.map(p => ({ kind: 'paved', color: p.color, rings: p.rings })), plan.greens),

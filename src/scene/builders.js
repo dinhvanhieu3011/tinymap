@@ -994,7 +994,7 @@ export function placeTrees({ osm, buildings, areaRing, seed, density = 0.7, yard
     for (let x = x0; x < x1; x += step) for (let y = y0; y < y1; y += step) {
       if (r() > dens || count > 6000 * Math.max(1, MAX / 24000) || trees.length >= MAX) continue;
       const px = x + r() * step, py = y + r() * step;
-      if (pointInPolygon(px, py, g.rings) && ok(px, py, false, 3.4)) { add(px, py, 0.8 + r() * 0.8, g.kind); count++; }
+      if (pointInPolygon(px, py, g.rings) && ok(px, py, false, 3.4)) { add(px, py, 0.8 + r() * 0.8, g.kind, g.species); count++; }
     }
   }
 
@@ -1027,12 +1027,12 @@ export function buildTrees(trees, seed, lite = trees.length > 30000) {
   const trunk = big ? new THREE.CylinderGeometry(0.18, 0.24, 3, 3, 1, true) : new THREE.CylinderGeometry(0.16, 0.24, 3, 5);
   trunk.translate(0, 1.5, 0);
 
-  const groups = shapes.map(() => []);
+  // rút đủ số ngẫu nhiên cho từng cây theo thứ tự đầu vào (kể cả cây có mẫu) ⇒ đổi mẫu một lô không xáo dáng cây lô khác
+  const groups = shapes.map(() => []), rnd = new Map();
   for (const t of trees) {
-    const tpl = TREE_TEMPLATES[t.species];
-    if (tpl) { groups[tpl.shape].push(t); continue; }
-    const k = t.kind === 'street' ? (r() < 0.6 ? 0 : 1) : t.kind === 'wood' ? (r() < 0.45 ? 2 : r() < 0.5 ? 0 : 1) : Math.floor(r() * 3);
-    groups[k].push(t);
+    const v = Array.from({ length: 9 }, () => r()), tpl = Object.hasOwn(TREE_TEMPLATES, t.species ?? '') ? TREE_TEMPLATES[t.species] : null;
+    const k = tpl ? tpl.shape : t.kind === 'street' ? (v[0] < 0.6 ? 0 : 1) : t.kind === 'wood' ? (v[0] < 0.45 ? 2 : v[1] < 0.5 ? 0 : 1) : Math.floor(v[0] * 3);
+    groups[k].push(t); rnd.set(t, v);
   }
   const crownMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
   const trunkMesh = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.9 }), Math.max(1, trees.length));
@@ -1043,15 +1043,16 @@ export function buildTrees(trees, seed, lite = trees.length > 30000) {
   groups.forEach((list, k) => {
     const mesh = new THREE.InstancedMesh(shapes[k], crownMat, Math.max(1, list.length));
     list.forEach((t, i) => {
-      q.setFromAxisAngle(up, r() * Math.PI * 2);
-      const tpl = TREE_TEMPLATES[t.species], sc = t.s * (tpl ? tpl.scale : 1);
-      s.set(sc * (0.9 + r() * 0.2), sc * (0.85 + r() * 0.35), sc * (0.9 + r() * 0.2));
+      const v = rnd.get(t);
+      q.setFromAxisAngle(up, v[2] * Math.PI * 2);
+      const tpl = Object.hasOwn(TREE_TEMPLATES, t.species ?? '') ? TREE_TEMPLATES[t.species] : null, sc = t.s * (tpl ? tpl.scale : 1);
+      s.set(sc * (0.9 + v[3] * 0.2), sc * (0.85 + v[4] * 0.35), sc * (0.9 + v[5] * 0.2));
       p.set(t.x, 0, -t.y);
       m.compose(p, q, s);
       mesh.setMatrixAt(i, m); trunkMesh.setMatrixAt(ti++, m);
-      const blossom = (t.kind === 'street' || t.kind === 'shore') && r() < 0.06;
-      c.set(tpl ? tpl.color : blossom ? PALETTE.blossom[Math.floor(r() * PALETTE.blossom.length)] : PALETTE.trees[Math.floor(r() * PALETTE.trees.length)]);
-      c.offsetHSL(0, 0, (r() - 0.5) * 0.06);
+      const blossom = (t.kind === 'street' || t.kind === 'shore') && v[6] < 0.06;
+      c.set(tpl ? tpl.color : blossom ? PALETTE.blossom[Math.floor(v[7] * PALETTE.blossom.length)] : PALETTE.trees[Math.floor(v[7] * PALETTE.trees.length)]);
+      c.offsetHSL(0, 0, (v[8] - 0.5) * 0.06);
       mesh.setColorAt(i, c);
     });
     mesh.count = list.length;

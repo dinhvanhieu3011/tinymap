@@ -5,7 +5,7 @@ import getShapefile, { parseShp, parseDbf, combine } from 'shpjs';
 import { Occupancy, rectCorners, resFor } from './infill.js';
 import { planZone, planRoads } from './planroads.js';
 import { makeProjection } from './geo.js';
-import { resolveLot } from './twin/catalog.js';
+import { resolveLot, HOUSE_TEMPLATES } from './twin/catalog.js';
 import { bboxOf, bboxIntersects, cleanRing, ensureCCW, ensureCW, orientedRect, pointInPolygon, ringArea, ringCentroid, hashSeed, rng } from './geo.js';
 
 // ---------------- loại đất ----------------
@@ -303,6 +303,9 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
   const addB = (p, ring, levels, opts = {}) => {
     const rg = ensureCCW(ring);
     const id = out.buildings.length;
+    // mẫu riêng cho đúng công trình này (bấm một nhà ⇒ overrides[lô].objects['plan/N'].house)
+    const oid = overrides?.[p.lot]?.objects?.['plan/' + id]?.house;
+    if (Object.hasOwn(HOUSE_TEMPLATES, oid ?? '')) opts = { ...opts, ...houseOpts(HOUSE_TEMPLATES[oid], opts.levels ?? levels) };
     let height = opts.height ?? levels * f + 0.6, lv = opts.levels ?? levels;
     const want = MAIN_KINDS.has(opts.kind) ? p.L?.levels : null;
     if (want) { height += (want - lv) * f; lv = want; } // tầng chỉnh tay thắng tangcao, giữ cao tầng trệt
@@ -369,7 +372,10 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
   for (const p of P) {
     const C = CATEGORIES[p.cat];
     out.counts[p.cat] = (out.counts[p.cat] || 0) + 1;
-    if (C.green) { out.greens.push({ kind: C.green, rings: p.rings, landuse: true }); continue; }
+    if (C.green) { // mẫu cây của loại đất / lô (bảng cấu hình) ⇒ cây trồng trong mảng xanh theo mẫu đó
+      const sp = resolveLot(p.cat, overrides?.[keyOf(p)], catalog).tree?.id;
+      out.greens.push({ kind: C.green, rings: p.rings, landuse: true, ...(sp && { species: sp }) }); continue;
+    }
     if (C.water) { out.waters.push({ rings: p.rings }); continue; }
     if (C.ground) out.paved.push({ rings: p.rings, color: C.ground });
     if (C.housing) out.allowRings.push(p.rings[0]); else out.blockRings.push(p.rings[0]);

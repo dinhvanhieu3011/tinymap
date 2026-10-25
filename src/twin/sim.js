@@ -185,6 +185,10 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
   const raw = collectLots(features, keyField, fld);
   const occupiedCN = pickOccupied(raw.filter(l => l.key.startsWith('CN')), seed);
   const bases = raw.map(l => baseLot(l, occupiedCN, seed));
+  // kịch bản demo (xác định): lô chưa thuê theo mã lô ⇒ trống, đàm phán, đàm phán, giữ chỗ; thiếu lô thì lô DV đang xây đầu tiên ⇒ giữ chỗ
+  const free = bases.filter(b => b.leasable && !OCCUPIED.includes(b.status)), want = ['vacant', 'negotiating', 'negotiating', 'reserved'];
+  free.slice(0, 4).forEach((b, i) => { b.status = want[i]; });
+  if (free.length < 4) { const dv = bases.find(b => b.leasable && b.key.startsWith('DV') && b.status === 'building'); if (dv) dv.status = 'reserved'; }
   const ov = {};
   for (const [k, v] of Object.entries(overrides || {})) ov[k] = { ...v };
   const tbas = (infra?.points || []).filter(p => p.t === 'tba').map((p, i) => ({ id: 'TBA-' + String(i + 1).padStart(2, '0'), name: p.p, c: p.c }));
