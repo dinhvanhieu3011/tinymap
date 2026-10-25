@@ -299,6 +299,8 @@ export function makeEditor(twin, host) {
   return {
     showLot, openCatalog, render, closeLot: closeCard,
     get open() { return !card.hidden || !catPanel.hidden; },
+    /** Form sửa lô / form công trình đang mở (có thể còn chỉnh chưa lưu). */
+    get formOpen() { return !card.hidden && (!form.hidden || !objBox.hidden); },
     /** Đang mở form sửa / bảng cấu hình (phím tắt H tạm tắt). */
     get editing() { return !card.hidden && !form.hidden || !catPanel.hidden; },
     /** Esc: đóng form → thẻ → bảng; true nếu vừa đóng gì đó. */

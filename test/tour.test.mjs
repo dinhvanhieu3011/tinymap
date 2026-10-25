@@ -45,7 +45,8 @@ test('runTour: chạy các bước, huỷ thì dừng và resolve', async () => 
     sim, events, snap, setTime: t => log.push(t === null ? 'live' : 'seek'),
     setModule: m => log.push('m:' + m), selectLot: k => log.push('lot:' + k), closeLot: () => {},
     flyLevel: l => { log.push('fly:' + l); return Promise.resolve(); }, flySite: id => { log.push('site:' + id); return Promise.resolve(); },
-    focusEvent: e => { log.push('ev:' + e.id); return new Promise(() => {}); }, // chuyến bay treo không chặn tour
+    focusEvent: (e, o) => { log.push('ev:' + e.id + ':' + o?.ack); return new Promise(() => {}); }, // chuyến bay treo không chặn tour
+    hideEvent: () => log.push('hide'), setLevel: l => log.push('lv:' + l),
     world: { rotate: () => {} },
   };
   const p = runTour(twin, { signal: ac.signal, ms: 5 });
@@ -56,6 +57,13 @@ test('runTour: chạy các bước, huỷ thì dừng và resolve', async () => 
   await new Promise(r => setTimeout(r, 30));
   assert.equal(log.length, n, 'còn chạy sau khi huỷ');
   assert.equal(log[0], 'live');
-  for (const x of ['m:lease', 'lot:CN-02', 'site:TBA-02', 'ev:b', 'lot:CN-04']) assert.ok(log.includes(x), x);
+  for (const x of ['m:lease', 'lot:CN-02', 'site:TBA-02', 'ev:b:false', 'hide', 'lv:lot', 'lv:site', 'lot:CN-04']) assert.ok(log.includes(x), x);
   assert.ok(log.filter(x => x === 'm:overview').length >= 2, 'không lặp');
+});
+
+test('runTour: form sửa đang mở ⇒ dừng ngay, không đóng thẻ', async () => {
+  const log = [];
+  const twin = { sim, events, snap, setTime: () => {}, formOpen: () => true, setModule: m => log.push(m), closeLot: () => log.push('close'), world: { rotate: () => {} } };
+  await runTour(twin, { signal: new AbortController().signal, ms: 5 });
+  assert.deepEqual(log, []);
 });

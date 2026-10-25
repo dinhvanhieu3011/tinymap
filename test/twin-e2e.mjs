@@ -300,16 +300,30 @@ assert.ok(after9.st === 'vacant' && after9.mw === 0 && after9.maxH >= 6 * 3.2, '
 // Task 10: Tự chạy (điểm dừng rút ngắn qua móc kiểm thử) — đổi module, chạm chuột ⇒ dừng; Esc dừng trước khi thoát; phím H ẩn bảng
 const mod = () => page.evaluate(() => window.__twin.module);
 await page.evaluate(() => { window.__twin.tourMs = 1500; });
+// form sửa đang mở ⇒ không chạy, nhắc; form giữ nguyên
+await page.evaluate(k => window.__twin.selectLot(k), LOT);
+await page.click('.twin-lotcard .ed-actions .twin-btn');
+await page.click('#twinTourBtn');
+const refused = await page.evaluate(() => ({ t: window.__twin.touring, hint: document.querySelector('.twin-hint').textContent, form: !document.querySelector('.ed-form').hidden }));
+console.log('refused', JSON.stringify(refused));
+assert.ok(!refused.t && refused.form && /Đóng form sửa/.test(refused.hint), 'tour chạy khi form sửa đang mở');
+await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+const acks0 = await page.evaluate(() => window.__twin.events.filter(e => e.state === 'ack').length);
 await page.click('#twinTourBtn');
 assert.equal(await page.textContent('#twinTourBtn'), '■ Dừng');
 await page.waitForFunction(() => window.__twin.module !== 'overview', null, { timeout: 10000 });
 await page.waitForFunction(() => window.__twin.module === 'lease' && !document.querySelector('.twin-lotcard').hidden, null, { timeout: 15000 });
 await page.screenshot({ path: `${OUT}/twin-tour.png` });
+await page.keyboard.press('Shift');
+assert.ok(await page.evaluate(() => window.__twin.touring), 'phím Shift dừng tour');
+await page.waitForFunction(() => window.__twin.module === 'security', null, { timeout: 20000 }).catch(() => {}); // có sự kiện đỏ thì qua bước này
 await page.mouse.click(683, 470);
 const m0 = await mod();
 await page.waitForTimeout(2000);
 assert.ok(await mod() === m0 && !(await page.evaluate(() => window.__twin.touring)), 'chạm chuột không dừng tour');
 assert.equal(await page.textContent('#twinTourBtn'), '▶ Tự chạy');
+assert.equal(await page.evaluate(() => window.__twin.events.filter(e => e.state === 'ack').length), acks0, 'tour đánh dấu đã tiếp nhận');
+assert.ok(await page.$eval('.twin-evcard', e => e.hidden), 'thẻ sự kiện còn sau khi dừng tour');
 await page.click('#twinTourBtn');
 await page.waitForTimeout(500);
 await page.keyboard.press('Escape');

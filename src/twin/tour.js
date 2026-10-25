@@ -24,7 +24,7 @@ const wait = (ms, signal) => new Promise(r => {
 });
 
 /**
- * twin: { sim, events, snap, setTime, setModule, selectLot, closeLot, flyLevel, flySite, focusEvent, world }.
+ * twin: { sim, events, snap, setTime, setModule, setLevel?, selectLot, closeLot, flyLevel, flySite, focusEvent(e, { ack }), hideEvent?, formOpen?, world }.
  * ms: ghi đè thời gian mỗi điểm dừng (kiểm thử). Chuyến bay không được chờ ⇒ chuyến bay treo/bị huỷ không kẹt tour.
  */
 export async function runTour(twin, { signal, ms } = {}) {
@@ -33,11 +33,13 @@ export async function runTour(twin, { signal, ms } = {}) {
   while (!signal.aborted) {
     for (const s of tourSteps(twin.snap, twin.sim, twin.events)) {
       if (signal.aborted) return;
+      if (twin.formOpen?.()) return; // form sửa đang mở: dừng, không bỏ chỉnh chưa lưu
       const dur = ms ?? s.ms, { lot, site, event } = s.target;
       twin.setModule(s.module);
+      twin.setLevel?.(lot || site || event ? 'lot' : 'site'); // điểm cận cảnh hiện là cấp "Lô"
       if (!lot) twin.closeLot();
       if (lot) { twin.selectLot(lot); twin.flyLevel('lot'); }
-      else if (event) twin.focusEvent(event);
+      else if (event) twin.focusEvent(event, { ack: false }); // tour không đánh dấu đã tiếp nhận
       else if (site) twin.flySite(site);
       else {
         twin.flyLevel('site');
@@ -49,6 +51,7 @@ export async function runTour(twin, { signal, ms } = {}) {
         }
       }
       await wait(dur, signal);
+      if (event) twin.hideEvent?.();
     }
   }
 }

@@ -44,6 +44,7 @@
 .twin-tools { display: flex; gap: 6px; }
 .twin-btn { padding: 4px 10px; border: 1px solid var(--t-line); border-radius: 3px; background: rgba(4, 20, 40, 0.75); color: var(--t-text); font-size: 12px; white-space: nowrap; }
 .twin-btn:hover { color: var(--t-ink); border-color: var(--t-cyan); }
+.twin-hint { color: var(--t-amber); font-size: 12px; white-space: nowrap; }
 .twin-btn--exit { border-color: rgba(239, 68, 68, 0.55); }
 
 /* ---------- hai cột bảng ---------- */

@@ -94,7 +94,9 @@ export function enterTwin(opts) {
   const zones = {};
   for (const k of Object.keys(lotRings)) (zones[zoneOf(k)] ||= []).push(k);
   world.setLots(lotRings);
-  const flyBox = ([x0, y0, x1, y1]) => world.flyTo({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, dist: Math.max(220, 1.3 * Math.hypot(x1 - x0, y1 - y0)), pitch: 50 });
+  // giảm chuyển động: bay gần như tức thì
+  const flyMs = () => (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 150 : undefined);
+  const flyBox = ([x0, y0, x1, y1]) => world.flyTo({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, dist: Math.max(220, 1.3 * Math.hypot(x1 - x0, y1 - y0)), pitch: 50, ms: flyMs() });
 
   // ---- ghim: hạ tầng + cổng + camera cố định, sự kiện đang mở thêm theo tick ----
   const PXY = (id, [x, y], color, label, pulse) => ({ id, x, y, color, label, pulse });
@@ -157,7 +159,10 @@ export function enterTwin(opts) {
     openCatalog() { editor.openCatalog(); },
     closeLot() { twin.selected = null; refreshPins(); editor.closeLot(); },
     /** Bay tới hạ tầng/cổng/camera theo id (TBA-01, gate...). */
-    flySite(id) { const c = siteAt[id]; if (!c) return Promise.resolve(); const [x, y] = proj.toXY(...c); return world.flyTo({ x, y, dist: 260, pitch: 55 }); },
+    flySite(id) { const c = siteAt[id]; if (!c) return Promise.resolve(); const [x, y] = proj.toXY(...c); return world.flyTo({ x, y, dist: 260, pitch: 55, ms: flyMs() }); },
+    setLevel: l => hud.setLevel(l),
+    hideEvent: () => hud.showEvent(null),
+    formOpen: () => editor.formOpen,
     flyLevel, lotCenter,
     /** Tự chạy: bật/tắt; tourMs (chỉ kiểm thử) rút ngắn mỗi điểm dừng. */
     toggleTour() { if (tour) stopTour(); else startTour(); },
@@ -183,14 +188,14 @@ export function enterTwin(opts) {
   twin.editor = editor;
   const showCam = c => c && hud.setCamera({ id: c.id, name: c.name, src: camImg[c.img] });
   showCam(sites?.cameras?.[0]);
-  /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên). */
-  function focusEvent(e) {
+  /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên; ack:false cho tour). */
+  function focusEvent(e, { ack = true } = {}) {
     const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);
-    if (e.state === 'new') { e.state = 'ack'; setState(states, e, 'ack'); }
+    if (ack && e.state === 'new') { e.state = 'ack'; setState(states, e, 'ack'); }
     hud.showEvent(e);
     if (!xy) return Promise.resolve();
     showCam(nearestCamera(sites?.cameras, xy, proj.toXY));
-    return e.at.lot ? flyBox(bboxOfLots([k])) : world.flyTo({ x: xy[0], y: xy[1], dist: 260, pitch: 55 });
+    return e.at.lot ? flyBox(bboxOfLots([k])) : world.flyTo({ x: xy[0], y: xy[1], dist: 260, pitch: 55, ms: flyMs() });
   }
   twin.focusEvent = focusEvent;
   twin.module = hud.module;
@@ -228,15 +233,18 @@ export function enterTwin(opts) {
 
   let tour = null;
   function startTour() {
+    if (editor.formOpen) { hud.hint('Đóng form sửa trước khi chạy tự động'); return; }
+    while (editor.close()); // thẻ lô / bảng cấu hình (không còn chỉnh chưa lưu)
+    hud.setCamBig(false);
     const ac = (tour = new AbortController());
     hud.setTour(true);
     runTour(twin, { signal: ac.signal, ms: twin.tourMs }).catch(e => console.warn(e)).finally(() => { if (tour === ac) stopTour(); });
   }
-  function stopTour() { tour?.abort(); tour = null; hud.setTour(false); }
-  // chạm chuột / cuộn / phím bất kỳ ⇒ dừng tour (trừ nút tour, nút ẩn bảng; Esc, H xử lý ở onKey)
+  function stopTour() { if (tour) hud.showEvent(null); tour?.abort(); tour = null; hud.setTour(false); }
+  // chạm chuột / cuộn / phím ⇒ dừng tour (trừ nút tour, nút ẩn bảng, phím bổ trợ/Tab; Esc, H xử lý ở onKey)
   const onTouch = e => {
     if (!tour || e.target?.closest?.('#twinTourBtn, #twinPanelsBtn')) return;
-    if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'h' || e.key === 'H')) return;
+    if (e.type === 'keydown' && /^(Escape|h|H|Shift|Control|Alt|Meta|Tab|AltGraph|CapsLock)$/.test(e.key)) return;
     stopTour();
   };
   for (const t of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(t, onTouch, true);
