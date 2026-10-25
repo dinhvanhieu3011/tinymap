@@ -4,7 +4,9 @@
   "description": "Vẽ một khu, dựng thành mô hình 3D từ OpenStreetMap + Open Buildings, chạy hoàn toàn trên trình duyệt",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "node build.mjs --serve"
+    "dev": "node build.mjs --serve",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:e2e": "node test/twin-e2e.mjs"
   },
   "license": "ISC",
   "dependencies": {
@@ -17,6 +19,7 @@
   "type": "module",
   "private": true,
   "devDependencies": {
-    "esbuild": "0.25.0"
+    "esbuild": "0.25.0",
+    "playwright": "^1.64.1"
   }
 }

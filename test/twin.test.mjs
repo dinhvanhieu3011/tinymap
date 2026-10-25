@@ -271,3 +271,26 @@ test('buildTrees honors species', async () => {
   const c = [0, 0, 0]; round.instanceColor.array.slice(0, 3).forEach((v, i) => (c[i] = v));
   assert.ok(c[0] > c[1] && c[0] > c[2], 'phượng màu đỏ');
 });
+
+// ---------------- chế độ twin (index.js, phuha-twin.json) ----------------
+test('phuha-twin.json: sites nằm trong ranh, camera dùng được cho sim', async () => {
+  const { pointInPolygon } = await import('../src/geo.js');
+  const sites = JSON.parse(readFileSync(new URL('../src/assets/phuha-twin.json', import.meta.url), 'utf8'));
+  const b = phuha.boundary, rings = b.type === 'MultiPolygon' ? b.coordinates[0] : b.coordinates;
+  assert.equal(sites.title, 'KCN PHÚ HÀ · DIGITAL TWIN');
+  for (const o of [...sites.gates, ...sites.cameras, ...sites.parking]) assert.ok(pointInPolygon(o.c[0], o.c[1], rings), o.id);
+  const lots = new Set(phuha.landuse.map(key));
+  for (const s of sites.smoke) assert.ok(lots.has(s.lot), s.lot);
+  const snap = mk({ sites }).snapshot(Date.UTC(2026, 5, 1, 3));
+  assert.equal(snap.security.camerasTotal, sites.cameras.length);
+});
+
+test('weatherLine: lưu lần lấy được, mất mạng thì hiện bản lưu kèm giờ', async () => {
+  const { weatherLine } = await import('../src/twin/index.js');
+  const mem = new Map(), storage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const t = Date.UTC(2026, 9, 25, 2, 42); // 09:42 giờ VN
+  const weather = { map: new Map([['2026-10-25T09', { temp: 30.6, code: 3, wind: 11.2 }]]) };
+  assert.equal(weatherLine(weather, t, storage), 'Nhiều mây · 31°C · gió 11 km/h');
+  assert.equal(weatherLine(null, t + 3600e3, storage), 'Nhiều mây · 31°C · gió 11 km/h (lần cập nhật 09:42)');
+  assert.equal(weatherLine(null, t, { getItem: () => null }), 'Chưa có thời tiết');
+});

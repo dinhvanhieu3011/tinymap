@@ -1,0 +1,117 @@
+/* HUD big screen của twin: nền xanh đậm phát sáng, bảng bán trong suốt đè lên cảnh 3D (theo bản phác v3). */
+.twin {
+  --t-ink: #e0f4ff; --t-text: #9ccbe8; --t-dim: #5f8aa8;
+  --t-cyan: #22d3ee; --t-sky: #38bdf8; --t-deep: #0369a1;
+  --t-yellow: #fde047; --t-teal: #5eead4; --t-red: #ef4444; --t-amber: #f59e0b; --t-green: #22c55e;
+  --t-panel: rgba(4, 24, 46, 0.74); --t-line: rgba(56, 189, 248, 0.32); --t-track: #0e3a5c;
+  --t-col: clamp(260px, 21vw, 380px); --t-gap: 12px; --t-top: 62px; --t-bottom: 62px;
+  position: absolute; inset: 0; z-index: 25; pointer-events: none;
+  color: var(--t-text); font: clamp(13px, 0.55vw + 6px, 17px)/1.35 var(--font); font-variant-numeric: tabular-nums;
+}
+.twin > * { pointer-events: auto; }
+
+/* nền cảnh 3D tối khi ở twin (đè gradient trời theo giờ) */
+.app.twin-on .viewport { background: radial-gradient(120% 90% at 50% 60%, #0b3354 0%, #06213d 55%, #041428 100%) !important; }
+.app.twin-on { grid-template-rows: 1fr; }
+.app.twin-on .top, .app.twin-on .hud-tl, .app.twin-on .hud-tr, .app.twin-on .hud-r, .app.twin-on .timebar,
+.app.twin-on .credits-btn, .app.twin-on .credits, .app.twin-on .chunk-pill { display: none !important; }
+.app.twin-on .map-attr { bottom: 1px; right: 12px; font-size: 9.5px; background: transparent; color: var(--t-dim, #5f8aa8); z-index: 26; }
+
+/* ---------- thanh tiêu đề ---------- */
+.twin-hdr { position: absolute; top: 0; left: 0; right: 0; height: 50px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+  background: linear-gradient(180deg, rgba(4, 20, 40, 0.96), rgba(4, 20, 40, 0.45)); border-bottom: 1px solid rgba(56, 189, 248, 0.42); }
+.twin-hdr__l, .twin-hdr__r { flex: 1; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.twin-hdr__r { justify-content: flex-end; }
+.twin-screen { color: var(--t-ink); font-weight: 600; white-space: nowrap; }
+.twin-title { flex: 0 0 auto; height: 50px; padding: 0 64px; display: flex; align-items: center; justify-content: center;
+  font-size: clamp(18px, 1.4vw, 28px); font-weight: 700; letter-spacing: 3px; color: var(--t-ink); text-shadow: 0 0 10px var(--t-sky), 0 0 22px rgba(56, 189, 248, 0.55); white-space: nowrap;
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.38), transparent); clip-path: polygon(0 0, 100% 0, 94% 100%, 6% 100%); }
+.twin-wx { white-space: nowrap; color: var(--t-ink); font-size: 14px; }
+.twin-clock { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; }
+.twin-clock b { font-size: 22px; color: var(--t-ink); font-weight: 600; text-shadow: 0 0 8px rgba(56, 189, 248, 0.6); }
+.twin-clock small { font-size: 11px; color: var(--t-dim); }
+
+/* ---------- menu module + cấp nhìn (giữa, dưới tiêu đề) ---------- */
+.twin-modules, .twin-levels { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; max-width: calc(100% - 2 * var(--t-col) - 4 * var(--t-gap)); }
+.twin-modules { top: 56px; flex-wrap: wrap; justify-content: center; }
+.twin-levels { top: 92px; }
+.twin-tab { padding: 5px 14px; border: 1px solid rgba(56, 189, 248, 0.5); background: rgba(4, 20, 40, 0.72); color: var(--t-text); font-size: 0.95em; white-space: nowrap;
+  clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%); }
+.twin-levels .twin-tab { font-size: 0.88em; padding: 3px 12px; }
+.twin-tab:hover { color: var(--t-ink); border-color: var(--t-cyan); }
+.twin-tab.on { background: linear-gradient(180deg, var(--t-cyan), var(--t-deep)); color: #fff; border-color: var(--t-cyan); }
+
+.twin-tools { display: flex; gap: 6px; }
+.twin-btn { padding: 4px 10px; border: 1px solid var(--t-line); border-radius: 3px; background: rgba(4, 20, 40, 0.75); color: var(--t-text); font-size: 12px; white-space: nowrap; }
+.twin-btn:hover { color: var(--t-ink); border-color: var(--t-cyan); }
+.twin-btn--exit { border-color: rgba(239, 68, 68, 0.55); }
+
+/* ---------- hai cột bảng ---------- */
+.twin-col { position: absolute; top: var(--t-top); bottom: var(--t-bottom); width: var(--t-col); display: flex; flex-direction: column; gap: 8px; }
+.twin-col--l { left: var(--t-gap); }
+.twin-col--r { right: var(--t-gap); }
+.twin--bare .twin-col, .twin--bare .twin-cam { display: none; }
+.twin-panel { flex: 1 1 0; min-height: 0; overflow: hidden; background: var(--t-panel); border: 1px solid var(--t-line); padding: 8px 10px; position: relative;
+  box-shadow: inset 0 0 18px rgba(14, 165, 233, 0.12); }
+@supports ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+  .twin-panel, .twin-alarm, .twin-cam { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+}
+.twin-panel::before { content: ''; position: absolute; left: -1px; top: -1px; width: 12px; height: 12px; border-left: 2px solid var(--t-cyan); border-top: 2px solid var(--t-cyan); }
+.twin-panel h3 { margin: 0 0 6px; padding: 2px 8px; font-size: 1em; font-weight: 600; color: var(--t-ink); background: linear-gradient(90deg, rgba(14, 165, 233, 0.5), transparent); }
+.twin-panel__b { display: flow-root; }
+.twin-panel__b > * + * { margin-top: 0.25em; }
+.twin-panel__b > .twin-chart:not(.twin-donut):not(.twin-gauge) { clear: both; }
+.twin-bigrow { display: flex; align-items: baseline; gap: 6px; }
+.twin-big { font-size: clamp(20px, 2vw, 38px); font-weight: 700; color: var(--t-yellow); text-shadow: 0 0 8px rgba(202, 138, 4, 0.8); }
+.twin-bigrow small { color: var(--t-text); font-size: 0.9em; }
+.twin-row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.twin-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.twin-val { font-size: max(14px, 1.08em); color: var(--t-teal); white-space: nowrap; }
+.twin-val.twin-bad, .twin-bad { color: var(--t-red); }
+.twin-empty { color: var(--t-dim); font-size: 12px; }
+.twin-meter { height: 5px; background: var(--t-track); margin: 1px 0 3px; }
+.twin-meter i { display: block; height: 100%; width: 0; background: var(--t-cyan); transition: width .6s; }
+.twin-meter i.twin-bad { background: var(--t-red); }
+
+/* ---------- biểu đồ ---------- */
+.twin-chart { display: block; }
+.twin-donut { width: clamp(64px, 4.8vw, 96px); height: clamp(64px, 4.8vw, 96px); float: left; margin-right: 10px; }
+.twin-track { stroke: var(--t-track); }
+.twin-fill { stroke: var(--t-cyan); transition: stroke-dasharray .6s; filter: drop-shadow(0 0 3px var(--t-cyan)); }
+.twin-donut__t { fill: #fff; font-size: 14px; font-weight: 700; }
+.twin-bars { width: 100%; height: clamp(44px, 7vh, 90px); margin-top: 2px; }
+.twin-bar { fill: var(--t-cyan); }
+.twin-hi { fill: var(--t-yellow); }
+.twin-gauge { width: clamp(84px, 6.5vw, 130px); height: clamp(47px, 3.65vw, 73px); float: left; margin-right: 10px; }
+.twin-g-ok { stroke: var(--t-green); } .twin-g-warn { stroke: #eab308; } .twin-g-bad { stroke: var(--t-red); }
+.twin-needle { stroke: var(--t-ink); transition: transform .6s; } .twin-needle-hub { fill: var(--t-ink); }
+.twin-spark { width: 100%; height: clamp(40px, 7vh, 90px); }
+.twin-spark__l { stroke: var(--t-cyan); } .twin-spark__a { fill: rgba(34, 211, 238, 0.18); }
+.twin-tba { clear: both; display: grid; gap: 1px; }
+.twin-tba__r { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: 8px; }
+.twin-tba__r .twin-meter { margin: 0; }
+.twin-tba__r .twin-val { text-align: right; }
+
+/* ---------- ô camera (góc phải dưới, cạnh cột phải) ---------- */
+.twin-cam { position: absolute; right: calc(var(--t-col) + 2 * var(--t-gap)); bottom: var(--t-bottom); width: clamp(200px, 15vw, 320px); aspect-ratio: 16 / 9;
+  border: 1px solid var(--t-line); background: linear-gradient(135deg, #334155, #64748b 40%, #1e293b); overflow: hidden; }
+.twin-cam__live { position: absolute; left: 6px; top: 4px; color: var(--t-red); font-size: 12px; font-weight: 700; }
+.twin-cam__name { position: absolute; left: 6px; bottom: 4px; color: var(--t-ink); font-size: 12px; text-shadow: 0 1px 2px #000; }
+
+/* ---------- dải đáy: cảnh báo + thanh tua lại ---------- */
+.twin-strip { position: absolute; left: var(--t-gap); right: var(--t-gap); bottom: 14px; height: 40px; display: flex; gap: 8px; }
+.twin-alarms { flex: 1; min-width: 0; display: flex; gap: 6px; }
+.twin-alarm { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 10px; text-align: left; font-size: 0.95em;
+  background: rgba(4, 24, 46, 0.82); border: 1px solid var(--t-line); color: var(--t-ink); }
+.twin-alarm:hover { border-color: var(--t-cyan); }
+.twin-alarm time { color: var(--t-dim); flex: none; }
+.twin-alarm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.twin-alarm--done { opacity: 0.45; }
+.twin-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.twin-dot--red { background: var(--t-red); box-shadow: 0 0 6px var(--t-red); }
+.twin-dot--amber { background: var(--t-amber); box-shadow: 0 0 6px var(--t-amber); }
+.twin-dot--green { background: var(--t-green); box-shadow: 0 0 6px var(--t-green); }
+.twin-replay { flex: 0 0 34%; }
+
+@media (max-width: 1500px) { .twin-title { padding: 0 44px; letter-spacing: 2px; } .twin-alarm:nth-child(5) { display: none; } }
+@media (max-height: 800px) { .twin-panel { padding: 6px 9px; } .twin-panel h3 { margin-bottom: 4px; } }

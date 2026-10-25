@@ -1,5 +1,6 @@
 import 'leaflet/dist/leaflet.css';
 import './styles.css';
+import './twin/hud.css'; // nạp ở đây để src/twin/*.js vẫn import được trong Node (test)
 import { Map2D } from './map2d.js';
 import { World } from './scene/world.js';
 import { searchPlaces, reverseGeocode } from './sources/nominatim.js';
@@ -14,8 +15,11 @@ import { readShapefile, fromGeoJSON, detectField, categorize, planLandUse, planO
 import qhZip from './assets/QH03_SDD_84.zip';
 import phuha from './assets/phuha.json';
 import phuhaHT from './assets/phuha-hatang.json';
+import phuhaTwin from './assets/phuha-twin.json';
 import { openStore, planId, mergeReimport } from './twin/store.js';
-import { UTIL } from './scene/utilities.js';import { connectToOsm } from './planroads.js';
+import { enterTwin, exitTwin, twinActive } from './twin/index.js';
+import { UTIL } from './scene/utilities.js';
+import { connectToOsm } from './planroads.js';
 import L from 'leaflet';
 import { makeProjection, ensureCCW, lonLatRingAreaM2, hashSeed, pointInPolygon } from './geo.js';
 import { cacheGet, cachePut, areaKey } from './cache.js';
@@ -204,8 +208,28 @@ $('btnExamplePh').addEventListener('click', async () => {
   // dựng đúng theo ranh giới quy hoạch
   const b = phuha.boundary, ring = (b.type === 'MultiPolygon' ? b.coordinates[0] : b.coordinates)[0];
   map2d.setRing(ring.slice(0, -1));
-  build();
+  await build();
+  if (canTwin()) startTwin();
 });
+
+// ================= Chế độ twin (chỉ Phú Hà) =================
+const canTwin = () => state.landuse?.id === 'phuha' && !!state.model && !!state.last?.proj;
+function syncTwinBtn() { $('btnTwin').hidden = !canTwin() || twinActive(); }
+async function startTwin() {
+  if (!canTwin()) return;
+  const c = state.center || { lat: 20.81, lon: 105.87 };
+  enterTwin({
+    world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin,
+    lat: c.lat, lon: c.lon, onRebuild: rebuildScene, getWeather: () => state.weather,
+    onLayout(on) {
+      if (on) toastEl.hidden = true;
+      $('app').classList.toggle('twin-on', on);
+      toggleOnly3d(on);
+      syncTwinBtn();
+    },
+  });
+}
+$('btnTwin').addEventListener('click', startTwin);
 $('btnExampleQh').addEventListener('click', async () => {
   await loadLanduse([new File([qhZip], 'QH03_SDD_84.zip')]);
   $('luWhole').click();
@@ -375,6 +399,7 @@ async function loadLanduse(files, saved, preset) {
     }
     refreshStatus();
     if (state.last) rebuildScene();
+    syncTwinBtn();
   } catch (err) {
     console.error(err);
     toast('Không đọc được file quy hoạch: ' + err.message, true, 9000);
@@ -455,6 +480,7 @@ $('luRemove').addEventListener('click', () => {
   if (landuseLayer) map2d.map.removeLayer(landuseLayer);
   landuseLayer = null;
   $('luLegend').hidden = true;
+  exitTwin(); syncTwinBtn();
   if (state.last) rebuildScene();
 });
 (() => {
@@ -509,7 +535,7 @@ $('customSave').addEventListener('click', () => {
   saveTune(); syncBaseUI(); applyBasemap();
   toast(u ? 'Đã lưu đường dẫn ô ảnh và chuyển sang nền tuỳ chỉnh.' : 'Đã xoá đường dẫn ô ảnh tuỳ chỉnh.');
 });
-world.basemap.onError = () => toast('Ảnh nền không tải được trong cảnh 3D (máy chủ ảnh từ chối hoặc không cho dùng trong WebGL/CORS). Bản đồ 2D vẫn có thể hiện được.', true, 9000);
+world.basemap.onError = () => twinActive() || toast('Ảnh nền không tải được trong cảnh 3D (máy chủ ảnh từ chối hoặc không cho dùng trong WebGL/CORS). Bản đồ 2D vẫn có thể hiện được.', true, 9000);
 $('googleSave').addEventListener('click', () => {
   setGoogleKey($('googleKey').value);
   if (!googleKey() && PROVIDERS[state.tune.base || '']?.google) state.tune.base = 'esri';
@@ -651,6 +677,7 @@ async function build(ringArg) {
   const km2 = lonLatRingAreaM2(ring) / 1e6;
   if (km2 > maxKm2()) { toast(`Khu ${nf2.format(km2)} km² quá rộng. Hãy vẽ dưới ${maxKm2()} km².`, true); return; }
   state.building = true; refreshStatus();
+  exitTwin();
   const t0 = performance.now();
   const lons = ring.map(p => p[0]), lats = ring.map(p => p[1]);
   const s = Math.min(...lats), n = Math.max(...lats), w = Math.min(...lons), e = Math.max(...lons);
@@ -787,6 +814,7 @@ async function build(ringArg) {
   if (!state.landuse) cachePut(key, toCache);
   applyBasemap();
   state.building = false; refreshStatus();
+  syncTwinBtn();
   // thu hẹp bản đồ để cảnh 3D rộng hơn
   if (!matchMedia('(max-width: 760px)').matches) document.documentElement.style.setProperty('--left', '28%');
   setTimeout(() => { map2d.invalidate(); if (map2d.shape) map2d.map.fitBounds(map2d.shape.getBounds(), { padding: [24, 24] }); }, 60);
