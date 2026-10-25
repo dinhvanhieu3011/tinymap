@@ -195,6 +195,7 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
   const tbaOf = bases.map(b => (tbas.length ? nearestTba(b, tbas) : -1));
   // Công suất trạm = 1.25 × tổng công suất đỉnh các lô nối vào (ponytail: bỏ qua KVA ghi trong tên trạm)
   const tbaCap = tbas.map((_, i) => Math.max(1, 1.25 * bases.reduce((s, b, j) => s + (b.leasable && tbaOf[j] === i ? b._capMW : 0), 0)));
+  const tbaFloor = tbas.map(tb => 0.15 + 0.05 * rng(hashSeed(`${seed}:floor:${tb.id}`))());
   const cams = cameraIds(sites);
 
   let cache_ = null; // [{ l (công khai), b (nội bộ) }], xoá khi có override
@@ -264,14 +265,14 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
     };
   }
 
-  /** Camera mất kết nối (khe 30 phút) và cảnh báo khói (mỗi ngày 40% có 1 lần ~20 phút ở một lô đang chạy). */
+  /** Camera mất kết nối (khe 30 phút, ~1% mỗi khe ⇒ vài lần/ngày toàn khu) và cảnh báo khói (mỗi ngày 40% có 1 lần ~20 phút ở một lô đang chạy). */
   function security(c, t) {
     const r = rng(hashSeed(`${seed}:smoke:${dayIndex(t)}`)), mins = (t - dayStartUtc(t)) / MIN;
     const op = c.filter(x => x.l.status === 'operating').map(x => x.l.key);
     const has = r() < 0.4, start = 360 + Math.floor(r() * 900), pick = Math.floor(r() * 1000);
     const smoke = has && op.length && mins >= start && mins < start + 20 ? [op[pick % op.length]] : [];
     const slot = Math.floor(t / (30 * MIN));
-    return { smoke, offline: cams.filter(id => bucketVal(seed, 'cam:' + id, slot) < 0.04) };
+    return { smoke, offline: cams.filter(id => bucketVal(seed, 'cam:' + id, slot) < 0.01) };
   }
 
   /** Một lô vận hành có thuộc diện bắt buộc kiểm kê/năng lượng không, và CO2 ước tính/ngày của nó. */
@@ -288,7 +289,7 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
     const leasable = c.filter(x => x.l.leasable).map(x => x.l);
     const area = leasable.reduce((a, l) => a + l.areaHa, 0);
     const taken = leasable.filter(l => OCCUPIED.includes(l.status));
-    const lotsOut = {}, mandatory = [];
+    const lotsOut = Object.create(null), mandatory = []; // mã lô từ file: '__proto__' là mã thường
     c.forEach(({ l }, i) => {
       const k = lotCarbon(c[i]);
       if (k.mandatory) mandatory.push(l.key);
@@ -309,7 +310,8 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
       },
       power: {
         totalMW: s.totalMW, solarMW: s.solarMW,
-        tba: tbas.map((tb, i) => ({ id: tb.id, name: tb.name, loadPct: 100 * (s.perTba[i] + s.commonMW / tbas.length) / tbaCap[i] })),
+        // tải nền 15–20% công suất (chiếu sáng, bơm, văn phòng ngoài lô): f + (1 − f) × tải lô ⇒ không vượt 100% nếu lô chưa vượt
+        tba: tbas.map((tb, i) => ({ id: tb.id, name: tb.name, loadPct: 100 * (tbaFloor[i] + (1 - tbaFloor[i]) * (s.perTba[i] + s.commonMW / tbas.length) / tbaCap[i]) })),
       },
       water: { supplyM3h: supply, pressureBar: 3.6 - 0.6 * active + 0.2 * (noise(seed, 'bar', t, 20) - 0.5), wwtp: wwtp(t, supply * 0.8) },
       env: { aqi: Math.round(pm25 * 2.8), pm25, noiseDb: 48 + 14 * active + 3 * noise(seed, 'db', t, 20) },

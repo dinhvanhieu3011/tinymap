@@ -121,6 +121,8 @@
 .twin-cam--off .twin-cam__live { visibility: hidden; }
 .twin-cam--big { position: fixed; left: 50%; top: 50%; right: auto; bottom: auto; width: min(80vw, 142vh); transform: translate(-50%, -50%); z-index: 40; cursor: zoom-out;
   box-shadow: 0 0 0 100vmax rgba(2, 10, 22, 0.6), 0 0 30px rgba(56, 189, 248, 0.5); }
+.twin-cam-veil { position: fixed; inset: 0; z-index: 39; cursor: zoom-out; }
+.twin-cam-veil[hidden] { display: none; }
 .twin-cam--big .twin-cam__live, .twin-cam--big .twin-cam__clock, .twin-cam--big .twin-cam__name { font-size: 18px; }
 /* thẻ sự kiện: ngay trên ô camera */
 .twin-evcard { position: absolute; right: calc(var(--t-col) + 2 * var(--t-gap)); bottom: calc(var(--t-bottom) + clamp(200px, 15vw, 320px) * 9 / 16 + 8px); width: clamp(200px, 15vw, 320px);

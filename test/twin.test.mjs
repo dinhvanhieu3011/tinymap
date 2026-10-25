@@ -458,3 +458,15 @@ test('importPlan: kiểm đủ trước khi trả về, làm sạch chỉnh tay'
   const ok = { ...base, overrides: { 'CN-01': { status: 'vacant', levels: 6 } }, catalog: { byCat: {}, images: {} }, savedAt: 5 };
   assert.deepEqual(await importPlan(new File([exportPlan(ok)], 'x.json')), ok);
 });
+
+test('mã lô "constructor" / "__proto__" không làm hỏng hình học lô, phân khu, snapshot', async () => {
+  const { lotGeometry } = await import('../src/twin/index.js');
+  const sq = [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]];
+  const feats = ['constructor', '__proto__', 'CN-01'].map(k => ({ properties: { kyhieu: k }, rings: sq }));
+  const { lotRings, zones } = lotGeometry(feats, 'kyhieu', (x, y) => [x, y]);
+  assert.deepEqual(Object.keys(lotRings).sort(), ['CN-01', '__proto__', 'constructor']);
+  assert.equal(lotRings.constructor.length, 1);
+  assert.deepEqual(zones.CONSTRUCTOR, ['constructor']);
+  const s = makeSim({ features: feats.map(f => ({ ...f, rings: [[[105.86, 20.81], [105.861, 20.81], [105.861, 20.811], [105.86, 20.811], [105.86, 20.81]]] })), keyField: 'kyhieu', seed: 'x' }).snapshot(vn(10));
+  assert.ok(Object.hasOwn(s.lots, '__proto__') && Object.hasOwn(s.lots, 'constructor'));
+});

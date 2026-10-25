@@ -226,6 +226,12 @@ await page.screenshot({ path: `${OUT}/twin-cam-big.png` });
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 assert.ok(await page.$eval('.twin-cam', e => !e.classList.contains('twin-cam--big')), 'Esc không thu camera');
+// bấm nền tối ngoài ô camera phóng to ⇒ thu lại, không thoát twin
+await page.click('.twin-cam');
+await page.waitForTimeout(300);
+await page.mouse.click(20, 400);
+await page.waitForTimeout(200);
+assert.ok(await page.$eval('.twin-cam', e => !e.classList.contains('twin-cam--big')) && await page.$eval('#twinHud', e => !e.hidden), 'bấm nền tối không thu camera');
 assert.ok(await page.$eval('#twinHud', e => !e.hidden), 'Esc khi camera phóng to lại thoát twin');
 // camera offline ⇒ khung "MẤT TÍN HIỆU"
 await page.evaluate(() => { // ép camera đang xem offline qua các nhịp tick
@@ -352,6 +358,28 @@ assert.ok(bare.on && !bare.panel && bare.alarms === 'hidden' && bare.clock && ba
 await page.screenshot({ path: `${OUT}/twin-bare.png` });
 await page.keyboard.press('h');
 assert.ok(await page.$eval('#twinHud', e => !e.classList.contains('twin--bare')) && await page.$eval('.twin-panel', e => !!e.offsetParent), 'phím H không hiện lại bảng');
+// H/Esc vẫn chạy sau khi kéo thanh tua / đang chọn ô phân khu (chỉ ô chữ mới tính là đang gõ)
+await page.focus('.twin-seek');
+await page.keyboard.press('ArrowLeft');
+await page.waitForTimeout(200);
+assert.ok(await page.evaluate(() => document.activeElement.classList.contains('twin-seek') && document.getElementById('twinHud').classList.contains('twin--replay')), 'thanh tua không nhận phím');
+await page.keyboard.press('h');
+assert.ok(await page.$eval('#twinHud', e => e.classList.contains('twin--bare')), 'H không chạy khi thanh tua đang focus');
+await page.keyboard.press('h');
+assert.ok(await page.$eval('#twinHud', e => !e.classList.contains('twin--bare')), 'H lần hai không hiện lại bảng');
+await page.click('.twin-live');
+await page.focus('.twin-zone');
+await page.keyboard.press('Escape'); // không tour, không form/thẻ, camera nhỏ ⇒ lớp cuối: thoát twin
+await page.waitForTimeout(300);
+assert.ok(await page.$eval('#twinHud', e => e.hidden), 'Esc không thoát twin khi ô phân khu đang focus');
+// Isometric (máy quay trực giao) ⇒ twin tạm dùng phối cảnh để bay được, thoát thì trả lại
+await page.selectOption('#styleSel', 'isometric');
+await page.click('#btnTwin');
+await page.waitForSelector('#twinHud:not([hidden]) .twin-panel');
+assert.ok(await page.evaluate(() => window.__twin.world.camera === window.__twin.world.persp), 'twin không chuyển máy quay phối cảnh');
+await page.click('#twinExit');
+assert.ok(await page.evaluate(() => window.tinymap.world.camera === window.tinymap.world.ortho), 'thoát twin không trả lại Isometric');
+await page.selectOption('#styleSel', 'default');
 
 assert.deepEqual(real(), [], 'lỗi console');
 await browser.close();

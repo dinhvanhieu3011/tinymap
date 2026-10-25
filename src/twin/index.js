@@ -63,6 +63,16 @@ export function nearestCamera(cams, [x, y], toXY) {
 }
 /** Nhóm phân khu theo tiền tố kyhieu (CN-01 ⇒ CN). */
 export const zoneOf = key => String(key).match(/^[A-ZĐ]+/i)?.[0].toUpperCase() ?? '';
+/** Vòng lô (mét) theo mã lô + nhóm phân khu. Mã lô từ file ⇒ đối tượng không prototype ('constructor', '__proto__' là mã thường). */
+export function lotGeometry(features, keyField = 'kyhieu', toXY) {
+  const lotRings = Object.create(null), zones = Object.create(null);
+  for (const f of features) {
+    const k = String(f.properties?.[keyField || 'kyhieu'] ?? '').trim();
+    if (k && k !== 'null') (lotRings[k] ||= []).push(f.rings.map(r => r.map(([lo, la]) => toXY(lo, la))));
+  }
+  for (const k of Object.keys(lotRings)) (zones[zoneOf(k)] ||= []).push(k);
+  return { lotRings, zones };
+}
 
 export function enterTwin(opts) {
   exitTwin();
@@ -70,7 +80,7 @@ export function enterTwin(opts) {
   const features = fromGeoJSON(rec.name || rec.id, rec.features).features;
   const sim = makeSim({ features, keyField: rec.keyField, overrides: rec.overrides, infra, sites, seed: rec.id, lat, lon, field: rec.field });
   const host = document.getElementById('twinHud');
-  let timeAt = null, prev = null, lastSnap = null, histHour = -1, hist = null, months = null, playing = false;
+  let timeAt = null, prev = null, lastSnap = null, histHour = -1, hist = null, months = null, playing = false, clockMin = -1;
   const window6h = eventCache(sim), states = new Map(); // states: id → 'ack' | 'done' do người dùng đặt, sống qua tua lại
   /** Cảnh báo 6 giờ trước t (lưới phút), kèm trạng thái đã đặt. */
   const eventsAt = t => { const m = Math.floor(t / MIN) * MIN; return applyStates(window6h(m - 6 * HOUR, m), states); };
@@ -84,16 +94,13 @@ export function enterTwin(opts) {
   goLive(); // dải cảnh báo có sẵn nội dung khi mở
 
   // ---- hình học lô (mét) cho tô màu / chọn lô / bay máy quay ----
-  const lotRings = {};
-  for (const f of features) {
-    const k = String(f.properties?.[rec.keyField || 'kyhieu'] ?? '').trim();
-    if (k && k !== 'null') (lotRings[k] ||= []).push(f.rings.map(r => r.map(([lo, la]) => proj.toXY(lo, la))));
-  }
+  const { lotRings, zones } = lotGeometry(features, rec.keyField, proj.toXY);
   const bboxOfLots = keys => bboxOf(keys.flatMap(k => lotRings[k].map(p => p[0]).flat()));
   const lotCenter = k => { const [x0, y0, x1, y1] = bboxOfLots([k]); return [(x0 + x1) / 2, (y0 + y1) / 2]; };
-  const zones = {};
-  for (const k of Object.keys(lotRings)) (zones[zoneOf(k)] ||= []).push(k);
   world.setLots(lotRings);
+  // bay máy quay cần phối cảnh: Isometric (trực giao) khoá góc nghiêng ⇒ tạm về phong cách mặc định, thoát thì trả lại
+  const style0 = world.camera === world.ortho ? world.style : null;
+  if (style0) world.setStyle('default');
   // giảm chuyển động: bay gần như tức thì
   const flyMs = () => (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 150 : undefined);
   const flyBox = ([x0, y0, x1, y1]) => world.flyTo({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, dist: Math.max(220, 1.3 * Math.hypot(x1 - x0, y1 - y0)), pitch: 50, ms: flyMs() });
@@ -216,7 +223,10 @@ export function enterTwin(opts) {
       live.push(...diffEvents(prev, snap));
       if (live.length > MAX_EVENTS) live = live.slice(-MAX_EVENTS);
       events = live; prev = snap;
-    }
+      // trực tiếp: ngày/đêm 3D theo giờ máy, mỗi phút một lần (tua lại tự đặt qua setTime)
+      const m = Math.floor(t / MIN);
+      if (m !== clockMin) { clockMin = m; onClock?.(null); }
+    } else clockMin = -1; // về trực tiếp ⇒ đồng bộ ngay nhịp đầu
     const hr = Math.floor(t / HOUR);
     if (hr !== histHour) {
       histHour = hr; hist = history(t);
@@ -249,7 +259,8 @@ export function enterTwin(opts) {
   };
   for (const t of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(t, onTouch, true);
   const onKey = e => {
-    const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
+    // đang gõ: ô chữ; thanh tua, nút, ô chọn phân khu (<select>) không tính — H/Esc vẫn chạy, phím khác <select> tự xử lý
+    const a = document.activeElement, typing = a?.tagName === 'TEXTAREA' || (a?.tagName === 'INPUT' && !/^(range|button|checkbox|radio)$/.test(a.type));
     if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey && !typing && !editor.editing) { hud.panelsBtn.click(); return; }
     if (e.key !== 'Escape') return;
     if (tour) { e.preventDefault(); stopTour(); return; } // Esc dừng tour trước, lần sau mới đóng/thoát
@@ -265,7 +276,7 @@ export function enterTwin(opts) {
   tick();
   // phát tua: 1 giờ / 2 giây, tới hiện tại thì về trực tiếp
   const timer = setInterval(() => (playing ? twin.setTime(timeAt + HOUR / 2) : tick()), 1000);
-  active = { twin, cleanup() { stopTour(); clearInterval(timer); document.removeEventListener('keydown', onKey); for (const t of ['pointerdown', 'wheel', 'keydown']) document.removeEventListener(t, onTouch, true); hud.destroy(); if (timeAt != null) onClock?.(null); world.onLotPick = null; world.setLotTint(null); world.setPins([]); world.setLots({}); onLayout?.(false); } };
+  active = { twin, cleanup() { stopTour(); clearInterval(timer); document.removeEventListener('keydown', onKey); for (const t of ['pointerdown', 'wheel', 'keydown']) document.removeEventListener(t, onTouch, true); hud.destroy(); if (timeAt != null) onClock?.(null); world.onLotPick = null; world.setLotTint(null); world.setPins([]); world.setLots({}); if (style0 && world.style === 'default') world.setStyle(style0); onLayout?.(false); } };
   if (new URLSearchParams(location.search).has('test')) window.__twin = twin;
   return twin;
 }

@@ -101,9 +101,9 @@ const h = (tag, cls, text, parent) => {
 const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 
 export class Hud {
-  constructor(host, { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onLive, onPlay, onExit, onCatalog, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
+  constructor(host, { onModule, onLevel, onEvent, onEventDone, onTour, onSeek, onLive, onPlay, onExit, onCatalog, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
     this.host = host;
-    this.cb = { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onLive, onPlay, onExit };
+    this.cb = { onModule, onLevel, onEvent, onEventDone, onTour, onSeek, onLive, onPlay, onExit, onCatalog };
     host.replaceChildren();
     host.classList.add('twin');
     host.hidden = false;
@@ -144,7 +144,6 @@ export class Hud {
     tog.addEventListener('click', () => {
       const off = host.classList.toggle('twin--bare');
       tog.textContent = off ? 'Hiện bảng' : 'Ẩn bảng';
-      onTogglePanels?.(!off);
     });
     if (onCatalog) { const b = h('button', 'twin-btn', 'Cấu hình mẫu', tools); b.type = 'button'; b.id = 'twinCatalogBtn'; b.addEventListener('click', () => onCatalog()); }
     if (onTour) { const b = (this.tourBtn = h('button', 'twin-btn', '▶ Tự chạy', tools)); b.type = 'button'; b.id = 'twinTourBtn'; b.addEventListener('click', () => onTour()); }
@@ -157,6 +156,9 @@ export class Hud {
     // ---- hai cột ----
     this.cols = [h('aside', 'twin-col twin-col--l', null, host), h('aside', 'twin-col twin-col--r', null, host)];
     // ---- ô camera: ảnh tĩnh + hiệu ứng CSS; bấm/Enter ⇒ phóng to, Esc (index.js) thu lại ----
+    this.camVeil = h('div', 'twin-cam-veil', null, host);
+    this.camVeil.hidden = true;
+    this.camVeil.addEventListener('click', () => this.setCamBig(false));
     this.camEl = h('div', 'twin-cam', null, host);
     this.camEl.tabIndex = 0;
     this.camEl.setAttribute('role', 'button');
@@ -320,7 +322,8 @@ export class Hud {
     this.camImg.classList.add('twin-cam__img--in');
     if (this.last) this.render(...this.last);
   }
-  setCamBig(on) { this.camBig = !!on; this.camEl.classList.toggle('twin-cam--big', this.camBig); }
+  /** Phóng to: lớp phủ trong suốt dưới ô (nền tối là box-shadow) bắt cú bấm ra ngoài ⇒ thu lại. */
+  setCamBig(on) { this.camBig = !!on; this.camEl.classList.toggle('twin-cam--big', this.camBig); this.camVeil.hidden = !this.camBig; }
 
   /** Thẻ sự kiện đang xem (sau khi bấm một mục trong dải cảnh báo). */
   showEvent(e) { this.card = e; this._card(); }
