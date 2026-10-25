@@ -16,6 +16,10 @@ import qhZip from './assets/QH03_SDD_84.zip';
 import phuha from './assets/phuha.json';
 import phuhaHT from './assets/phuha-hatang.json';
 import phuhaTwin from './assets/phuha-twin.json';
+import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
+import cam2 from './assets/cam/cam2.jpg';
+import cam3 from './assets/cam/cam3.jpg';
+import cam4 from './assets/cam/cam4.jpg';
 import { openStore, planId, mergeReimport } from './twin/store.js';
 import { enterTwin, exitTwin, twinActive } from './twin/index.js';
 import { UTIL } from './scene/utilities.js';
@@ -219,7 +223,7 @@ async function startTwin() {
   if (!canTwin()) return;
   const c = state.center || { lat: 20.81, lon: 105.87 };
   enterTwin({
-    world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin,
+    world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin, camImg: { cam1, cam2, cam3, cam4 },
     lat: c.lat, lon: c.lon, onRebuild: rebuildScene, getWeather: () => state.weather,
     onLayout(on) {
       if (on) toastEl.hidden = true;

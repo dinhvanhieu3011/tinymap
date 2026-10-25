@@ -1,12 +1,14 @@
 // Kiểm thử đầu-cuối chế độ twin (Chromium headless, chặn mọi mạng ngoài, không cần fixture).
 // npm run build && node test/twin-e2e.mjs
 import { chromium } from 'playwright';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, statSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const OUT = 'test/out';
 mkdirSync(OUT, { recursive: true });
 const html = readFileSync('dist/index.html');
+assert.ok(statSync('dist/index.html').size < 3 * 1024 * 1024, 'dist/index.html ≥ 3 MB');
+const CAMS = JSON.parse(readFileSync('src/assets/phuha-twin.json', 'utf8')).cameras;
 const errors = [];
 
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -107,6 +109,51 @@ await check('twin-1920');
 const c1 = await page.textContent('.twin-clock b');
 await page.waitForTimeout(1300);
 assert.notEqual(await page.textContent('.twin-clock b'), c1, 'đồng hồ không chạy');
+
+// Task 7: bấm sự kiện ⇒ bay tới, camera gần nhất, thẻ "Đã tiếp nhận"; "Đã xử lý" ⇒ mờ
+const cam0 = await page.textContent('.twin-cam__name');
+// chọn mục cảnh báo đầu tiên có camera gần nhất khác camera đang xem (để thấy tên đổi)
+const pick = await page.evaluate(cams => {
+  const tw = window.__twin, slots = tw.hud.slots.filter(s => s.b.offsetParent && s.b._ev); // ô thứ 5 ẩn bằng CSS ở 1366
+  const near = xy => cams.map(c => [c, Math.hypot(...tw.proj.toXY(...c.c).map((v, i) => v - xy[i]))]).sort((a, b) => a[1] - b[1])[0][0];
+  const xyOf = e => e.at.lot ? tw.lotCenter(e.at.lot) : (cams.find(c => c.id === e.at.site)?.c && tw.proj.toXY(...cams.find(c => c.id === e.at.site).c));
+  for (const { b } of slots) {
+    const e = b._ev, xy = xyOf(e), i = tw.hud.slots.findIndex(s => s.b === b);
+    if (xy && near(xy).name !== document.querySelector('.twin-cam__name').textContent) return { i, name: near(xy).name, id: e.id };
+  }
+  return { i: tw.hud.slots.findIndex(s => s === slots[0]), name: null, id: slots[0].b._ev.id };
+}, CAMS);
+console.log('alarm pick', JSON.stringify(pick));
+await page.locator('.twin-alarm').nth(pick.i).click();
+await page.waitForTimeout(1600);
+const ev = await page.evaluate(id => ({
+  cam: document.querySelector('.twin-cam__name').textContent, state: document.querySelector('.twin-evcard__state').textContent,
+  card: !document.querySelector('.twin-evcard').hidden, st: window.__twin.events.find(e => e.id === id).state,
+}), pick.id);
+console.log('event click', JSON.stringify(ev));
+assert.ok(ev.card && ev.state === 'Đã tiếp nhận' && ev.st === 'ack', 'thẻ sự kiện không "Đã tiếp nhận"');
+if (pick.name) assert.ok(ev.cam === pick.name && ev.cam !== cam0, 'ô camera không đổi sang camera gần nhất');
+await page.screenshot({ path: `${OUT}/twin-event.png` });
+await page.click('.twin-evcard .twin-btn');
+assert.equal(await page.textContent('.twin-evcard__state'), 'Đã xử lý');
+assert.ok(await page.evaluate(id => window.__twin.events.find(e => e.id === id).state === 'done', pick.id));
+// camera phóng to; Esc thu lại mà không thoát twin
+await page.click('.twin-cam');
+await page.waitForTimeout(400);
+assert.ok(await page.$eval('.twin-cam', e => e.classList.contains('twin-cam--big')), 'camera không phóng to');
+await page.screenshot({ path: `${OUT}/twin-cam-big.png` });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+assert.ok(await page.$eval('.twin-cam', e => !e.classList.contains('twin-cam--big')), 'Esc không thu camera');
+assert.ok(await page.$eval('#twinHud', e => !e.hidden), 'Esc khi camera phóng to lại thoát twin');
+// camera offline ⇒ khung "MẤT TÍN HIỆU"
+await page.evaluate(() => { // ép camera đang xem offline qua các nhịp tick
+  const hud = window.__twin.hud, render = hud.render.bind(hud);
+  hud.render = (s, ev, c) => render({ ...s, security: { ...s.security, offline: [...s.security.offline, hud.cam.id] } }, ev, c);
+  hud.render(...hud.last);
+});
+assert.ok(await page.$eval('.twin-cam', e => e.classList.contains('twin-cam--off') && getComputedStyle(e.querySelector('.twin-cam__off')).display !== 'none'), 'thiếu khung mất tín hiệu');
+await page.screenshot({ path: `${OUT}/twin-cam-off.png`, clip: await page.$eval('.twin-cam', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }) });
 
 // Esc thoát, nút Twin hiện lại và vào lại được
 await page.keyboard.press('Escape');

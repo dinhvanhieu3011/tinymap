@@ -313,3 +313,12 @@ test('lotTint: bảng màu cho thuê, thang năng lượng, viền lô KNK bắt
   assert.equal(scaleColor(0), '#22c55e');
   assert.equal(zoneOf('HTKT-02'), 'HTKT');
 });
+
+test('nearestCamera: camera gần nhất theo khoảng cách phẳng', async () => {
+  const { nearestCamera } = await import('../src/twin/index.js');
+  const cams = [{ id: 'A', c: [0, 0] }, { id: 'B', c: [10, 0] }, { id: 'C', c: [5, 5] }];
+  const toXY = (lon, lat) => [lon, lat];
+  assert.equal(nearestCamera(cams, [8, 1], toXY).id, 'B');
+  assert.equal(nearestCamera(cams, [4, 4], toXY).id, 'C');
+  assert.equal(nearestCamera([], [0, 0], toXY), null);
+});

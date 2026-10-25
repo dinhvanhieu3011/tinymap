@@ -32,7 +32,7 @@ export function weatherLine(weather, t, storage = globalThis.localStorage, live 
 }
 
 /**
- * opts: { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather?, onLayout?(on) }
+ * opts: { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather?, onLayout?(on), camImg?{ cam1: dataURL… } }
  * onLayout(true/false): main.js ẩn/hiện bảng cũ + bản đồ 2D.
  */
 export const LEASE_COLORS = { vacant: '#64748b', reserved: '#a78bfa', negotiating: '#f59e0b', signed: '#38bdf8', building: '#facc15', operating: '#22c55e' };
@@ -52,12 +52,18 @@ export function lotTint(module, snap) {
   const max = Math.max(1e-9, ...lots.map(([, l]) => f(l)));
   return { map: Object.fromEntries(lots.filter(([, l]) => f(l) > 0).map(([k, l]) => [k, scaleColor(f(l) / max)])), outline: module === 'ghg' ? snap.ghg.mandatory : [] };
 }
+/** Camera gần (x, y) nhất theo khoảng cách phẳng; cams: [{ c:[lon,lat] }], toXY: proj.toXY. */
+export function nearestCamera(cams, [x, y], toXY) {
+  let best = null, bd = Infinity;
+  for (const c of cams || []) { const [cx, cy] = toXY(...c.c), d = Math.hypot(cx - x, cy - y); if (d < bd) { bd = d; best = c; } }
+  return best;
+}
 /** Nhóm phân khu theo tiền tố kyhieu (CN-01 ⇒ CN). */
 export const zoneOf = key => String(key).match(/^[A-ZĐ]+/i)?.[0].toUpperCase() ?? '';
 
 export function enterTwin(opts) {
   exitTwin();
-  const { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather = () => null, onLayout } = opts;
+  const { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather = () => null, onLayout, camImg = {} } = opts;
   const features = fromGeoJSON(rec.name || rec.id, rec.features).features;
   const sim = makeSim({ features, keyField: rec.keyField, overrides: rec.overrides, infra, sites, seed: rec.id, lat, lon, field: rec.field });
   const host = document.getElementById('twinHud');
@@ -132,12 +138,25 @@ export function enterTwin(opts) {
     zones: Object.keys(zones).sort(),
     onModule: name => twin.setModule(name),
     onLevel: (level, zone) => flyLevel(level, zone),
-    onEvent: () => {}, // Task 7: bay tới + mở camera
+    onEvent: e => focusEvent(e),
+    onEventDone: () => { pinSig = null; refreshPins(); },
     onTogglePanels: () => {},
     onSeek: t => twin.setTime(t), // Task 8: thanh tua lại
     onExit: exitTwin,
   });
   twin.hud = hud;
+  const showCam = c => c && hud.setCamera({ id: c.id, name: c.name, src: camImg[c.img] });
+  showCam(sites?.cameras?.[0]);
+  /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên). */
+  function focusEvent(e) {
+    const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);
+    if (e.state === 'new') e.state = 'ack';
+    hud.showEvent(e);
+    if (!xy) return Promise.resolve();
+    showCam(nearestCamera(sites?.cameras, xy, proj.toXY));
+    return e.at.lot ? flyBox(bboxOfLots([k])) : world.flyTo({ x: xy[0], y: xy[1], dist: 260, pitch: 55 });
+  }
+  twin.focusEvent = focusEvent;
   twin.module = hud.module;
 
   /** Chuỗi theo giờ 12 giờ qua (tính lại khi sang giờ mới). */
@@ -169,7 +188,11 @@ export function enterTwin(opts) {
     hud.setWeather(weatherLine(getWeather(), t, globalThis.localStorage, timeAt == null));
   }
 
-  const onKey = e => { if (e.key === 'Escape' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) hud.cb.onExit(); };
+  const onKey = e => {
+    if (e.key !== 'Escape' || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+    if (hud.camBig) hud.setCamBig(false); // Esc thu camera phóng to trước, lần sau mới thoát twin
+    else hud.cb.onExit();
+  };
   document.addEventListener('keydown', onKey);
   world.onLotPick = key => { twin.selectLot(key); return true; };
   onLayout?.(true);

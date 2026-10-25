@@ -15,6 +15,7 @@ export const MODULES = [
   ['overview', 'Tổng quan'], ['lease', 'Cho thuê'], ['energy', 'Năng lượng'], ['env', 'Môi trường'],
   ['ghg', 'KNK'], ['security', 'An ninh'], ['traffic', 'Giao thông'],
 ];
+export const EV_STATE = { new: 'Mới', ack: 'Đã tiếp nhận', done: 'Đã xử lý' };
 export const LEVELS = [['site', 'Toàn khu'], ['zone', 'Phân khu'], ['lot', 'Lô']];
 
 const top = (obj, f, n) => Object.entries(obj).map(([k, v]) => [k, f(v)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -95,9 +96,9 @@ const h = (tag, cls, text, parent) => {
 const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 
 export class Hud {
-  constructor(host, { onModule, onLevel, onEvent, onTogglePanels, onTour, onSeek, onExit, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
+  constructor(host, { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onExit, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
     this.host = host;
-    this.cb = { onModule, onLevel, onEvent, onTogglePanels, onTour, onSeek, onExit };
+    this.cb = { onModule, onLevel, onEvent, onEventDone, onTogglePanels, onTour, onSeek, onExit };
     host.replaceChildren();
     host.classList.add('twin');
     host.hidden = false;
@@ -144,10 +145,37 @@ export class Hud {
     ex.addEventListener('click', () => onExit?.());
     // ---- hai cột ----
     this.cols = [h('aside', 'twin-col twin-col--l', null, host), h('aside', 'twin-col twin-col--r', null, host)];
-    // ---- ô camera (Task 7 điền ảnh) ----
+    // ---- ô camera: ảnh tĩnh + hiệu ứng CSS; bấm/Enter ⇒ phóng to, Esc (index.js) thu lại ----
     this.camEl = h('div', 'twin-cam', null, host);
+    this.camEl.tabIndex = 0;
+    this.camEl.setAttribute('role', 'button');
+    this.camImg = h('img', 'twin-cam__img', null, this.camEl);
+    this.camImg.alt = '';
+    h('div', 'twin-cam__off', 'MẤT TÍN HIỆU', this.camEl);
     h('div', 'twin-cam__live', '● LIVE', this.camEl);
-    this.camName = h('div', 'twin-cam__name', 'Camera cổng 1', this.camEl);
+    this.camClock = h('div', 'twin-cam__clock', '', this.camEl);
+    this.camName = h('div', 'twin-cam__name', '', this.camEl);
+    this.camEl.addEventListener('click', () => this.setCamBig(!this.camBig));
+    this.camEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.setCamBig(!this.camBig); } });
+    // ---- thẻ sự kiện đang xem ----
+    this.cardEl = h('section', 'twin-evcard', null, host);
+    this.cardEl.hidden = true;
+    const ch = h('div', 'twin-evcard__h', null, this.cardEl);
+    this.cardDot = h('i', 'twin-dot', null, ch);
+    this.cardTime = h('time', null, '', ch);
+    this.cardState = h('b', 'twin-evcard__state', '', ch);
+    const cx = h('button', 'twin-evcard__x', '×', ch);
+    cx.type = 'button'; cx.setAttribute('aria-label', 'Đóng thẻ sự kiện');
+    cx.addEventListener('click', () => { this.card = null; this.cardEl.hidden = true; });
+    this.cardText = h('p', null, '', this.cardEl);
+    this.cardDone = h('button', 'twin-btn', 'Đã xử lý', this.cardEl);
+    this.cardDone.type = 'button';
+    this.cardDone.addEventListener('click', () => {
+      if (!this.card) return;
+      this.card.state = 'done';
+      if (this.last) this.render(...this.last); else this._card();
+      onEventDone?.(this.card);
+    });
     // ---- menu module ----
     const menu = h('nav', 'twin-modules', null, host);
     menu.setAttribute('aria-label', 'Module');
@@ -255,6 +283,37 @@ export class Hud {
       b.classList.toggle('twin-alarm--done', e.state === 'done');
       setText(t, hhmmVN(e.t)); setText(x, e.text);
     });
+    setText(this.camClock, clockFmt.format(snap.t));
+    this.camEl.classList.toggle('twin-cam--off', !!this.cam && snap.security.offline.includes(this.cam.id));
+    this._card();
+  }
+
+  /** cam: { id, name, src }. Đổi camera ⇒ chạy lại hiệu ứng chuyển ảnh. */
+  setCamera(cam) {
+    if (!cam || cam.id === this.cam?.id) return;
+    this.cam = cam;
+    setText(this.camName, cam.name);
+    this.camEl.setAttribute('aria-label', 'Camera ' + cam.name + ', bấm để phóng to');
+    if (cam.src) this.camImg.src = cam.src;
+    this.camImg.classList.remove('twin-cam__img--in');
+    void this.camImg.offsetWidth; // khởi động lại animation
+    this.camImg.classList.add('twin-cam__img--in');
+    if (this.last) this.render(...this.last);
+  }
+  setCamBig(on) { this.camBig = !!on; this.camEl.classList.toggle('twin-cam--big', this.camBig); }
+
+  /** Thẻ sự kiện đang xem (sau khi bấm một mục trong dải cảnh báo). */
+  showEvent(e) { this.card = e; this._card(); }
+  _card() {
+    const e = this.card;
+    this.cardEl.hidden = !e;
+    if (!e) return;
+    this.cardDot.className = 'twin-dot twin-dot--' + e.level;
+    setText(this.cardTime, hhmmVN(e.t));
+    setText(this.cardText, e.text);
+    setText(this.cardState, EV_STATE[e.state]);
+    this.cardEl.classList.toggle('twin-evcard--done', e.state === 'done');
+    this.cardDone.hidden = e.state === 'done';
   }
 
   setWeather(text) { setText(this.wxEl, text); }
