@@ -414,8 +414,10 @@ export class World {
       for (const rings of this.lotRings[key] || []) {
         const outer = v2(rings[0]), holes = rings.slice(1).map(v2), base = pos.length / 3;
         if (outer.length < 3) continue;
+        let tris;
+        try { tris = THREE.ShapeUtils.triangulateShape(outer, holes); } catch { continue; } // lô suy biến: bỏ, không làm hỏng tick()
         for (const p of [outer, ...holes].flat()) { pos.push(p.x, 0.08, -p.y); col.push(c.r, c.g, c.b); }
-        for (const f of THREE.ShapeUtils.triangulateShape(outer, holes)) idx.push(base + f[0], base + f[1], base + f[2]);
+        for (const f of tris) idx.push(base + f[0], base + f[1], base + f[2]);
       }
     }
     if (idx.length) {
@@ -662,13 +664,13 @@ export class World {
         // mặt đất y = 0: báo toạ độ (x Đông, y Bắc) cho ngoài, vd. tra ô đất quy hoạch
         const g = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
         const lot = g && this.onLotPick ? this.lotAt(g.x, -g.z) : null;
-        if (lot && this.onLotPick(lot, sx, sy)) return;
+        if (lot && this.onLotPick(lot, sx, sy)) { this.tipEl.hidden = true; return; }
         if (!g || !this.onGroundPick?.(g.x, -g.z, sx, sy)) this.tipEl.hidden = true;
         return;
       }
       const b = hit.object.userData.buildings[hit.object.geometry.attributes.bIndex.getX(hit.face.a)];
       if (!b) return;
-      if (b.lot && this.onLotPick?.(b.lot, sx, sy)) return;
+      if (b.lot && this.onLotPick?.(b.lot, sx, sy)) { this.tipEl.hidden = true; return; }
       this.showTip(b, sx, sy);
     });
   }
@@ -702,7 +704,7 @@ export class World {
     U.uTime.value += dt;
     if (this._fly) this._stepFly();
     this.controls.update();
-    if (this._tintEdge) this._tintEdge.material.opacity = 0.55 + 0.45 * Math.sin(U.uTime.value * 5);
+    if (this._tintEdge) this._tintEdge.material.opacity = (this._reduceMotion ||= matchMedia('(prefers-reduced-motion: reduce)')).matches ? 1 : 0.55 + 0.45 * Math.sin(U.uTime.value * 5);
     if (this.traffic) this.traffic.update(dt);
     if (this.rain.visible) this._stepRain(dt);
     this._pump();

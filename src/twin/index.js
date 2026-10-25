@@ -93,14 +93,15 @@ export function enterTwin(opts) {
   for (const c of sites?.cameras || []) { fixedPins.push(P(c.id, c.c, '#94a3b8', '')); siteAt[c.id] = c.c; }
   let pinSig = null;
   function refreshPins() {
-    const open = events.filter(e => e.state !== 'done' && e.level === 'red');
+    // sự kiện đang mở: đỏ nháy, cam đứng yên; cùng chỗ thì đỏ thắng
+    const open = events.filter(e => e.state !== 'done' && (e.level === 'red' || e.level === 'amber')).sort((a, b) => (a.level === 'red' ? 0 : 1) - (b.level === 'red' ? 0 : 1));
     const sig = open.map(e => e.id).join() + '|' + twin.selected;
     if (sig === pinSig) return;
     pinSig = sig;
     const evPins = [], seen = new Set();
     for (const e of open) {
       const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);
-      if (xy && !seen.has(k)) { seen.add(k); evPins.push(PXY('ev:' + e.id, xy, '#ef4444', e.text, true)); }
+      if (xy && !seen.has(k)) { seen.add(k); evPins.push(PXY('ev:' + e.id, xy, e.level === 'red' ? '#ef4444' : '#f59e0b', e.text, e.level === 'red')); }
     }
     const sel = lotRings[twin.selected] ? [PXY('sel', lotCenter(twin.selected), '#fde047', 'Lô ' + twin.selected, true)] : [];
     world.setPins([...fixedPins, ...evPins, ...sel]);
