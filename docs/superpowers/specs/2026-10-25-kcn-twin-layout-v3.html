@@ -1,0 +1,80 @@
+<h2>Bản phác v3, theo 3 ảnh Tuguan</h2>
+<p class="subtitle">Cảnh 3D trải kín màn hình, các bảng số liệu bán trong suốt nằm đè lên hai bên. Thanh tiêu đề có đồng hồ và thời tiết, thanh chuyển cấp nhìn ở trên, dải cảnh báo ở đáy, camera ở góc.</p>
+
+<style>
+  .bs{aspect-ratio:16/9;border-radius:8px;font:9px/1.25 system-ui;color:#9ccbe8;position:relative;overflow:hidden;border:1px solid #0e3a5c;
+      background:linear-gradient(180deg,#06213d 0%,#0b3354 45%,#0a2a45 100%)}
+  .grid3d{position:absolute;left:-10%;right:-10%;top:30%;bottom:-20%;transform:perspective(500px) rotateX(55deg);
+      background:repeating-linear-gradient(0deg,rgba(56,189,248,.15) 0 1px,transparent 1px 22px),repeating-linear-gradient(90deg,rgba(56,189,248,.15) 0 1px,transparent 1px 22px)}
+  .bld{position:absolute;box-shadow:0 0 10px currentColor;border-radius:1px}
+  .poi{position:absolute;width:10px;height:10px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 0 6px currentColor}
+  .hdr{position:absolute;top:0;left:0;right:0;height:26px;background:linear-gradient(180deg,rgba(4,20,40,.95),rgba(4,20,40,.4));border-bottom:1px solid rgba(56,189,248,.4)}
+  .hdr .t{position:absolute;left:30%;right:30%;top:0;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px;color:#e0f4ff;letter-spacing:2px;text-shadow:0 0 8px #38bdf8;
+      background:linear-gradient(180deg,rgba(14,165,233,.35),transparent);clip-path:polygon(0 0,100% 0,94% 100%,6% 100%)}
+  .clk{position:absolute;right:8px;top:4px;font-size:14px;color:#e0f4ff}
+  .wx{position:absolute;right:76px;top:6px}
+  .nav{position:absolute;top:30px;left:32%;right:32%;display:flex;justify-content:center;gap:3px}
+  .nav span{padding:3px 8px;border:1px solid rgba(56,189,248,.5);background:rgba(4,20,40,.7);clip-path:polygon(10% 0,100% 0,90% 100%,0 100%)}
+  .nav span.on{background:linear-gradient(180deg,#22d3ee,#0369a1);color:#fff}
+  .col{position:absolute;top:30px;bottom:40px;width:22%;display:flex;flex-direction:column;gap:4px}
+  .p{flex:1;background:rgba(4,24,46,.72);border:1px solid rgba(56,189,248,.3);padding:4px 5px;position:relative}
+  .p h5{margin:0 0 3px;font-size:9px;color:#e0f4ff;background:linear-gradient(90deg,rgba(14,165,233,.5),transparent);padding:1px 4px}
+  .n{font-size:14px;color:#fde047;text-shadow:0 0 6px #ca8a04}.n2{font-size:14px;color:#5eead4}
+  .donut{width:38px;height:38px;border-radius:50%;float:left;margin-right:5px;display:flex;align-items:center;justify-content:center;
+      background:conic-gradient(#22d3ee 0 68%,#fde047 0 80%,#ef4444 0 86%,#1e3a5f 0)}
+  .donut i{width:28px;height:28px;border-radius:50%;background:#061a30;display:flex;align-items:center;justify-content:center;font-style:normal;color:#fff}
+  .bars{display:flex;align-items:flex-end;gap:2px;height:28px;margin-top:3px}.bars i{flex:1;background:linear-gradient(180deg,#22d3ee,#0369a1)}
+  .bars i.y{background:linear-gradient(180deg,#fde047,#a16207)}
+  .gauge{width:44px;height:22px;border-radius:44px 44px 0 0;background:conic-gradient(from -90deg at 50% 100%,#22c55e 0 60deg,#eab308 60deg 120deg,#ef4444 120deg 180deg,transparent 0);float:left;margin-right:5px}
+  .row{display:flex;justify-content:space-between}
+  .bar{height:4px;background:#0e3a5c;margin:2px 0 3px}.bar i{display:block;height:100%;background:#22d3ee}
+  .alarm{position:absolute;bottom:4px;left:4px;right:4px;height:32px;display:flex;gap:3px}
+  .alarm div{flex:1;background:rgba(4,24,46,.8);border:1px solid rgba(56,189,248,.3);padding:2px 4px}
+  .alarm b{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:3px}
+  .cam{height:46px;background:linear-gradient(135deg,#334155,#64748b 40%,#1e293b);position:relative}
+  .cam::after{content:"● LIVE  Cổng 1";position:absolute;left:3px;top:2px;color:#ef4444;font-size:8px}
+  .pop{position:absolute;left:52%;top:38%;background:rgba(4,24,46,.9);border:1px solid #22d3ee;padding:4px 6px;color:#e0f4ff;box-shadow:0 0 10px rgba(34,211,238,.5)}
+</style>
+
+<div class="bs" data-choice="v3" onclick="toggleSelect(this)">
+  <div class="grid3d"></div>
+  <!-- buildings colored by lot status -->
+  <div class="bld" style="left:30%;top:52%;width:9%;height:9%;background:#0ea5e9;color:#0ea5e9"></div>
+  <div class="bld" style="left:41%;top:48%;width:7%;height:12%;background:#22c55e;color:#22c55e"></div>
+  <div class="bld" style="left:50%;top:58%;width:10%;height:8%;background:#475569;color:#64748b;opacity:.6"></div>
+  <div class="bld" style="left:62%;top:50%;width:7%;height:10%;background:#f59e0b;color:#f59e0b"></div>
+  <div class="bld" style="left:36%;top:68%;width:11%;height:10%;background:#22c55e;color:#22c55e"></div>
+  <div class="bld" style="left:55%;top:72%;width:9%;height:9%;background:#0ea5e9;color:#0ea5e9"></div>
+  <div class="poi" style="left:44%;top:42%;background:#ef4444;color:#ef4444"></div>
+  <div class="poi" style="left:65%;top:44%;background:#22d3ee;color:#22d3ee"></div>
+  <div class="poi" style="left:33%;top:62%;background:#fde047;color:#fde047"></div>
+  <div class="pop">CN-12 · Cty ABC Việt Nam<br>3,2 ha · Đang hoạt động<br>Điện 2,4 MW · CO₂e 31 t/ngày</div>
+
+  <div class="hdr"><span style="position:absolute;left:8px;top:6px;color:#e0f4ff">◧ Tổng quan KCN</span>
+    <div class="t">KCN PHÚ HÀ · DIGITAL TWIN</div><span class="wx">☁ 31°C · Gió ĐN</span><span class="clk">09:42:17</span></div>
+  <div class="nav"><span>Tỉnh</span><span>Vùng</span><span class="on">Toàn khu</span><span>Phân khu</span><span>Lô</span></div>
+
+  <div class="col" style="left:4px">
+    <div class="p"><h5>Cho thuê đất</h5><div class="donut"><i>68%</i></div>
+      <div class="row">Đã thuê<b class="n2">42</b></div><div class="row">Đàm phán<b style="color:#fde047">5</b></div><div class="row">Trống<b>14</b></div></div>
+    <div class="p"><h5>Lấp đầy theo tháng</h5><div class="bars"><i style="height:40%"></i><i style="height:48%"></i><i style="height:52%"></i><i style="height:55%"></i><i style="height:60%"></i><i class="y" style="height:68%"></i></div></div>
+    <div class="p"><h5>Năng lượng</h5><div class="gauge"></div><span class="n">38,2</span> MW<div style="clear:both"></div>
+      TBA-1<div class="bar"><i style="width:62%"></i></div>TBA-2<div class="bar"><i style="width:87%;background:#ef4444"></i></div></div>
+    <div class="p"><h5>Điện mặt trời</h5>Đang phát <span class="n2">4,2 MW</span><div class="bars"><i style="height:10%"></i><i style="height:40%"></i><i style="height:80%"></i><i style="height:95%"></i><i style="height:70%"></i><i style="height:30%"></i></div></div>
+  </div>
+
+  <div class="col" style="right:4px">
+    <div class="p"><h5>Nước thải (QCVN 40)</h5><div class="row">COD<b style="color:#ef4444">157 ▲</b></div><div class="row">pH<b>7,2</b></div><div class="row">TSS<b>48</b></div></div>
+    <div class="p"><h5>KNK hôm nay</h5><span class="n">412</span> tCO₂e<br>DN thuộc diện kiểm kê: <b style="color:#fde047">7</b><div class="bars"><i style="height:60%"></i><i style="height:70%"></i><i style="height:55%"></i><i style="height:80%"></i><i class="y" style="height:65%"></i></div></div>
+    <div class="p"><h5>Giao thông cổng</h5><div class="row">Xe/giờ<b class="n2">286</b></div><div class="row">Container<b>74</b></div><div class="row">Bãi đỗ trống<b>38%</b></div></div>
+    <div class="p"><h5>Camera</h5><div class="cam"></div></div>
+  </div>
+
+  <div class="alarm">
+    <div><b style="background:#ef4444"></b>09:41 XLNT · COD vượt 5%</div>
+    <div><b style="background:#f59e0b"></b>09:30 TBA-2 tải 87%</div>
+    <div><b style="background:#22c55e"></b>09:38 CN-12 ký hợp đồng</div>
+    <div><b style="background:#ef4444"></b>09:15 Camera C-07 mất tín hiệu</div>
+    <div><b style="background:#f59e0b"></b>09:22 Cổng 1 chờ 12 phút</div>
+  </div>
+</div>
