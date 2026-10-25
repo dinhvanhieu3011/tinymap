@@ -5,8 +5,8 @@ import { sunPosition } from '../scene/sun.js';
 import { rush } from '../scene/traffic.js'; // import trong Node chạy được (three không có tác dụng phụ khi nạp)
 
 // ---------------- hằng số xuất ----------------
-export const GRID_EF = 0.6766;     // tCO2/MWh, hệ số phát thải lưới điện (ponytail: cố định, chưa theo năm)
-export const TOE_PER_MWH = 0.086;  // tấn dầu quy đổi / MWh điện
+export const GRID_EF = 0.66;       // tCO2/MWh, hệ số phát thải lưới điện — cần xác nhận với người dùng (ponytail: cố định, chưa theo năm)
+export const TOE_PER_MWH = 0.1543; // toe/MWh (tấn dầu quy đổi) — cần xác nhận với người dùng
 export const MANDATORY_T = 3000;   // tCO2e/năm: ngưỡng phải kiểm kê khí nhà kính
 export const MANDATORY_TOE = 1000; // toe/năm: ngưỡng cơ sở sử dụng năng lượng trọng điểm
 // QCVN 40:2011/BTNMT cột B (nước thải công nghiệp)
@@ -51,6 +51,9 @@ const COMPANIES = [
   ['Công ty TNHH Kho vận Bắc Việt Việt Nam', 'kho-van', 'Nhật Bản'],
 ];
 const DV_INDUSTRY = 'Dịch vụ – tiện ích KCN';
+
+/** Diện bắt buộc: phát thải ≥ MANDATORY_T tCO2e/năm hoặc năng lượng ≥ MANDATORY_TOE toe/năm. */
+export const isMandatory = (co2tYear, mwhYear) => co2tYear >= MANDATORY_T || mwhYear * TOE_PER_MWH >= MANDATORY_TOE;
 
 // ---------------- nhiễu mượt xác định ----------------
 const cache = new Map();
@@ -272,7 +275,7 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
     if (l.status !== 'operating') return { co2tDay: 0, mandatory: false };
     const p = PROFILES[l.profile], mwhDay = b._capMW * (p.flat + (1 - p.flat) * MEAN_RUSH) * 24;
     const co2tDay = mwhDay * (GRID_EF + p.s1);
-    return { co2tDay, mandatory: co2tDay * 365 >= MANDATORY_T || mwhDay * 365 * TOE_PER_MWH >= MANDATORY_TOE };
+    return { co2tDay, mandatory: isMandatory(co2tDay * 365, mwhDay * 365) };
   }
 
   function snapshot(t) {
@@ -319,7 +322,7 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
   }
 
   return {
-    get lots() { return cur().map(x => x.l); },
+    get lots() { return cur().map(x => ({ ...x.l })); },
     snapshot,
     setOverride(key, patch) { ov[key] = { ...ov[key], ...patch }; cache_ = null; },
   };

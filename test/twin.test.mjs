@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { planId, mergeReimport, openStore } from '../src/twin/store.js';
-import { makeSim, GRID_EF, QCVN40, MANDATORY_T, MANDATORY_TOE, TOE_PER_MWH } from '../src/twin/sim.js';
+import { makeSim, GRID_EF, QCVN40, MANDATORY_T, MANDATORY_TOE, TOE_PER_MWH, isMandatory } from '../src/twin/sim.js';
 import { fromGeoJSON } from '../src/landuse.js';
 
 const phuha = JSON.parse(readFileSync(new URL('../src/assets/phuha.json', import.meta.url), 'utf8'));
@@ -121,7 +121,7 @@ test('sim scope2 equals power', () => {
 test('sim mandatory + deadline + constants', () => {
   const sim = mk(), s = sim.snapshot(vn(10));
   assert.ok(s.ghg.mandatory.length > 0 && s.ghg.mandatory.every(k => sim.lots.find(l => l.key === k).status === 'operating'));
-  // ngưỡng điện (1000 toe ≈ 11628 MWh/năm) kéo theo ngưỡng CO2, nên chỉ cần kiểm CO2 ở đây
+  // nhánh toe của Phú Hà không với tới được (CO2 luôn chạm ngưỡng trước) nên kiểm riêng ở test isMandatory
   for (const l of sim.lots.filter(x => x.status === 'operating')) {
     const big = s.lots[l.key].co2tDay * 365 >= MANDATORY_T;
     assert.equal(s.ghg.mandatory.includes(l.key), big, l.key);
@@ -132,4 +132,15 @@ test('sim mandatory + deadline + constants', () => {
   assert.equal(mk().snapshot(Date.UTC(2026, 3, 1, 5)).ghg.daysToDeadline, 364);
   assert.equal(s.power.tba.length, 4);
   assert.equal(s.security.camerasTotal, 12);
+});
+
+test('sim isMandatory predicate (toe branch) + lots are copies', () => {
+  assert.equal(GRID_EF, 0.66);
+  assert.equal(TOE_PER_MWH, 0.1543);
+  const mwh = MANDATORY_TOE / TOE_PER_MWH; // ≈ 6481 MWh/năm
+  assert.ok(isMandatory(0, mwh + 1) && !isMandatory(0, mwh - 1)); // chỉ nhánh toe
+  assert.ok(isMandatory(MANDATORY_T, 0) && !isMandatory(MANDATORY_T - 1, 0)); // chỉ nhánh CO2
+  const sim = mk();
+  sim.lots[0].status = 'hacked';
+  assert.notEqual(sim.lots[0].status, 'hacked');
 });
