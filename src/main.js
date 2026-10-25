@@ -187,12 +187,13 @@ const PRESETS = {
 };
 // Bộ dữ liệu theo quy hoạch (IndexedDB 'tinymap-plans'): Phú Hà lấy từ kho, chưa có thì tạo từ phuha.json
 const planStore = openStore();
+planStore.then(st => { if (!st.persistent) toast('Trình duyệt không cho lưu dữ liệu: chỉnh sửa sẽ mất khi tải lại trang.', false, 7000); });
 async function phuhaRec() {
   const st = await planStore;
-  let rec = await st.get('phuha');
+  let rec = await st.get('phuha').catch(() => null);
   if (!rec) {
     rec = { id: 'phuha', name: phuha.name, keyField: 'kyhieu', features: phuha.landuse, field: 'kyhieu', overrides: {}, catalog: null, savedAt: Date.now() };
-    await st.put(rec);
+    await st.put(rec).catch(console.warn); // lưu lỗi vẫn dùng dữ liệu gốc
   }
   return rec;
 }
@@ -382,8 +383,8 @@ async function loadLanduse(files, saved, preset) {
 async function reimportPhuHa(lu) {
   const old = await phuhaRec();
   const feats = lu.features.map(f => ({ type: 'Feature', properties: f.properties, geometry: { type: 'Polygon', coordinates: f.rings } }));
-  const { rec, kept, dropped, replaced } = mergeReimport(old, feats, old.keyField); // lỗi thì giữ bản cũ
-  await (await planStore).put(rec);
+  const { rec, kept, dropped, replaced } = mergeReimport(old, feats, old.keyField, 'phuha'); // lỗi thì giữ bản cũ
+  await (await planStore).put(rec).catch(console.warn);
   await loadLanduse(null, null, PRESETS.phuha(rec));
   toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
 }

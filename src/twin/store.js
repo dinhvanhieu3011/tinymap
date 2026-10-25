@@ -9,7 +9,7 @@ export function planId(fileName) {
 const keyOf = (f, keyField) => String(f.properties?.[keyField] ?? '').trim();
 
 /** Nhập lại: thay toàn bộ lô, giữ chỉnh sửa của lô còn tồn tại (khớp theo mã lô). */
-export function mergeReimport(oldRec, features, keyField) {
+export function mergeReimport(oldRec, features, keyField, id, name = id) {
   const keys = new Set(features.map(f => keyOf(f, keyField)).filter(Boolean));
   if (!keys.size) throw new Error('Thiếu cột mã lô: ' + keyField);
   const overrides = {};
@@ -20,7 +20,7 @@ export function mergeReimport(oldRec, features, keyField) {
   const sample = features[0].properties || {};
   const field = oldRec?.field in sample ? oldRec.field : keyField;
   const rec = {
-    id: oldRec?.id, name: oldRec?.name, catalog: null, ...oldRec,
+    id, name, catalog: null, ...oldRec,
     keyField, features, field, overrides, savedAt: Date.now(),
   };
   return { rec, kept, dropped, replaced: features.length };

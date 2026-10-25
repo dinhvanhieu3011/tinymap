@@ -14,7 +14,7 @@ test('planId', () => {
 test('reimport keeps edits of surviving lots', () => {
   const old = { id: 'phuha', keyField: 'kyhieu', features: phuha.landuse, overrides: { 'CN-01': { status: 'built' }, 'CN-02': { company: 'X' } } };
   const feats = phuha.landuse.filter(f => key(f) !== 'CN-02');
-  const r = mergeReimport(old, feats, 'kyhieu');
+  const r = mergeReimport(old, feats, 'kyhieu', 'phuha');
   assert.ok('CN-01' in r.rec.overrides);
   assert.ok(!('CN-02' in r.rec.overrides));
   assert.equal(r.kept, 1);
@@ -25,7 +25,7 @@ test('reimport keeps edits of surviving lots', () => {
 
 test('missing key field keeps old record', () => {
   const feats = phuha.landuse.map(f => ({ ...f, properties: { x: 1 } }));
-  assert.throws(() => mergeReimport(null, feats, 'kyhieu'), { message: 'Thiếu cột mã lô: kyhieu' });
+  assert.throws(() => mergeReimport(null, feats, "kyhieu", "phuha"), { message: 'Thiếu cột mã lô: kyhieu' });
 });
 
 test('store falls back to memory', async () => {
@@ -38,4 +38,9 @@ test('store falls back to memory', async () => {
   assert.equal((await s.list()).length, 1);
   await s.del('a');
   assert.equal(await s.get('a'), undefined);
+});
+
+test('reimport without old record uses given id', () => {
+  const r = mergeReimport(null, phuha.landuse, 'kyhieu', 'phuha');
+  assert.equal(r.rec.id, 'phuha');
 });
