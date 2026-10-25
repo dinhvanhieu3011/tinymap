@@ -4,6 +4,7 @@ import { eventsBetween, diffEvents } from './events.js';
 import { Hud } from './hud.js';
 import { fromGeoJSON } from '../landuse.js';
 import { weatherText } from '../sources/weather.js';
+import { bboxOf } from '../geo.js';
 
 const HOUR = 3600e3, WX_KEY = 'tinymap.twin.wx', MAX_EVENTS = 300;
 const VN = { timeZone: 'Asia/Ho_Chi_Minh', hour12: false };
@@ -34,28 +35,102 @@ export function weatherLine(weather, t, storage = globalThis.localStorage, live 
  * opts: { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather?, onLayout?(on) }
  * onLayout(true/false): main.js ẩn/hiện bảng cũ + bản đồ 2D.
  */
+export const LEASE_COLORS = { vacant: '#64748b', reserved: '#a78bfa', negotiating: '#f59e0b', signed: '#38bdf8', building: '#facc15', operating: '#22c55e' };
+const SCALE = [[0x22, 0xc5, 0x5e], [0xfa, 0xcc, 0x15], [0xef, 0x44, 0x44]]; // xanh → vàng → đỏ
+const hex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+/** k ∈ [0,1] lượng tử 8 bậc (đổi màu thưa để không tô lại công trình mỗi giây). */
+export function scaleColor(k) {
+  const q = Math.round(Math.max(0, Math.min(1, k)) * 8) / 8, i = q < 0.5 ? 0 : 1, t = q < 0.5 ? q * 2 : q * 2 - 1;
+  return hex(SCALE[i].map((a, j) => a + (SCALE[i + 1][j] - a) * t));
+}
+/** Màu lô theo module: { map, outline } ; map null = không tô. */
+export function lotTint(module, snap) {
+  const lots = Object.entries(snap.lots);
+  if (module === 'lease') return { map: Object.fromEntries(lots.filter(([, l]) => LEASE_COLORS[l.status]).map(([k, l]) => [k, LEASE_COLORS[l.status]])), outline: [] };
+  const f = module === 'energy' ? l => l.powerMW : module === 'ghg' ? l => l.co2tDay : null;
+  if (!f) return { map: null, outline: [] };
+  const max = Math.max(1e-9, ...lots.map(([, l]) => f(l)));
+  return { map: Object.fromEntries(lots.filter(([, l]) => f(l) > 0).map(([k, l]) => [k, scaleColor(f(l) / max)])), outline: module === 'ghg' ? snap.ghg.mandatory : [] };
+}
+/** Nhóm phân khu theo tiền tố kyhieu (CN-01 ⇒ CN). */
+export const zoneOf = key => String(key).match(/^[A-ZĐ]+/i)?.[0].toUpperCase() ?? '';
+
 export function enterTwin(opts) {
   exitTwin();
   const { world, store, rec, proj, infra, sites, lat, lon, onRebuild, getWeather = () => null, onLayout } = opts;
   const features = fromGeoJSON(rec.name || rec.id, rec.features).features;
   const sim = makeSim({ features, keyField: rec.keyField, overrides: rec.overrides, infra, sites, seed: rec.id, lat, lon, field: rec.field });
   const host = document.getElementById('twinHud');
-  let timeAt = null, prev = null, histHour = -1, hist = null, months = null;
+  let timeAt = null, prev = null, lastSnap = null, histHour = -1, hist = null, months = null;
   const t0 = Date.now();
   let events = eventsBetween(sim, t0 - 6 * HOUR, t0); // dải cảnh báo có sẵn nội dung khi mở
+
+  // ---- hình học lô (mét) cho tô màu / chọn lô / bay máy quay ----
+  const lotRings = {};
+  for (const f of features) {
+    const k = String(f.properties?.[rec.keyField || 'kyhieu'] ?? '').trim();
+    if (k && k !== 'null') (lotRings[k] ||= []).push(f.rings.map(r => r.map(([lo, la]) => proj.toXY(lo, la))));
+  }
+  const bboxOfLots = keys => bboxOf(keys.flatMap(k => lotRings[k].map(p => p[0]).flat()));
+  const lotCenter = k => { const [x0, y0, x1, y1] = bboxOfLots([k]); return [(x0 + x1) / 2, (y0 + y1) / 2]; };
+  const zones = {};
+  for (const k of Object.keys(lotRings)) (zones[zoneOf(k)] ||= []).push(k);
+  world.setLots(lotRings);
+  const flyBox = ([x0, y0, x1, y1]) => world.flyTo({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, dist: Math.max(220, 1.3 * Math.hypot(x1 - x0, y1 - y0)), pitch: 50 });
+
+  // ---- ghim: hạ tầng + cổng + camera cố định, sự kiện đang mở thêm theo tick ----
+  const PXY = (id, [x, y], color, label, pulse) => ({ id, x, y, color, label, pulse });
+  const P = (id, [lon, lat], color, label, pulse) => PXY(id, proj.toXY(lon, lat), color, label, pulse);
+  const SITE = { tba: ['#facc15', 'TBA'], xlnt: ['#22d3ee', 'XLNT'], trambom: ['#38bdf8', 'Trạm bơm'] };
+  const fixedPins = [], siteAt = {};
+  for (const t of Object.keys(SITE)) (infra?.points || []).filter(p => p.t === t).forEach((p, i) => {
+    const id = t === 'tba' ? 'TBA-' + String(i + 1).padStart(2, '0') : t + (i + 1); // khớp id trạm của sim
+    fixedPins.push(P(id, p.c, SITE[t][0], t === 'tba' ? id : SITE[t][1]));
+    if (t === 'xlnt' && !i) siteAt.xlnt = p.c;
+    siteAt[id] = p.c;
+  });
+  for (const g of sites?.gates || []) { fixedPins.push(P(g.id, g.c, '#5eead4', g.name)); siteAt.gate ||= g.c; }
+  for (const c of sites?.cameras || []) { fixedPins.push(P(c.id, c.c, '#94a3b8', '')); siteAt[c.id] = c.c; }
+  let pinSig = null;
+  function refreshPins() {
+    const open = events.filter(e => e.state !== 'done' && e.level === 'red');
+    const sig = open.map(e => e.id).join() + '|' + twin.selected;
+    if (sig === pinSig) return;
+    pinSig = sig;
+    const evPins = [], seen = new Set();
+    for (const e of open) {
+      const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);
+      if (xy && !seen.has(k)) { seen.add(k); evPins.push(PXY('ev:' + e.id, xy, '#ef4444', e.text, true)); }
+    }
+    const sel = lotRings[twin.selected] ? [PXY('sel', lotCenter(twin.selected), '#fde047', 'Lô ' + twin.selected, true)] : [];
+    world.setPins([...fixedPins, ...evPins, ...sel]);
+  }
+  let tintSig = null;
+  function refreshTint(snap) {
+    const { map, outline } = lotTint(twin.module, snap), sig = JSON.stringify([map, outline]);
+    if (sig !== tintSig) { tintSig = sig; world.setLotTint(map, outline); }
+  }
+  function flyLevel(level, zone = hud.zone) {
+    if (level === 'site') { world.resetView(); return Promise.resolve(); }
+    if (level === 'zone') return zones[zone] ? flyBox(bboxOfLots(zones[zone])) : Promise.resolve();
+    const k = twin.selected && lotRings[twin.selected] ? twin.selected : sim.lots.find(l => l.leasable)?.key;
+    return k ? flyBox(bboxOfLots([k])) : Promise.resolve();
+  }
 
   const twin = {
     sim, rec, store, proj, world, onRebuild, selected: null, module: 'overview',
     get events() { return events; },
-    setModule(name) { twin.module = name; hud.setModule(name); },
+    setModule(name) { twin.module = name; hud.setModule(name); if (lastSnap) refreshTint(lastSnap); },
     setTime(t) { timeAt = t; prev = null; histHour = -1; tick(); },
-    selectLot(key) { twin.selected = key; }, // Task 9: thẻ lô
+    selectLot(key) { twin.selected = key; refreshPins(); }, // Task 9: thẻ lô
+    flyLevel, lotCenter,
     destroy() { exitTwin(); },
   };
   const hud = new Hud(host, {
     title: sites?.title,
+    zones: Object.keys(zones).sort(),
     onModule: name => twin.setModule(name),
-    onLevel: () => {}, // Task 6: bay máy quay theo cấp nhìn
+    onLevel: (level, zone) => flyLevel(level, zone),
     onEvent: () => {}, // Task 7: bay tới + mở camera
     onTogglePanels: () => {},
     onSeek: t => twin.setTime(t), // Task 8: thanh tua lại
@@ -75,7 +150,7 @@ export function enterTwin(opts) {
   }
 
   function tick() {
-    const t = timeAt ?? Date.now(), snap = sim.snapshot(t);
+    const t = timeAt ?? Date.now(), snap = (lastSnap = sim.snapshot(t));
     if (timeAt == null) {
       if (prev) events.push(...diffEvents(prev, snap));
       if (events.length > MAX_EVENTS) events = events.slice(-MAX_EVENTS);
@@ -88,15 +163,18 @@ export function enterTwin(opts) {
       months = [0.8, 0.85, 0.89, 0.93, 0.97, 1].map(k => k * snap.lease.occupancyPct);
     }
     hud.render(snap, events, { lots: sim.lots, hist, months, sites });
+    refreshTint(snap);
+    refreshPins();
     hud.setWeather(weatherLine(getWeather(), t, globalThis.localStorage, timeAt == null));
   }
 
   const onKey = e => { if (e.key === 'Escape' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) hud.cb.onExit(); };
   document.addEventListener('keydown', onKey);
+  world.onLotPick = key => { twin.selectLot(key); return true; };
   onLayout?.(true);
   tick();
   const timer = setInterval(tick, 1000);
-  active = { twin, cleanup() { clearInterval(timer); document.removeEventListener('keydown', onKey); hud.destroy(); onLayout?.(false); } };
+  active = { twin, cleanup() { clearInterval(timer); document.removeEventListener('keydown', onKey); hud.destroy(); world.onLotPick = null; world.setLotTint(null); world.setPins([]); world.setLots({}); onLayout?.(false); } };
   if (new URLSearchParams(location.search).has('test')) window.__twin = twin;
   return twin;
 }

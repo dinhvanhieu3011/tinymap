@@ -95,7 +95,7 @@ const h = (tag, cls, text, parent) => {
 const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 
 export class Hud {
-  constructor(host, { onModule, onLevel, onEvent, onTogglePanels, onTour, onSeek, onExit, title = 'KCN PHÚ HÀ · DIGITAL TWIN' } = {}) {
+  constructor(host, { onModule, onLevel, onEvent, onTogglePanels, onTour, onSeek, onExit, title = 'KCN PHÚ HÀ · DIGITAL TWIN', zones = [] } = {}) {
     this.host = host;
     this.cb = { onModule, onLevel, onEvent, onTogglePanels, onTour, onSeek, onExit };
     host.replaceChildren();
@@ -117,9 +117,18 @@ export class Hud {
     this.levelBtns = LEVELS.map(([id, name]) => {
       const b = h('button', 'twin-tab', name, nav);
       b.type = 'button'; b.dataset.level = id;
-      b.addEventListener('click', () => { this.setLevel(id); onLevel?.(id); });
+      b.addEventListener('click', () => { this.setLevel(id); onLevel?.(id, this.zone); });
       return b;
     });
+    // phân khu: nhóm lô theo tiền tố ký hiệu (CN, CX, MN...)
+    this.zone = zones.includes('CN') ? 'CN' : zones[0];
+    if (zones.length) {
+      const sel = h('select', 'twin-zone', null, nav);
+      sel.setAttribute('aria-label', 'Phân khu');
+      for (const z of zones) { const o = h('option', null, z, sel); o.value = z; }
+      sel.value = this.zone;
+      sel.addEventListener('change', () => { this.zone = sel.value; this.setLevel('zone'); onLevel?.('zone', this.zone); });
+    }
     // ---- nút công cụ (trái thanh tiêu đề) ----
     const tools = h('div', 'twin-tools', null, left);
     const tog = h('button', 'twin-btn', 'Ẩn bảng', tools);

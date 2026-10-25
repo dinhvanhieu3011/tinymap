@@ -70,6 +70,34 @@ for (const m of ['lease', 'energy', 'env', 'ghg', 'security', 'traffic']) {
   await page.waitForTimeout(1100);
   await check('twin-1366-' + m);
 }
+// Task 6: tô màu lô theo module, ghim, bay máy quay
+await page.click('.twin-modules [data-module="lease"]');
+await page.waitForTimeout(1500);
+const tint = await page.evaluate(() => {
+  const w = window.__twin.world, m = w.model.getObjectByName('_lotTint');
+  return { tris: m ? m.geometry.index.count / 3 : 0, lots: Object.keys(w._tint?.map || {}).length, pins: document.querySelectorAll('.pin').length };
+});
+console.log('lease tint', JSON.stringify(tint));
+assert.ok(tint.tris > 0 && tint.lots > 0, 'không tô màu lô');
+assert.ok(tint.pins >= 8, 'thiếu ghim');
+await page.screenshot({ path: `${OUT}/twin-lease.png` });
+const fly = await page.evaluate(async () => {
+  const tw = window.__twin, [x, y] = tw.lotCenter(tw.sim.lots.find(l => l.leasable).key);
+  const t0 = performance.now();
+  await tw.world.flyTo({ x, y, dist: 300, pitch: 45, ms: 800 }); // swiftshader: khung hình tới ~0.5 s, chừa lề cho mốc < 2 s
+  const tg = tw.world.controls.target;
+  return { ms: performance.now() - t0, dx: Math.hypot(tg.x - x, -tg.z - y) };
+});
+console.log('flyTo', JSON.stringify(fly));
+assert.ok(fly.ms < 2000 && fly.dx < 1, 'flyTo chậm hoặc lệch');
+await page.click('.twin-levels [data-level="zone"]');
+await page.waitForTimeout(1400);
+await page.screenshot({ path: `${OUT}/twin-zone.png` });
+await page.click('.twin-modules [data-module="ghg"]');
+await page.waitForTimeout(1200);
+assert.ok(await page.evaluate(() => !!window.__twin.world.model.getObjectByName('_lotEdge')), 'thiếu viền lô KNK');
+await page.screenshot({ path: `${OUT}/twin-ghg.png` });
+await page.click('.twin-levels [data-level="site"]');
 await page.click('.twin-modules [data-module="overview"]');
 await page.setViewportSize({ width: 1920, height: 1080 });
 await page.waitForTimeout(1500);
@@ -89,6 +117,7 @@ await page.click('#btnTwin');
 await page.waitForSelector('#twinHud:not([hidden]) .twin-panel');
 await page.click('#twinExit');
 assert.ok(await page.$eval('#twinHud', e => e.hidden), 'nút Thoát twin không chạy');
+assert.equal(await page.$$eval('.pin', e => e.length), 0, 'ghim còn sau khi thoát');
 
 assert.deepEqual(real(), [], 'lỗi console');
 await browser.close();

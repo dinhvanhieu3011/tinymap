@@ -299,3 +299,17 @@ test('weatherLine: lưu lần lấy được, mất mạng thì hiện bản lư
   weatherLine(weather, t - 1800e3, counting, false); // đang tua lại: không ghi
   assert.equal(writes, 0);
 });
+
+test('lotTint: bảng màu cho thuê, thang năng lượng, viền lô KNK bắt buộc', async () => {
+  const { lotTint, scaleColor, zoneOf, LEASE_COLORS } = await import('../src/twin/index.js');
+  const snap = { lots: { 'CN-01': { status: 'operating', powerMW: 4, co2tDay: 10 }, 'CN-02': { status: 'vacant', powerMW: 0, co2tDay: 0 }, 'CX-01': { status: null, powerMW: 2, co2tDay: 5 } }, ghg: { mandatory: ['CN-01'] } };
+  assert.deepEqual(lotTint('lease', snap).map, { 'CN-01': LEASE_COLORS.operating, 'CN-02': '#64748b' });
+  assert.equal(LEASE_COLORS.operating, '#22c55e');
+  const e = lotTint('energy', snap);
+  assert.deepEqual(e.map, { 'CN-01': '#ef4444', 'CX-01': '#facc15' });
+  assert.deepEqual(e.outline, []);
+  assert.deepEqual(lotTint('ghg', snap).outline, ['CN-01']);
+  assert.equal(lotTint('env', snap).map, null);
+  assert.equal(scaleColor(0), '#22c55e');
+  assert.equal(zoneOf('HTKT-02'), 'HTKT');
+});
