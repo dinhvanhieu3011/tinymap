@@ -1,0 +1,55 @@
+// Dòng sự kiện: sinh cảnh báo từ snapshot của sim (vượt ngưỡng = chuyển từ không vượt sang vượt).
+import { QCVN40 } from './sim.js';
+
+const TBA_AMBER = 85, GATE_AMBER = 10; // % tải, phút chờ
+
+const f1 = x => (Math.round(x * 10) / 10).toString();
+const cond = (key, kind, level, text, at) => ({ key, kind, level, text, at });
+
+/** Chỉ tiêu nước thải đang vượt QCVN 40. */
+function wwtpConds(w) {
+  const out = [];
+  for (const k of ['COD', 'BOD5', 'TSS']) {
+    if (w[k] > QCVN40[k]) out.push(cond('wwtp:' + k, 'wwtp', 'red', `${k} ${Math.round(w[k])} mg/L vượt QCVN 40 (${QCVN40[k]})`, { site: 'xlnt' }));
+  }
+  const [lo, hi] = QCVN40.pH;
+  if (w.pH < lo || w.pH > hi) out.push(cond('wwtp:pH', 'wwtp', 'red', `pH ${f1(w.pH)} ngoài khoảng QCVN 40 (${lo}–${hi})`, { site: 'xlnt' }));
+  return out;
+}
+
+/** Mọi điều kiện cảnh báo đang đúng tại một snapshot. */
+function conds(s) {
+  const out = wwtpConds(s.water.wwtp);
+  for (const t of s.power.tba) if (t.loadPct >= TBA_AMBER) out.push(cond('tba:' + t.id, 'tba', 'amber', `${t.id} tải ${Math.round(t.loadPct)}%`, { site: t.id }));
+  for (const id of s.security.offline) out.push(cond('camera:' + id, 'camera', 'red', `Camera ${id} mất tín hiệu`, { site: id }));
+  for (const k of s.security.smoke) out.push(cond('smoke:' + k, 'smoke', 'red', `Báo khói tại lô ${k}`, { lot: k }));
+  if (s.traffic.gateWaitMin >= GATE_AMBER) out.push(cond('gate', 'gate', 'amber', `Cổng chờ ${Math.round(s.traffic.gateWaitMin)} phút`, { site: 'gate' }));
+  for (const [k, l] of Object.entries(s.lots)) if (l.status === 'signed') out.push(cond('lot-signed:' + k, 'lot-signed', 'green', `Lô ${k} ký hợp đồng`, { lot: k }));
+  for (const k of s.ghg.mandatory) out.push(cond('mandatory:' + k, 'mandatory', 'amber', `Lô ${k} thuộc diện kiểm kê KNK`, { lot: k }));
+  return out;
+}
+
+/** Sự kiện mới giữa hai snapshot. prev=null: mọi thứ đang vượt tính là vừa vượt (trừ "ký hợp đồng", vì không có thay đổi nào được thấy). */
+export function diffEvents(prev, cur) {
+  const old = new Set(prev ? conds(prev).map(c => c.key) : []);
+  const minute = Math.floor(cur.t / 60000), byId = new Map();
+  for (const c of conds(cur)) {
+    if (old.has(c.key) || (!prev && c.kind === 'lot-signed')) continue;
+    const id = `${c.kind}:${c.at.lot ?? c.at.site}:${minute}`, e = byId.get(id);
+    if (e) e.text += '; ' + c.text; // nhiều chỉ tiêu nước thải cùng phút => một sự kiện
+    else byId.set(id, { id, t: cur.t, level: c.level, kind: c.kind, text: c.text, at: c.at, state: 'new' });
+  }
+  return [...byId.values()];
+}
+
+/** Chạy diffEvents trên [t0, t1] (cho tua lại và mở màn). */
+export function eventsBetween(sim, t0, t1, stepMs = 60000) {
+  const out = [];
+  let prev = null;
+  for (let t = t0; t <= t1; t += stepMs) {
+    const cur = sim.snapshot(t);
+    out.push(...diffEvents(prev, cur));
+    prev = cur;
+  }
+  return out;
+}

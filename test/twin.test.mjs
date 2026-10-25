@@ -144,3 +144,58 @@ test('sim isMandatory predicate (toe branch) + lots are copies', () => {
   sim.lots[0].status = 'hacked';
   assert.notEqual(sim.lots[0].status, 'hacked');
 });
+
+// ---------------- dòng sự kiện (events.js) ----------------
+import { diffEvents, eventsBetween } from '../src/twin/events.js';
+
+// Snapshot giả tối thiểu, mọi thứ bình thường; `x` ghi đè từng nhánh
+const fake = (t, x = {}) => ({
+  t,
+  power: { tba: [{ id: 'TBA-02', name: 'T2', loadPct: 50 }] },
+  water: { wwtp: { COD: 100, BOD5: 30, TSS: 60, pH: 7 } },
+  traffic: { gateWaitMin: 3 },
+  security: { offline: [], smoke: [] },
+  ghg: { mandatory: [] },
+  lots: { 'CN-12': { status: 'building' } },
+  ...x,
+});
+const wq = o => ({ water: { wwtp: { COD: 100, BOD5: 30, TSS: 60, pH: 7, ...o } } });
+
+test('COD crossing makes one red event', () => {
+  const a = fake(0, wq({ COD: 140 })), b = fake(60000, wq({ COD: 160 })), c = fake(120000, wq({ COD: 165 }));
+  const ev = diffEvents(a, b);
+  assert.equal(ev.length, 1);
+  assert.deepEqual([ev[0].level, ev[0].kind, ev[0].state, ev[0].at.site], ['red', 'wwtp', 'new', 'xlnt']);
+  assert.equal(ev[0].id, 'wwtp:xlnt:1');
+  assert.equal(diffEvents(b, c).length, 0);
+  assert.equal(diffEvents(null, b).length, 1);
+});
+
+test('other event kinds', () => {
+  const p = fake(0);
+  const c = fake(60000, {
+    power: { tba: [{ id: 'TBA-02', name: 'T2', loadPct: 87 }] },
+    traffic: { gateWaitMin: 12 },
+    security: { offline: ['C-07'], smoke: ['CN-04'] },
+    ghg: { mandatory: ['CN-05'] },
+    lots: { 'CN-12': { status: 'signed' } },
+    ...wq({ pH: 4 }),
+  });
+  const byKind = Object.fromEntries(diffEvents(p, c).map(e => [e.kind, e]));
+  assert.deepEqual(Object.keys(byKind).sort(), ['camera', 'gate', 'lot-signed', 'mandatory', 'smoke', 'tba', 'wwtp']);
+  assert.equal(byKind.tba.at.site, 'TBA-02');
+  assert.equal(byKind.tba.level, 'amber');
+  assert.equal(byKind.camera.at.site, 'C-07');
+  assert.equal(byKind.smoke.at.lot, 'CN-04');
+  assert.equal(byKind.gate.level, 'amber');
+  assert.equal(byKind['lot-signed'].level, 'green');
+  assert.equal(byKind['lot-signed'].text, 'Lô CN-12 ký hợp đồng');
+  assert.equal(byKind.mandatory.level, 'amber');
+  assert.equal(diffEvents(c, c).length, 0);
+});
+
+test('eventsBetween 24h Phu Ha', () => {
+  const ev = eventsBetween(mk(), vn(0), vn(24));
+  assert.ok(ev.length >= 5 && ev.length <= 200, `n=${ev.length}`);
+  assert.equal(new Set(ev.map(e => e.id)).size, ev.length);
+});
