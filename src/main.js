@@ -27,7 +27,7 @@ import { UTIL } from './scene/utilities.js';
 import { connectToOsm } from './planroads.js';
 import L from 'leaflet';
 import { makeProjection, ensureCCW, lonLatRingAreaM2, hashSeed, pointInPolygon } from './geo.js';
-import { cacheGet, cachePut, areaKey } from './cache.js';
+import { cacheGet, cachePut, areaKey, obBox, obKey } from './cache.js';
 import { bearingName, bearingShort } from './scene/sun.js';
 import { rush } from './scene/traffic.js';
 import { CityAudio } from './audio.js';
@@ -755,8 +755,12 @@ async function build(ringArg) {
     if (cached?.ob) return cached.ob;
     if (!nom?.iso3) throw new Error('không xác định được nước của khu này');
     PG.log(`Nominatim: ${nom.label} · ${nom.iso2}/${nom.iso3}`);
-    return fetchOpenBuildings({
-      iso3: nom.iso3, s, w, n, e,
+    // Open Buildings là dữ liệu tĩnh: đọc theo ô lưới cố định, lưu không hết hạn, khu nào nằm trong ô đã lưu thì khỏi đọc lại
+    const box = obBox(s, w, n, e), okey = obKey(nom.iso3, box);
+    const hit = await cacheGet(okey, Infinity);
+    if (hit) { PG.log('Open Buildings: dùng dữ liệu đã lưu trong trình duyệt.'); return { ...hit, bytes: 0 }; }
+    const res = await fetchOpenBuildings({
+      iso3: nom.iso3, s: box[0], w: box[1], n: box[2], e: box[3],
       onProgress(p) {
         if (p.stage === 'list') PG.set('pgOb', 'run', 'tìm file theo ô S2…');
         if (p.stage === 'meta') { PG.set('pgOb', 'run', 'đọc chân file…'); PG.log(`Open Buildings: ${p.file}${p.fileSize ? ' (' + fmtBytes(p.fileSize) + ')' : ''}`); }
@@ -764,6 +768,8 @@ async function build(ringArg) {
         if (p.stage === 'read') { PG.set('pgOb', 'run', `đã đọc ${fmtBytes(p.bytes)}${p.fileSize ? ' / ' + fmtBytes(p.fileSize) : ''}`); PG.to(Math.min(70, PG.target + 0.4)); }
       },
     });
+    if (!res.note) cachePut(okey, res); // ponytail: bản "không có dữ liệu" không lưu để lần sau thử lại
+    return res;
   });
   const pWeather = fetchWeather(lat0, lon0).catch(err => { PG.log('Open-Meteo lỗi: ' + err.message); return null; });
 
@@ -793,7 +799,6 @@ async function build(ringArg) {
   let obRes = null, obErr = null;
   try {
     obRes = await pOb;
-    toCache.ob = obRes;
     PG.set('pgOb', obRes.buildings.length || !obRes.note ? 'done' : 'warn',
       obRes.note || (obRes.bytes ? `${nf.format(obRes.buildings.length)} nhà · đọc ${fmtBytes(obRes.bytes)}` : `${nf.format(obRes.buildings.length)} nhà`));
   } catch (err) {
