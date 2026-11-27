@@ -50,3 +50,14 @@ test('tên file Sông Khoai ra mã songkhoai, Phú Hà giữ phuha', () => {
   assert.equal(planId('SongKhoai_v2.zip'), 'songkhoai');
   assert.equal(planId('Phú Hà (3).zip'), 'phuha');
 });
+
+import { eventsBetween } from '../src/twin-songkhoai/events.js';
+
+test('không có cổng thì không có cảnh báo chờ cổng, quét 7 ngày', () => {
+  const sim = mk();
+  const ev = eventsBetween(sim, T0, T0 + 7 * DAY);
+  assert.equal(ev.filter(e => e.kind === 'gate').length, 0);
+  assert.equal(ev.filter(e => e.kind === 'camera').length, 0);
+  assert.equal(ev.filter(e => e.kind === 'smoke').length, 0);
+  assert.ok(ev.length > 0, 'vẫn còn cảnh báo khác (TBA, nước thải, lô)');
+});

@@ -23,7 +23,7 @@ function conds(s) {
   for (const t of s.power.tba) if (t.loadPct >= TBA_AMBER) out.push(cond('tba:' + t.id, 'tba', 'amber', `${t.id} tải ${Math.round(t.loadPct)}%`, { site: t.id }));
   for (const id of s.security.offline) out.push(cond('camera:' + id, 'camera', 'amber', `Camera ${id} mất tín hiệu`, { site: id }));
   for (const k of s.security.smoke) out.push(cond('smoke:' + k, 'smoke', 'red', `Báo khói tại lô ${k}`, { lot: k }));
-  if (s.traffic.gateWaitMin >= GATE_AMBER) out.push(cond('gate', 'gate', 'amber', `Cổng chờ ${Math.round(s.traffic.gateWaitMin)} phút`, { site: 'gate' }));
+  if (s.hasGates && s.traffic.gateWaitMin >= GATE_AMBER) out.push(cond('gate', 'gate', 'amber', `Cổng chờ ${Math.round(s.traffic.gateWaitMin)} phút`, { site: 'gate' }));
   for (const [k, l] of Object.entries(s.lots)) if (l.status === 'signed') out.push(cond('lot-signed:' + k, 'lot-signed', 'green', `Lô ${k} ký hợp đồng`, { lot: k }));
   for (const k of s.ghg.mandatory) out.push(cond('mandatory:' + k, 'mandatory', 'amber', `Lô ${k} thuộc diện kiểm kê KNK`, { lot: k }));
   return out;

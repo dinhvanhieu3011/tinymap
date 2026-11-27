@@ -195,6 +195,7 @@ export function enterTwin(opts) {
   twin.editor = editor;
   const showCam = c => c && hud.setCamera({ id: c.id, name: c.name, src: camImg[c.img] });
   showCam(sites?.cameras?.[0]);
+  hud.camEl.hidden = !sites?.cameras?.length; // Sông Khoai: chưa có camera ⇒ không hiện ô LIVE rỗng
   /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên; ack:false cho tour). */
   function focusEvent(e, { ack = true } = {}) {
     const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);

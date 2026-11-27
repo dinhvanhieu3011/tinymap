@@ -48,7 +48,7 @@ const PANELS = {
     [leaseDonut, ['Năng lượng', ['gauge', tbaLoad], ['big', s => s.power.totalMW, 'MW', f1], ['tba']], solar],
     [wwtp,
       ['KNK hôm nay', ['big', s => s.ghg.todayT, 'tCO₂e', f0], ['row', 'DN thuộc diện kiểm kê', s => s.ghg.mandatory.length, f0], ['row', 'Tránh nhờ mặt trời (t)', s => s.ghg.solarAvoidedT, f1]],
-      ['Giao thông cổng', ['row', 'Xe/giờ', s => s.traffic.vehPerH, f0], ['row', 'Container/giờ', s => s.traffic.containersPerH, f0], ['row', 'Chờ ở cổng (phút)', s => s.traffic.gateWaitMin, f0, v => v >= 10], ['row', 'Bãi đỗ trống', s => s.traffic.parkingFreePct, v => f0(v) + '%']]],
+      ['Giao thông cổng', ['row', 'Xe/giờ', s => s.traffic.vehPerH, f0], ['row', 'Container/giờ', s => s.traffic.containersPerH, f0], ['row', 'Chờ ở cổng (phút)', s => (s.hasGates ? s.traffic.gateWaitMin : NO_DATA), numOr, v => typeof v === 'number' && v >= 10], ['row', 'Bãi đỗ trống', (s, c) => (c.sites?.parking?.length ? s.traffic.parkingFreePct : NO_DATA), v => (typeof v === 'number' ? f0(v) + '%' : v)]]],
   ],
   lease: [
     [leaseDonut, ['Lấp đầy theo tháng', ['bars', (s, c) => c.months, 6, true]],
@@ -88,8 +88,8 @@ const PANELS = {
   traffic: [
     [['Lưu lượng', ['big', s => s.traffic.vehPerH, 'xe/giờ', f0], ['row', 'Container/giờ', s => s.traffic.containersPerH, f0]],
       ['Xe/giờ, 12 giờ qua', ['spark', (s, c) => c.hist.veh]],
-      ['Chờ ở cổng', ['big', s => s.traffic.gateWaitMin, 'phút', f0]]],
-    [['Bãi đỗ', ['big', (s, c) => (c.sites?.parking?.length ? s.traffic.parkingFreePct : NO_DATA), '% còn trống', numOr], ['list', (s, c) => (c.sites?.parking || []).map(p => [p.name, f0(p.slots * s.traffic.parkingFreePct / 100) + ' chỗ']), 2, NO_DATA]],
+      ['Chờ ở cổng', ['big', s => (s.hasGates ? s.traffic.gateWaitMin : NO_DATA), 'phút', numOr]]],
+    [['Bãi đỗ', ['big', (s, c) => (c.sites?.parking?.length ? s.traffic.parkingFreePct : NO_DATA), '% còn trống', numOr], ['list', (s, c) => (c.sites?.parking || []).map(p => [p.name, f0(p.slots * s.traffic.parkingFreePct / 100) + ' chỗ']), 2, '']],
       ['Cổng ra vào', ['list', (s, c) => (c.sites?.gates || []).map(g => [g.name, '']), 4, NO_DATA]],
       ['Nhân lực trong ca', ['big', s => s.people.onShift, 'người', f0]]],
   ],
@@ -115,11 +115,11 @@ export class Hud {
     const hdr = h('header', 'twin-hdr', null, host);
     const left = h('div', 'twin-hdr__l', null, hdr);
     this.screenEl = h('span', 'twin-screen', '◧ Tổng quan KCN', left);
-    h('span', 'twin-sim-tag', 'GIẢ LẬP · số liệu mô phỏng', left); // cột trái: không làm lệch tiêu đề giữa
     h('div', 'twin-title', title, hdr);
     const right = h('div', 'twin-hdr__r', null, hdr);
     this.replayTag = h('span', 'twin-replay-tag', '', right);
     this.replayTag.hidden = true;
+    h('span', 'twin-sim-tag', 'GIẢ LẬP', right).title = 'Mọi số liệu vận hành là mô phỏng, không phải số đo thật';
     this.wxEl = h('span', 'twin-wx', '', right);
     const clk = h('span', 'twin-clock', null, right);
     this.clockEl = h('b', null, '--:--:--', clk);
@@ -254,8 +254,11 @@ export class Hud {
     const up = this.updaters;
     if (kind === 'big') {
       const [get, unit, fmt] = a, w = h('div', 'twin-bigrow', null, body), v = h('b', 'twin-big', '—', w);
-      h('small', null, unit, w);
-      up.push((s, c) => setText(v, fmt(get(s, c))));
+      const u = h('small', null, unit, w);
+      up.push((s, c) => {
+        const x = fmt(get(s, c)), none = x === NO_DATA; // chưa có dữ liệu: chữ nhỏ, không kèm đơn vị
+        setText(v, x); v.classList.toggle('twin-big--none', none); u.hidden = none;
+      });
     } else if (kind === 'row') {
       const [label, get, fmt, bad] = a, r = h('div', 'twin-row', null, body);
       h('span', null, label, r);

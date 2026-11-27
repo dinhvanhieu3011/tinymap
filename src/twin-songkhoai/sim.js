@@ -326,6 +326,7 @@ export function makeSim({ features, keyField = 'kyhieu', overrides = {}, infra, 
       security: { camerasOnline: cams.length - sec.offline.length, camerasTotal: cams.length, offline: sec.offline, smoke: sec.smoke },
       people: { onShift: s.workers },
       lots: lotsOut,
+      hasGates: (sites?.gates || []).length > 0, // Sông Khoai: chưa có dữ liệu cổng ⇒ không cảnh báo chờ cổng
     };
   }
 

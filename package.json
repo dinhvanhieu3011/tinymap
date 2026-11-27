@@ -6,7 +6,8 @@
     "build": "node build.mjs",
     "dev": "node build.mjs --serve",
     "test": "node --test \"test/*.test.mjs\"",
-    "test:e2e": "node test/twin-e2e.mjs"
+    "test:e2e": "node test/twin-e2e.mjs",
+    "test:e2e:sk": "node test/songkhoai-e2e.mjs"
   },
   "license": "ISC",
   "dependencies": {

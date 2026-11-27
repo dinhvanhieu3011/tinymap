@@ -208,3 +208,9 @@
 .ed-msg { margin: 0; color: var(--t-amber); min-height: 0; overflow-wrap: anywhere; }
 .ed-msg:empty { display: none; }
 .twin-sim-tag { flex: 0 0 auto; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: #f59e0b; border: 1px solid #f59e0b; border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+/* Sông Khoai: tiêu đề dài hơn Phú Hà, thu hẹp để không đè thanh công cụ bên trái */
+.twin-hdr .twin-title { padding: 0 36px; letter-spacing: 2px; font-size: clamp(16px, 1.2vw, 24px); }
+@media (max-width: 1500px) { .twin-hdr .twin-title { padding: 0 24px; letter-spacing: 1px; } }
+.twin-big--none { font-size: 15px; font-weight: 600; color: var(--t-text); text-shadow: none; }
+/* 16 trạm biến áp: cuộn trong khung thay vì bị cắt */
+.twin-tba { max-height: 230px; overflow-y: auto; scrollbar-width: thin; }
