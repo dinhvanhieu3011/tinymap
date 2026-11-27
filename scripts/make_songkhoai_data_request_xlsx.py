@@ -14,10 +14,9 @@ from openpyxl.worksheet.datavalidation import DataValidation
 OUT = pathlib.Path(__file__).resolve().parents[1] / "docs" / "songkhoai-du-lieu-can-xin.xlsx"
 
 LEVELS = {
-    1: ("Mức 1", "Cần có để sa bàn đúng hiện trạng", "FDE2E2"),
-    2: ("Mức 2", "Nên có để sa bàn chi tiết, đầy đủ", "FEF3C7"),
-    3: ("Mức 3", "Để twin dùng số liệu thật (không bắt buộc cho sa bàn)", "DBEAFE"),
-    4: ("Mức 4", "Quyền sử dụng", "E5E7EB"),
+    1: ("Mức 1", "Cần có để bản sao 3D đúng hiện trạng", "FDE2E2"),
+    2: ("Mức 2", "Nên có để bản sao 3D chi tiết, đầy đủ", "FEF3C7"),
+    3: ("Mức 3", "Để twin dùng số liệu thật (không bắt buộc cho bản sao 3D)", "DBEAFE"),
 }
 
 # (mức, dữ liệu, dùng để làm gì, định dạng mong muốn, tối thiểu chấp nhận)
@@ -69,12 +68,47 @@ ITEMS = [
      "Quyết định cách ẩn tên doanh nghiệp và số liệu", "Văn bản xác nhận", "Email xác nhận"),
 ]
 
+# Dùng tạm từ dữ liệu hiện có: số thứ tự mục trong ITEMS -> (cách dùng tạm, mức đáp ứng tạm)
+TEMP = {
+    1: ("Suy từ ảnh: tour VR360 (10/2025), ảnh drone amatavn.com (05/2026), ảnh vệ tinh. Đã nhận ra 6 lô có nhà xưởng "
+        "(CN-XL-09, CN-XL-11, CN-XL-06, CN-M-08, CN-M-04, HT-06).", "Một phần"),
+    2: ("Không thay được. Tạm dùng mã quy hoạch; 108 lô thiếu mã được đặt mã tạm có hậu tố -S (vd. CD-S001).", "Chưa có"),
+    3: ("Ảnh bản đồ tour VR360 đã căn khớp ranh giới quy hoạch (sai số < 1 px, ~4,5 m/px). Trích được 21 khối mái "
+        "nhà xưởng. Nhà nhỏ dưới ~1.500 m² không nhận được.", "Một phần"),
+    4: ("QĐ 1/500 (công khai) xác định chức năng lô HT: HT-01, HT-04, HT-07 là trạm XLNT; HT-02, HT-03, HT-05 là "
+        "trạm cấp nước; HT-06 là TBA 110 kV Amata 2; HT-08 là TBA 110 kV. GPXD TBA Amata 2 (công khai) có đủ kích "
+        "thước từng hạng mục. Ảnh drone trạm XLNT số 1 (amatavn.com). Các trạm khác chưa có kích thước.", "Một phần"),
+    5: ("12 video 4K và 18 ảnh 360 của tour VR360 (10/2025); 1 ảnh drone 05/2026. Không có ảnh trực giao, không có "
+        "GPS từng ảnh, nên chưa dựng mô hình 3D tự động được.", "Một phần"),
+    6: ("Quy hoạch: mật độ xây dựng 70%, tầng cao 10–40 m cho lô CN. Hiện dùng chiều cao mặc định 8–13 m theo diện "
+        "tích mái.", "Một phần"),
+    7: ("", "Chưa có"),
+    8: ("QĐ 1/500: 04 trạm bơm thoát nước mưa và hồ điều hoà. CSDL hạ tầng: 164 trụ cứu hoả. Cổng, camera, bãi xe "
+        "chưa có; twin đang ghi \"Chưa có dữ liệu\".", "Một phần"),
+    9: ("Quy hoạch: lô cây xanh, dải cây xanh cách ly trục Đông–Tây và Bắc–Nam (QĐ 1/500). Ảnh VR360/drone cho biết "
+        "mật độ thực tế (thảm cỏ hay cây kín).", "Một phần"),
+    10: ("", "Chưa có"),
+    11: ("Công suất TBA công bố (189 MVA, 126 MVA). Số liệu tiêu thụ trong twin là GIẢ LẬP.", "Giả lập"),
+    12: ("Công suất cấp nước, XLNT công bố; quy chuẩn xả QCVN 40:2011 cột B (QĐ 1/500). Số liệu quan trắc trong twin "
+         "là GIẢ LẬP.", "Giả lập"),
+    13: ("Ô camera đang phát video drone của tour VR360 (không trực tiếp).", "Thay thế"),
+    14: ("", "Chưa có"),
+    15: ("", "Chưa có"),
+    16: ("", "Chưa có"),
+}
+# Mục không cần cho mục tiêu hiện tại (bản sao 3D chi tiết): giai đoạn (7), tên doanh nghiệp (10), quyền sử dụng (14–16)
+DROP = {7, 10, 14, 15, 16}
+ROWS = [(it, TEMP[n]) for n, it in enumerate(ITEMS, start=1) if n not in DROP]
+COVER = {"Chưa có": "FCA5A5", "Một phần": "FDE68A", "Giả lập": "BFDBFE", "Thay thế": "BFDBFE"}
+
 HAVE = [
     ("Quy hoạch sử dụng đất, ranh giới, giao thông, hạ tầng kỹ thuật theo quy hoạch phân khu", "CSDL kcnsongkhoai, 46 lớp bản đồ"),
     ("Tour VR360 tháng 10/2025: 18 ảnh 360, 12 video", "khaosat.datvangvietnam.net/amata"),
     ("Ảnh drone tháng 05/2026 và brochure 2026", "amatavn.com"),
     ("Thông số hạ tầng công bố: TBA 1 là 189 MVA, TBA 2 là 126 MVA; cấp nước 27.000 m³/ngày; XLNT 16.000 m³/ngày", "amatavn.com, brochure 2026"),
-    ("Các quyết định và giấy phép đã công khai", "amatavn.com"),
+    ("QĐ phê duyệt quy hoạch chi tiết 1/500: chức năng từng lô hạ tầng (HT-01..HT-08), mật độ xây dựng, 04 trạm bơm", "amatavn.com"),
+    ("Giấy phép xây dựng TBA 110 kV Amata 2 (lô HT-06): kích thước và chiều cao 6 hạng mục", "amatavn.com"),
+    ("Các quyết định và giấy phép khác đã công khai", "amatavn.com"),
 ]
 
 STATUSES = ["Chưa gửi yêu cầu", "Đã gửi yêu cầu", "Đã nhận một phần", "Đã nhận đủ", "Không có"]
@@ -104,40 +138,43 @@ def main():
     ws.title = "Danh mục"
     ws["A1"] = "KCN Sông Khoai (Amata City Hạ Long): danh mục dữ liệu đề nghị cung cấp"
     ws["A1"].font = Font(bold=True, size=14)
-    ws["A2"] = ("Mục đích: dựng sa bàn 3D và digital twin của KCN Sông Khoai. Sa bàn lấy quy hoạch sử dụng đất làm nền; "
+    ws["A2"] = ("Mục đích: dựng bản sao 3D chi tiết của KCN Sông Khoai (sa bàn số). Quy hoạch sử dụng đất làm nền; "
                 "lô đã xây dựng đúng hiện trạng, lô chưa xây dựng theo quy hoạch, có ghi chú \"Demo\". "
-                "Nếu chưa có định dạng mong muốn, có thể gửi theo cột \"Tối thiểu chấp nhận\".")
+                "Nếu chưa có định dạng mong muốn, có thể gửi theo cột \"Tối thiểu chấp nhận\". "
+                "Cột \"Đang dùng tạm\" cho biết sa bàn đang dựng tạm từ nguồn nào trong lúc chờ dữ liệu.")
     ws["A2"].alignment = WRAP
-    ws.merge_cells("A1:K1")
-    ws.merge_cells("A2:K2")
+    ws.merge_cells("A1:M1")
+    ws.merge_cells("A2:M2")
     ws.row_dimensions[2].height = 48
 
     cols = [("STT", 6), ("Mức", 9), ("Dữ liệu", 46), ("Dùng để làm gì", 40), ("Định dạng mong muốn", 28),
-            ("Tối thiểu chấp nhận", 28), ("Trạng thái", 18), ("Người phụ trách (CĐT)", 20), ("Ngày nhận", 12),
+            ("Tối thiểu chấp nhận", 28), ("Đang dùng tạm (dữ liệu hiện có)", 52), ("Mức đáp ứng tạm", 14),
+            ("Trạng thái", 18), ("Người phụ trách (CĐT)", 20), ("Ngày nhận", 12),
             ("Tên file nhận được", 26), ("Ghi chú", 28)]
     header(ws, 4, cols)
     r = 5
-    for i, (lv, data, why, fmt, minimum) in enumerate(ITEMS, start=1):
+    for i, ((lv, data, why, fmt, minimum), (temp, cover)) in enumerate(ROWS, start=1):
         fill = PatternFill("solid", fgColor=LEVELS[lv][2])
-        vals = [i, LEVELS[lv][0], data, why, fmt, minimum, STATUSES[0], "", "", "", ""]
+        vals = [i, LEVELS[lv][0], data, why, fmt, minimum, temp, cover, STATUSES[0], "", "", "", ""]
         for j, v in enumerate(vals, start=1):
             c = ws.cell(row=r, column=j, value=v)
             c.border = BORDER
-            c.alignment = CENTER if j in (1, 2, 7, 9) else WRAP
+            c.alignment = CENTER if j in (1, 2, 8, 9, 11) else WRAP
             if j <= 2:
                 c.fill = fill
-        ws.cell(row=r, column=9).number_format = "DD/MM/YYYY"
+        ws.cell(row=r, column=8).fill = PatternFill("solid", fgColor=COVER[cover])
+        ws.cell(row=r, column=11).number_format = "DD/MM/YYYY"
         r += 1
     last = r - 1
     dv = DataValidation(type="list", formula1='"' + ",".join(STATUSES) + '"', allow_blank=True)
     dv.error, dv.errorTitle = "Chọn một trạng thái trong danh sách", "Trạng thái không hợp lệ"
     ws.add_data_validation(dv)
-    dv.add(f"G5:G{last}")
+    dv.add(f"I5:I{last}")
     dd = DataValidation(type="date", allow_blank=True)
     ws.add_data_validation(dd)
-    dd.add(f"I5:I{last}")
+    dd.add(f"K5:K{last}")
     ws.freeze_panes = "D5"
-    ws.auto_filter.ref = f"A4:K{last}"
+    ws.auto_filter.ref = f"A4:M{last}"
 
     # chú giải mức
     r = last + 2
@@ -155,7 +192,7 @@ def main():
     for st in STATUSES:
         r += 1
         ws.cell(row=r, column=3, value=st).border = BORDER
-        c = ws.cell(row=r, column=4, value=f'=COUNTIF($G$5:$G${last},C{r})')
+        c = ws.cell(row=r, column=4, value=f'=COUNTIF($I$5:$I${last},C{r})')
         c.border, c.alignment = BORDER, Alignment(horizontal="left")
 
     ws.page_setup.orientation = "landscape"
@@ -187,7 +224,7 @@ def main():
         ws3.cell(row=i, column=1, value="• " + line).alignment = WRAP
 
     wb.save(OUT)
-    print(f"Ghi {OUT} ({len(ITEMS)} mục)")
+    print(f"Ghi {OUT} ({len(ROWS)} mục)")
 
 
 if __name__ == "__main__":
