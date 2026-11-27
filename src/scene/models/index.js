@@ -14,9 +14,10 @@ import { capnuoc } from './capnuoc.js';
 import { vanphong } from './vanphong.js';
 import { tba110 } from './tba110.js';
 import { trambom } from './trambom.js';
+import { matnuoc } from './matnuoc.js';
 
 // Mọi kind đã có mẫu riêng; kind lạ rơi về placeholder (khối theo mật độ) trong buildLot.
-export const MODELS = { factory, cayxanh, dichvu, xlnt, capnuoc, tba110, trambom, vanphong };
+export const MODELS = { factory, cayxanh, dichvu, xlnt, capnuoc, tba110, trambom, vanphong, matnuoc };
 
 /** Lô chưa xây: mọi khối trắng sa bàn, nền (cỏ, bê tông, sỏi) một màu xám ngà; cây và nước giữ nguyên. */
 export function applyDemo(out) {

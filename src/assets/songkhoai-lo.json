@@ -161,6 +161,31 @@
    ],
    "note": "Tổ hợp nhà máy: xưởng chính, khối bồn khí, dãy 6 mái che bãi xe sát kênh, nhiều xưởng phụ và trạm xử lý nước thải nội bộ ở góc Nam; chắc chắn."
   },
+  "CX-10": {
+   "state": "built",
+   "kind": "matnuoc",
+   "params": {
+    "pump": true,
+    "pumpLL": [
+     106.8108,
+     20.9728
+    ]
+   },
+   "evidence": [
+    "leaflet:2026-p16",
+    "sat:esri-2025-10"
+   ],
+   "note": "Hồ điều hoà (Đê chống lũ 2 trên tờ rơi); góc Đông Nam có trạm bơm tiêu và cửa xả ra sông."
+  },
+  "CX-14": {
+   "state": "built",
+   "kind": "matnuoc",
+   "evidence": [
+    "vr360:Ảnh 1",
+    "sat:esri-2025-10"
+   ],
+   "note": "Hồ nước thô của Trạm xử lý nước số 1 (HT-02), có tháp lấy nước."
+  },
   "HT-01": {
    "state": "built",
    "evidence": [

@@ -4,7 +4,7 @@ import { countStates } from './sabandata.js';
 
 const KIND_VN = {
   factory: 'Nhà máy', cayxanh: 'Cây xanh', dichvu: 'Dịch vụ', xlnt: 'Trạm xử lý nước thải', capnuoc: 'Trạm cấp nước',
-  tba110: 'Trạm biến áp 110 kV', trambom: 'Trạm bơm', vanphong: 'Văn phòng',
+  tba110: 'Trạm biến áp 110 kV', trambom: 'Trạm bơm', vanphong: 'Văn phòng', matnuoc: 'Mặt nước (hồ)',
 };
 const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 

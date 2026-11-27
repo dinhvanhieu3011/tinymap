@@ -32,7 +32,7 @@ export function defaultKind(key) {
 
 /**
  * features: lô quy hoạch (Feature, MultiPolygon lon/lat, properties.kyhieu, dientich)
- * table:    songkhoai-lo.json { [mã lô]: { state, kind?, spec?, evidence?, density?, note? } }
+ * table:    songkhoai-lo.json { [mã lô]: { state, kind?, spec?, evidence?, density?, params?, note? } }
  * toXY:     (lon, lat) => [x, y] mét cục bộ
  * roofs:    khối mái ảnh theo lô { [mã lô]: [ring lon/lat] } (tuỳ chọn, gợi ý vị trí nhà xưởng đã xây)
  * @returns mỗi mảnh đa giác của lô một phần tử (lô nhiều mảnh ⇒ nhiều phần tử cùng key)
@@ -54,7 +54,8 @@ export function sabanLots({ features, table = {}, toXY, roofs = {} }) {
         key, part: i, kind,
         state: row.state === 'built' ? 'built' : 'demo',
         ring, areaM2: Math.abs(ringArea(ring)),
-        params: { ...base, density: row.density || 'thua', landuse: f.properties?.phanloai || '' },
+        params: { ...base, density: row.density || 'thua', landuse: f.properties?.phanloai || '', ...(row.params || {}),
+          ...(row.params?.pumpLL && { pumpXY: toXY(...row.params.pumpLL) }) }, // điểm trên ảnh (lon/lat) đổi sang mét
         spec: row.spec || null,
         evidence: row.evidence || [],
         note: row.note || '',
