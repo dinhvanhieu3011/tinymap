@@ -33,8 +33,8 @@ export function mountSaban({ host, world, lots, vr360 = [], proj }) {
   el('b', null, 'Sa bàn KCN Sông Khoai', legend);
   const c = countStates(lots);
   const row = (cls, label, n) => { const r = el('div', 'saban-legend__row', null, legend); el('i', cls, null, r); el('span', null, label, r); el('b', null, String(n), r); };
-  row('saban-sw saban-sw--built', 'Đã xây (theo hiện trạng)', c.built);
-  row('saban-sw saban-sw--demo', 'Demo (theo quy hoạch)', c.demo);
+  row('saban-sw saban-sw--built', 'Đã xây: màu thật, viền xanh', c.built);
+  row('saban-sw saban-sw--demo', 'Demo theo quy hoạch: trắng', c.demo);
   el('small', null, 'Bấm vào lô để xem thông tin', legend);
 
   const card = el('div', 'saban-card', null, root);
