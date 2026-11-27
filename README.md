@@ -13,7 +13,7 @@ Nếu muốn sửa mã:
 ```bash
 npm install
 npm run dev      # http://localhost:5173, tự đóng gói lại mỗi lần tải trang
-npm run build    # xuất dist/index.html (một file duy nhất, ~2,5 MB, < 3 MB)
+npm run build    # xuất dist/index.html (một file duy nhất, ~2,5 MB)
 ```
 
 Kiểm thử:
@@ -21,6 +21,7 @@ Kiểm thử:
 ```bash
 npm test                          # kiểm thử lõi (node --test "test/*.test.mjs")
 npm run build && npm run test:e2e # chế độ twin trên Chromium headless, ảnh chụp ở test/out/
+npm run build && npm run test:e2e:sk # twin KCN Sông Khoai
 npx playwright install chromium   # chỉ khi máy chưa có trình duyệt cho Playwright
 ```
 
@@ -105,6 +106,30 @@ tour.js      các điểm dừng của Tự chạy
 - Hình camera là ảnh tĩnh, không phải video.
 - Mô phỏng trạng thái lô là tĩnh (do người dùng đặt), không tự diễn biến theo thời gian.
 - Không phải CAD / BIM: công trình dựng theo mẫu từ quy hoạch, không có bản vẽ thật.
+
+## Demo digital twin KCN Sông Khoai
+
+Bản sao của twin Phú Hà cho KCN Sông Khoai, mã nguồn riêng ở `src/twin-songkhoai/` (sửa twin này không ảnh hưởng Phú Hà và ngược lại).
+
+**Cách vào:** bấm **KCN Sông Khoai** ở thanh trên: nạp quy hoạch, dựng cả khu rồi tự vào twin. Nút **Lớp Sông Khoai** bật bảng 46 lớp quy hoạch WMS trên bản đồ 2D (cần mạng, lấy từ GeoServer `geo3.cgis.asia`).
+
+**Số liệu vận hành là GIẢ LẬP**, như twin Phú Hà; HUD có nhãn "GIẢ LẬP". Chỉ hình học là thật: 245 lô, ranh giới, tim đường, đường sắt, 956 tuyến và 297 điểm hạ tầng (16 trạm biến áp, 2 trạm XLNT…), lấy từ CSDL `kcnsongkhoai`.
+
+**Chưa có dữ liệu:** cổng, camera, bãi đỗ, đầu báo cháy. Các mục này hiện "Chưa có dữ liệu", không sinh cảnh báo cổng, camera hay khói, không có ô camera.
+
+**Mã lô:** 108 lô không có ký hiệu trong CSDL được đặt mã có hậu tố `-S` (vd. `CD-S001` cây xanh chuyên dụng, `HT-S01` hạ tầng kỹ thuật). Sông, kênh, hồ không tính là lô.
+
+**Sinh lại dữ liệu** khi CSDL đổi (chỉ đọc, mật khẩu qua biến môi trường, không ghi ra file):
+
+```bash
+pip install psycopg2-binary
+SK_DB_PASSWORD=... python -X utf8 scripts/build_songkhoai_config.py   # src/assets/songkhoai-twin.json (lớp WMS)
+SK_DB_PASSWORD=... python -X utf8 scripts/build_songkhoai_data.py     # songkhoai-sites.json, songkhoai-hatang.json
+```
+
+Ánh xạ bảng hạ tầng sang loại công trình và lý do bỏ từng bảng: `docs/twin-songkhoai-hatang-attrs.md`.
+
+**Giới hạn:** tim đường trong CSDL không có độ rộng nên mọi đường dựng rộng 10 m; nhập lại Shapefile chỉ hỗ trợ Phú Hà.
 
 ## Nguồn dữ liệu
 

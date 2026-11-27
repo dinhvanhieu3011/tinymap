@@ -1,6 +1,6 @@
 # Twin KCN Sông Khoai: bản sao riêng của twin Phú Hà
 
-Ngày: 2026-11-27. Trạng thái: chờ người dùng duyệt.
+Ngày: 2026-11-27. Trạng thái: đã triển khai. Các điểm khác với thiết kế ban đầu ghi ở mục 10.
 
 ## 1. Mục tiêu
 
@@ -133,3 +133,20 @@ Thay đổi trong `src/main.js`:
 
 1. Ranh giới: `qhpk_kcn_amata_ranhgioiquyhoach_a` hay `qhpk_kcnsongkhoai1_ranhgioiquyhoach`?
 2. Thuộc tính các bảng hạ tầng: khảo sát ở bước đầu kế hoạch, không cần người dùng trả lời trước khi duyệt thiết kế.
+
+## 10. Khác biệt khi triển khai
+
+Kiểm trên dữ liệu và code thật, thay cho các mục tương ứng ở trên.
+
+| Mục | Thiết kế ban đầu | Đã làm | Lý do |
+|---|---|---|---|
+| 4.2 Mã lô | `CX` cho cây xanh chuyên dụng, `SX` cho sản xuất | `CD` cho chuyên dụng; `SX` không dùng | `CX` đã là mã thật của cây xanh công cộng; mọi lô sản xuất đã có mã `CN-…` |
+| 4.2 Số chữ số | `-S01` | Theo tổng từng tiền tố: `CD-S001…CD-S103`, `HT-S01…HT-S04` | 103 lô chuyên dụng: 2 chữ số làm `CD-S100` xếp sai thứ tự |
+| 3.3 Ranh giới | Chưa chốt | `qhpk_kcn_amata_ranhgioiquyhoach_a`, gộp thành MultiPolygon 4 mảnh | 3 bảng ranh giới trùng nhau (lệch < 1 m). Khu dựng bằng `planOutline` vì 4 mảnh rời |
+| 3.2 Hạ tầng | 43 bảng | 16 nguồn quy hoạch, bỏ nhóm 632 "Hiện trạng" | Hiện trạng trùng loại với quy hoạch, vẽ chồng trong 3D. Chi tiết: `docs/twin-songkhoai-hatang-attrs.md` |
+| 3.2 Đường | Không nêu | Thêm tim đường (25) và đường sắt (6) | Thiếu thì cảnh 3D không có đường quy hoạch. Không có cột độ rộng: mặc định 10 m |
+| 1 Camera | Để trống | Để trống, và bản sao không tạo 12 camera giả | `cameraIds()` gốc sinh `C-01…C-12` khi danh sách rỗng |
+| 1 Khói, cổng | Để trống | Không sinh cảnh báo khói và chờ cổng | Sim gốc sinh hai loại cảnh báo này bất kể có thiết bị |
+| 5 HUD | Nhãn GIẢ LẬP | Thêm "Chưa có dữ liệu" cho camera, cổng, bãi đỗ, đầu báo; ẩn ô camera LIVE | HUD gốc hiện `0/0`, "72% còn trống" từ sim |
+| 6 Dung lượng | 2,5–3,5 MB | 2,48 MB | Dữ liệu sau làm tròn 5 chữ số chỉ khoảng 430 KB |
+| 5 Nút | Nút "Sông Khoai" nạp quy hoạch | `KCN Sông Khoai` nạp và vào twin; `Lớp Sông Khoai` bật WMS 2D | Nút WMS đã có trước |
