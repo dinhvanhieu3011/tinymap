@@ -8,17 +8,20 @@ import { placeholder } from './placeholder.js';
 import { factory } from './factory.js';
 import { cayxanh } from './cayxanh.js';
 import { dichvu } from './dichvu.js';
+import { xlnt } from './xlnt.js';
+import { capnuoc } from './capnuoc.js';
+import { vanphong } from './vanphong.js';
 
 // Mẫu chưa làm dùng tạm placeholder (khối trắng theo mật độ). Mỗi đợt thay đúng dòng của mình.
 export const MODELS = {
   factory,                // đợt A
   cayxanh,                // đợt A
   dichvu,                 // đợt A
-  xlnt: placeholder,      // đợt B
-  capnuoc: placeholder,   // đợt B
+  xlnt,                   // đợt B
+  capnuoc,                // đợt B
   tba110: placeholder,    // đợt B
   trambom: placeholder,   // đợt B
-  vanphong: placeholder,  // đợt B
+  vanphong,               // đợt B
 };
 
 /** Tô trắng sa bàn cho lô chưa xây: mọi khối một màu, cây và nước giữ nguyên. */
