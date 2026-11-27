@@ -118,6 +118,8 @@ export function enterTwin(opts) {
   });
   for (const g of sites?.gates || []) { fixedPins.push(P(g.id, g.c, '#5eead4', g.name)); siteAt.gate ||= g.c; }
   for (const c of sites?.cameras || []) { fixedPins.push(P(c.id, c.c, '#94a3b8', '')); siteAt[c.id] = c.c; }
+  // ảnh 360 của tour VR (10/2025): bấm ghim mở đúng ảnh đó trong tour
+  for (const v of sites?.vr360 || []) fixedPins.push({ ...P('vr:' + v.id, v.c, '#e879f9', '360° ' + v.label), href: v.url });
   let pinSig = null;
   function refreshPins() {
     // sự kiện đang mở: đỏ nháy, cam đứng yên; cùng chỗ thì đỏ thắng
@@ -195,7 +197,9 @@ export function enterTwin(opts) {
   twin.editor = editor;
   const showCam = c => c && hud.setCamera({ id: c.id, name: c.name, src: camImg[c.img] });
   showCam(sites?.cameras?.[0]);
-  hud.camEl.hidden = !sites?.cameras?.length; // Sông Khoai: chưa có camera ⇒ không hiện ô LIVE rỗng
+  // Sông Khoai: chưa có camera ⇒ ô camera phát video drone của tour VR360; không có video thì ẩn ô
+  if (!sites?.cameras?.length && sites?.videos?.length) hud.setDroneVideo({ ...sites.videos[0], label: 'Video drone VR360 · 10/2025 (không trực tiếp)' });
+  else hud.camEl.hidden = !sites?.cameras?.length;
   /** Bấm sự kiện: bay tới lô/điểm, mở camera gần nhất, new ⇒ ack (chỉ trong phiên; ack:false cho tour). */
   function focusEvent(e, { ack = true } = {}) {
     const k = e.at.lot ?? e.at.site, xy = e.at.lot ? lotRings[k] && lotCenter(k) : siteAt[k] && proj.toXY(...siteAt[k]);

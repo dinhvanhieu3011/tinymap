@@ -331,6 +331,24 @@ export class Hud {
     this.camImg.classList.add('twin-cam__img--in');
     if (this.last) this.render(...this.last);
   }
+  /** Sông Khoai chưa có camera: ô camera phát video drone của tour VR360 (quay 10/2025, không phải trực tiếp).
+   *  Video chỉ tải khi gọi (preload=none), tắt tiếng, lặp; bấm ô để phóng to như camera. */
+  setDroneVideo(v) {
+    if (!v?.url) return;
+    this.camEl.classList.add('twin-cam--video');
+    this.camImg.hidden = true;
+    if (!this.camVideo) {
+      this.camVideo = document.createElement('video');
+      this.camVideo.className = 'twin-cam__img';
+      Object.assign(this.camVideo, { muted: true, loop: true, playsInline: true, preload: 'none' });
+      this.camEl.prepend(this.camVideo);
+    }
+    if (v.thumb) this.camVideo.poster = v.thumb;
+    this.camVideo.src = v.url;
+    this.camVideo.play().catch(() => {}); // trình duyệt chặn tự phát / mất mạng: vẫn còn ảnh poster
+    setText(this.camName, v.label);
+    this.camEl.setAttribute('aria-label', v.label + ', bấm để phóng to');
+  }
   /** Phóng to: lớp phủ trong suốt dưới ô (nền tối là box-shadow) bắt cú bấm ra ngoài ⇒ thu lại. */
   setCamBig(on) { this.camBig = !!on; this.camEl.classList.toggle('twin-cam--big', this.camBig); this.camVeil.hidden = !this.camBig; }
 

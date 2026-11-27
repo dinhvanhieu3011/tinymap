@@ -30,6 +30,15 @@ assert.match(await page.textContent('#twinHud .twin-title'), /SÔNG KHOAI/);
 assert.match(await page.textContent('#twinHud .twin-sim-tag'), /GIẢ LẬP/);
 await page.screenshot({ path: `${OUT}/songkhoai-twin.png` });
 
+step('ghim VR360: 18 ảnh 360 mở đúng ảnh trong tour; ô camera phát video drone');
+const vr = await page.$$eval('a.pin--link', as => as.map(a => ({ href: a.href, label: a.textContent })));
+assert.equal(vr.length, 18, 'số ghim VR360');
+assert.ok(vr.every(v => v.href.startsWith('https://khaosat.datvangvietnam.net/amata/#media-name=')), 'link ghim VR360');
+assert.ok(vr.some(v => /360° Ảnh 1$/.test(v.label)));
+assert.equal(await page.$eval('.twin-cam', e => e.hidden), false, 'ô video drone bị ẩn');
+assert.match(await page.$eval('.twin-cam video', v => v.src), /amata\/media\/video_.+_en\.mp4$/);
+assert.match(await page.textContent('.twin-cam__name'), /không trực tiếp/);
+
 step('An ninh: Chưa có dữ liệu, không camera giả');
 await page.click('.twin-modules [data-module="security"]');
 await page.waitForTimeout(1500);

@@ -461,12 +461,14 @@ export class World {
     col.needsUpdate = true;
   }
 
-  /** pins: [{ id, x, y, color, label, pulse? }] — nhãn HTML hình giọt nước, chiếu mỗi khung hình như nhãn địa điểm. */
+  /** pins: [{ id, x, y, color, label, pulse?, href? }] — nhãn HTML hình giọt nước, chiếu mỗi khung hình như nhãn địa điểm.
+   *  href: ghim là liên kết, bấm mở tab mới (vd. ảnh 360 của tour VR). */
   setPins(pins) {
     this.pins.forEach(p => p.el.remove());
     this.pins = (pins || []).map(p => {
-      const el = document.createElement('div');
-      el.className = 'pin' + (p.pulse ? ' pin--pulse' : '');
+      const el = document.createElement(p.href ? 'a' : 'div');
+      el.className = 'pin' + (p.pulse ? ' pin--pulse' : '') + (p.href ? ' pin--link' : '');
+      if (p.href) { el.href = p.href; el.target = '_blank'; el.rel = 'noopener'; }
       el.style.setProperty('--c', p.color || '#38bdf8');
       el.dataset.id = p.id;
       if (p.label) { const s = document.createElement('span'); s.textContent = p.label; el.appendChild(s); el.title = p.label; }
