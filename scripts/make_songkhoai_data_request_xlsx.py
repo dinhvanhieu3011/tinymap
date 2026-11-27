@@ -66,18 +66,26 @@ ITEMS = [
      "Ghim ảnh 360 và phát video drone trên sa bàn", "Văn bản đồng ý, đầu mối liên hệ", "Email xác nhận"),
     (4, "Phạm vi được phép công bố: nội bộ, trình diễn với khách hàng, hay công khai",
      "Quyết định cách ẩn tên doanh nghiệp và số liệu", "Văn bản xác nhận", "Email xác nhận"),
+    (1, "Bản đồ quy hoạch điều chỉnh mới nhất: tổng mặt bằng sử dụng đất theo QĐ 158/QĐ-BQLKKT (08/7/2025, phân khu 1/2000) "
+        "và QĐ 482 (2025, chi tiết 1/500); đề nghị cập nhật CSDL kcnsongkhoai theo bản này",
+     "CSDL đang dùng có thể còn theo bản trước điều chỉnh (714 ha). Bản 2025 (686,82 ha) đổi vị trí các lô trạm XLNT, cấp nước, "
+     "hồ điều hoà, trạm bơm giai đoạn 3, bỏ đường nội bộ GĐ3, dời kênh 12 m, thêm 3 bãi xe, thêm TBA dự phòng ở HT-05. "
+     "Sai bản quy hoạch thì ranh lô trên sa bàn lệch thực tế.",
+     "Shapefile/GeoPackage hoặc DWG có toạ độ (cùng cấu trúc lớp với CSDL hiện có)", "PDF bản vẽ tổng mặt bằng sử dụng đất có tỉ lệ"),
+    (2, "Quy trình gửi bản vẽ hoàn công / giấy phép xây dựng khi mỗi nhà máy hoàn thành",
+     "Cập nhật sa bàn theo từng công trình (đổi lô từ Demo sang Đã xây, đúng hình và chiều cao) mà không phải chờ bay drone.",
+     "Thư mục chia sẻ, mỗi công trình một bộ: tổng mặt bằng DWG, GPXD, biên bản nghiệm thu", "Email kèm PDF khi có công trình mới"),
 ]
 
 # Dùng tạm từ dữ liệu hiện có: số thứ tự mục trong ITEMS -> (cách dùng tạm, mức đáp ứng tạm)
 TEMP = {
-    1: ("Suy từ ảnh: tour VR360 (10/2025), ảnh drone amatavn.com (05/2026), ảnh vệ tinh. Đã nhận ra 6 lô có nhà xưởng "
-        "(CN-XL-09, CN-XL-11, CN-XL-06, CN-M-08, CN-M-04, HT-06).", "Một phần"),
+    1: ("Đối chiếu ảnh drone 05/2026, VR360 10/2025, vệ tinh 01/2025–01/2026: 25 lô đã xây (17 nhà xưởng, văn phòng CC-01, "
+        "HT-01, HT-02, HT-06, HT-07, HT-08, 2 hồ); 16 lô chưa chắc (đang thi công).", "Một phần"),
     2: ("Không thay được. Tạm dùng mã quy hoạch; 108 lô thiếu mã được đặt mã tạm có hậu tố -S (vd. CD-S001).", "Chưa có"),
-    3: ("Ảnh bản đồ tour VR360 đã căn khớp ranh giới quy hoạch (sai số < 1 px, ~4,5 m/px). Trích được 21 khối mái "
-        "nhà xưởng. Nhà nhỏ dưới ~1.500 m² không nhận được.", "Một phần"),
-    4: ("QĐ 1/500 (công khai) xác định chức năng lô HT: HT-01, HT-04, HT-07 là trạm XLNT; HT-02, HT-03, HT-05 là "
-        "trạm cấp nước; HT-06 là TBA 110 kV Amata 2; HT-08 là TBA 110 kV. GPXD TBA Amata 2 (công khai) có đủ kích "
-        "thước từng hạng mục. Ảnh drone trạm XLNT số 1 (amatavn.com). Các trạm khác chưa có kích thước.", "Một phần"),
+    3: ("Đang vẽ hình từng công trình của 25 lô đã xây từ mặt nhìn xuống của ảnh VR360 (căn bằng điểm mốc, sai số vài mét); "
+        "lô xa ảnh 360 vẽ theo ảnh vệ tinh.", "Một phần"),
+    4: ("QĐ 1/500 (2023) gán chức năng lô HT. GPXD TBA Amata 2 (HT-06): 7 hạng mục. GPXD Trạm xử lý nước số 1 (HT-02): "
+        "7 hạng mục giai đoạn 3. Ảnh drone trạm XLNT số 1. Các trạm khác chưa có kích thước.", "Một phần"),
     5: ("12 video 4K và 18 ảnh 360 của tour VR360 (10/2025); 1 ảnh drone 05/2026. Không có ảnh trực giao, không có "
         "GPS từng ảnh, nên chưa dựng mô hình 3D tự động được.", "Một phần"),
     6: ("Quy hoạch: mật độ xây dựng 70%, tầng cao 10–40 m cho lô CN. Hiện dùng chiều cao mặc định 8–13 m theo diện "
@@ -95,10 +103,13 @@ TEMP = {
     14: ("", "Chưa có"),
     15: ("", "Chưa có"),
     16: ("", "Chưa có"),
+    17: ("Đang dùng CSDL kcnsongkhoai (bản trước điều chỉnh). Đã có văn bản QĐ 482 (amatavn.com) nhưng không kèm bản đồ.", "Một phần"),
+    18: ("Đã có trên amatavn.com: GPXD TBA Amata 2, GPXD + nghiệm thu Trạm xử lý nước số 1. Chưa có của các nhà máy.", "Một phần"),
 }
 # Mục không cần cho mục tiêu hiện tại (bản sao 3D chi tiết): giai đoạn (7), tên doanh nghiệp (10), quyền sử dụng (14–16)
 DROP = {7, 10, 14, 15, 16}
 ROWS = [(it, TEMP[n]) for n, it in enumerate(ITEMS, start=1) if n not in DROP]
+ROWS.sort(key=lambda r: r[0][0])  # nhóm theo mức (ổn định: giữ thứ tự trong cùng mức)
 COVER = {"Chưa có": "FCA5A5", "Một phần": "FDE68A", "Giả lập": "BFDBFE", "Thay thế": "BFDBFE"}
 
 HAVE = [
@@ -108,6 +119,8 @@ HAVE = [
     ("Thông số hạ tầng công bố: TBA 1 là 189 MVA, TBA 2 là 126 MVA; cấp nước 27.000 m³/ngày; XLNT 16.000 m³/ngày", "amatavn.com, brochure 2026"),
     ("QĐ phê duyệt quy hoạch chi tiết 1/500: chức năng từng lô hạ tầng (HT-01..HT-08), mật độ xây dựng, 04 trạm bơm", "amatavn.com"),
     ("Giấy phép xây dựng TBA 110 kV Amata 2 (lô HT-06): kích thước và chiều cao 6 hạng mục", "amatavn.com"),
+    ("Giấy phép xây dựng Trạm xử lý nước số 1 (lô HT-02): 7 hạng mục giai đoạn 3; biên bản nghiệm thu hoàn thành 26/5/2025", "amatavn.com"),
+    ("Văn bản QĐ 158/QĐ-BQLKKT (2025) và QĐ 482 (2025) điều chỉnh quy hoạch: nội dung điều chỉnh (không kèm bản đồ)", "amatavn.com"),
     ("Các quyết định và giấy phép khác đã công khai", "amatavn.com"),
 ]
 

@@ -5,13 +5,116 @@
     "siteAreaM2": 17150.6,
     "coverage": 0.329,
     "items": [
-      { "id": "nha-dieu-hanh", "name": "Nhà điều hành", "areaM2": 408.2, "heightM": 9.25, "levels": 2 },
-      { "id": "nha-xe-1", "name": "Nhà để xe", "areaM2": 132, "heightM": 3.3, "levels": 1 },
-      { "id": "nha-xe-2", "name": "Nhà để xe", "areaM2": 132, "heightM": 3.3, "levels": 1 },
-      { "id": "nha-bao-ve", "name": "Nhà bảo vệ", "areaM2": 32, "heightM": 4.5, "levels": 1 },
-      { "id": "nha-bom", "name": "Nhà bơm", "areaM2": 24.3, "heightM": 4.1, "levels": 1 },
-      { "id": "san-tba-1", "name": "Khu đặt trạm biến áp 1", "areaM2": 2557.8, "heightM": 16, "kind": "yard" },
-      { "id": "san-tba-2", "name": "Khu đặt trạm biến áp 2", "areaM2": 2019.1, "heightM": 27, "kind": "yard" }
+      {
+        "id": "nha-dieu-hanh",
+        "name": "Nhà điều hành",
+        "areaM2": 408.2,
+        "heightM": 9.25,
+        "levels": 2
+      },
+      {
+        "id": "nha-xe-1",
+        "name": "Nhà để xe",
+        "areaM2": 132,
+        "heightM": 3.3,
+        "levels": 1
+      },
+      {
+        "id": "nha-xe-2",
+        "name": "Nhà để xe",
+        "areaM2": 132,
+        "heightM": 3.3,
+        "levels": 1
+      },
+      {
+        "id": "nha-bao-ve",
+        "name": "Nhà bảo vệ",
+        "areaM2": 32,
+        "heightM": 4.5,
+        "levels": 1
+      },
+      {
+        "id": "nha-bom",
+        "name": "Nhà bơm",
+        "areaM2": 24.3,
+        "heightM": 4.1,
+        "levels": 1
+      },
+      {
+        "id": "san-tba-1",
+        "name": "Khu đặt trạm biến áp 1",
+        "areaM2": 2557.8,
+        "heightM": 16,
+        "kind": "yard"
+      },
+      {
+        "id": "san-tba-2",
+        "name": "Khu đặt trạm biến áp 2",
+        "areaM2": 2019.1,
+        "heightM": 27,
+        "kind": "yard"
+      }
+    ]
+  },
+  "capnuoc-tram1-gd3": {
+    "source": "GPXD Trạm Xử lý nước số 1, lô HT-02 (amatavn.com/wp-content/uploads/2026/09/294-BKT-240826-0002.pdf); nghiệm thu hoàn thành BB-NTHT 26/5/2025",
+    "lot": "HT-02",
+    "siteAreaM2": 19957.7,
+    "coverage": 0.369,
+    "note": "Chỉ các hạng mục giai đoạn 3. Giai đoạn 1 (2020) và 2 (2022), mỗi giai đoạn 6.500 m³/ngày, đã xây nhưng không có số đo trong giấy phép này.",
+    "items": [
+      {
+        "id": "cum-be-xu-ly-gd3",
+        "name": "Cụm bể xử lý GĐ3 (T01.3)",
+        "areaM2": 1405.16,
+        "heightM": 6.75,
+        "depthM": 4.9,
+        "kind": "tank"
+      },
+      {
+        "id": "be-nen-bun-gd3",
+        "name": "Bể nén bùn (T05.3)",
+        "areaM2": 88.21,
+        "heightM": 2.4,
+        "depthM": 2.1,
+        "kind": "tank"
+      },
+      {
+        "id": "tram-bom-cap-2",
+        "name": "Trạm bơm cấp II (N04.3)",
+        "areaM2": 188,
+        "heightM": 7.5,
+        "levels": 1
+      },
+      {
+        "id": "nha-hoa-chat-gd3",
+        "name": "Nhà hoá chất GĐ3 (N05.3)",
+        "areaM2": 73.69,
+        "heightM": 7,
+        "levels": 1
+      },
+      {
+        "id": "nha-ep-bun-gd3",
+        "name": "Nhà ép bùn GĐ3 (N06.3)",
+        "areaM2": 167.32,
+        "heightM": 6.18,
+        "levels": 1
+      },
+      {
+        "id": "ho-nuoc-rua-loc-gd3",
+        "name": "Hồ chứa nước rửa lọc (T02.3)",
+        "areaM2": 603.49,
+        "heightM": 0.9,
+        "depthM": 3.1,
+        "kind": "pond"
+      },
+      {
+        "id": "san-be-thep-gd3",
+        "name": "Sàn đặt thiết bị cụm bể thép (S01.3)",
+        "areaM2": 305.28,
+        "heightM": 1.0,
+        "kind": "slab"
+      }
     ]
   }
 }
