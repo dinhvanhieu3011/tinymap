@@ -26,7 +26,8 @@ export function defaultKind(key) {
   if (p === 'CN') return 'factory';
   if (p === 'CC') return 'dichvu';
   if (p === 'CX' || p === 'CD') return 'cayxanh';
-  return 'factory'; // HT-Sxx (hạ tầng chưa rõ chức năng): khối theo quy hoạch
+  if (p === 'HT') return 'cayxanh'; // HT-Sxx: đất hạ tầng không có ký hiệu, QĐ 1/500 không gán chức năng ⇒ để cỏ, không dựng công trình
+  return 'factory';
 }
 
 /**

@@ -23,15 +23,23 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
  * Lõi (core) là phần bên trong đường vòng: a ∈ [-CA, CA], b ∈ [-CB, CB]; mặt trước là phía b âm (cổng).
  */
 export function khungLo(lot, ctx, o = {}) {
-  const f = frame(lot.ring);
+  let f = frame(lot.ring);
   if (!f) return null;
   const m = 1.5, strip = o.strip ?? 4, road = o.road ?? 5;
   const inLot = ([x, y]) => pointInPolygon(x, y, [lot.ring]);
   let A = 0, B = 0, ok = false;
-  for (let k = 1; k >= 0.5 && !ok; k -= 0.05) {
-    A = (f.lu / 2 - m) * k; B = (f.lv / 2 - m) * k;
-    ok = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]].every(([i, j]) => inLot(f.at(i * A, j * B)));
+  const probe = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]];
+  // hộp lớn nhất có tâm ở tâm khung; lô hình L/méo thì thử dời tâm hộp trên lưới 5×5 (lấy hộp diện tích lớn nhất)
+  let best = null;
+  for (const da of [0, -0.25, 0.25, -0.15, 0.15]) for (const db of [0, -0.25, 0.25, -0.15, 0.15]) {
+    const c0 = f.at(da * f.lu, db * f.lv), g = { ...f, c: c0, at: (a2, b2) => [c0[0] + f.u[0] * a2 + f.v[0] * b2, c0[1] + f.u[1] * a2 + f.v[1] * b2] };
+    for (let k = 1; k >= 0.3; k -= 0.05) {
+      const a2 = (f.lu / 2 - m) * k * (1 - 2 * Math.abs(da)), b2 = (f.lv / 2 - m) * k * (1 - 2 * Math.abs(db));
+      if (probe.every(([i, j]) => inLot(g.at(i * a2, j * b2)))) { if (!best || a2 * b2 > best.A * best.B) best = { A: a2, B: b2, g }; break; }
+    }
+    if (best && da === 0 && db === 0 && best.A >= 30 && best.B >= 25) break; // hộp giữa đủ lớn: giữ như cũ
   }
+  if (best) { A = best.A; B = best.B; f = best.g; ok = true; }
   if (!ok || A < 30 || B < 25) return null;
   const out = empty();
   const r = rng(hashSeed(`${lot.key}:${lot.part ?? 0}:${ctx?.seed ?? 0}:${o.tag}`));
