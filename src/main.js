@@ -25,6 +25,7 @@ import skLo from './assets/songkhoai-lo.json';
 import skSpecs from './assets/songkhoai-specs.json';
 import { sabanLots } from './sabandata.js';
 import { buildLots } from './scene/models/index.js';
+import { mountSaban } from './saban.js';
 import skVR from './assets/songkhoai-vr360.json';
 import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
 import cam2 from './assets/cam/cam2.jpg';
@@ -285,6 +286,7 @@ function syncTwinBtn() {
 }
 async function startTwin() {
   if (!canTwin()) return;
+  sabanUI?.destroy(); sabanUI = null; // twin dùng chung cảnh, bỏ giao diện sa bàn
   const id = state.landuse.id;
   const c = state.center || { lat: 20.81, lon: 105.87 };
   exitTwin(); // đổi từ twin này sang twin kia: không để HUD cũ
@@ -467,6 +469,7 @@ async function loadLanduse(files, saved, preset) {
     lu.name = lu.name.replace(/^[0-9a-f]{6,}-\d+_/i, ''); // bỏ tiền tố tên file tải lên
     lu.files = files;
     if (!TWINS[lu.id]) exitTwin(); // twin chỉ cho quy hoạch có module twin
+    if (!lu.saban) { sabanUI?.destroy(); sabanUI = null; }
     state.landuse = lu;
     applyLanduseField();
     if (!saved) {
@@ -949,6 +952,7 @@ function buildScene(last, keepView) {
     allowRings: plan && plan.coverage > 0.35 ? plan.allowRings : null, blockRings: plan ? plan.blockRings : null,
   });
   $('btnUnder').hidden = !(plan && state.landuse.utilities);
+  sabanUI?.destroy(); sabanUI = null; // giao diện sa bàn dựng lại theo cảnh mới
   const built = world.setModel({
     areaRing, osm, buildings: buildings.concat(gen), pois: osm.pois, seed,
     treeDensity: state.tune.tree, lampsOn: state.tune.lamps, keepView,
@@ -957,10 +961,13 @@ function buildScene(last, keepView) {
     utilities: plan ? state.landuse.utilities : null, proj,
     fixedLamps: plan && state.landuse.lamps ? state.landuse.lamps.map(c => { const [x, y] = proj.toXY(c[0], c[1]); return { x, y, base: 0.05, yaw: 0, tall: true, reach: 1.4 }; }) : null,
   });
+  if (plan && state.landuse?.saban && state.saban?.lots && !twinActive()) // sa bàn là màn hình mặc định của Sông Khoai
+    sabanUI = mountSaban({ host: $('pane3d'), world, lots: state.saban.lots, vr360: skVR.panoramas, proj });
   return { ...built, gen: gen.length, plan: plan ? { buildings: plan.buildings.length, counts: plan.counts, coverage: plan.coverage, solar: plan.solar.length, roads: plan.roads.length } : null };
 }
 
 let rebuildTimer;
+let sabanUI = null; // giao diện sa bàn (chú giải, thẻ lô) khi đang xem Sông Khoai
 function rebuildScene() {
   clearTimeout(rebuildTimer);
   rebuildTimer = setTimeout(() => {
