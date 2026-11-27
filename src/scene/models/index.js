@@ -5,12 +5,15 @@
 // Mỗi mẫu một file trong thư mục này, hàm thuần, không đụng THREE. Lô 'demo' được tô trắng ở applyDemo (không trong mẫu).
 import { DEMO_COLOR, empty } from './kit.js';
 import { placeholder } from './placeholder.js';
+import { factory } from './factory.js';
+import { cayxanh } from './cayxanh.js';
+import { dichvu } from './dichvu.js';
 
 // Mẫu chưa làm dùng tạm placeholder (khối trắng theo mật độ). Mỗi đợt thay đúng dòng của mình.
 export const MODELS = {
-  factory: placeholder,   // đợt A
-  cayxanh: placeholder,   // đợt A
-  dichvu: placeholder,    // đợt A
+  factory,                // đợt A
+  cayxanh,                // đợt A
+  dichvu,                 // đợt A
   xlnt: placeholder,      // đợt B
   capnuoc: placeholder,   // đợt B
   tba110: placeholder,    // đợt B
