@@ -12,7 +12,6 @@ import { parseOSM } from './osm.js';
 import { mergeBuildings, MIN_CONFIDENCE } from './merge.js';
 import { generateInfill } from './infill.js';
 import { readShapefile, fromGeoJSON, detectField, categorize, planLandUse, planOutline, CATEGORIES } from './landuse.js';
-import qhZip from './assets/QH03_SDD_84.zip';
 import phuha from './assets/phuha.json';
 import phuhaHT from './assets/phuha-hatang.json';
 import phuhaTwin from './assets/phuha-twin.json';
@@ -184,7 +183,6 @@ $('toolClear').addEventListener('click', () => map2d.clear());
 $('mapIn').addEventListener('click', () => map2d.map.zoomIn());
 $('mapOut').addEventListener('click', () => map2d.map.zoomOut());
 $('btnBuild').addEventListener('click', () => build());
-$('btnExample').addEventListener('click', () => { map2d.setRing(EXAMPLE); build(); });
 // Khu ví dụ có bản đồ quy hoạch nhúng sẵn
 // Khu có đủ lớp quy hoạch (sử dụng đất + tim đường + đường sắt + đèn), xuất sẵn từ CSDL GIS (schema geogis, bảng *_ph)
 const PRESETS = {
@@ -263,10 +261,6 @@ async function startTwin() {
   });
 }
 $('btnTwin').addEventListener('click', startTwin);
-$('btnExampleQh').addEventListener('click', async () => {
-  await loadLanduse([new File([qhZip], 'QH03_SDD_84.zip')]);
-  $('luWhole').click();
-});
 
 function toggleOnly3d(force) {
   const app = $('app');
@@ -952,5 +946,5 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 initClock();
 applyTime();
 const params = new URLSearchParams(location.search);
-map2d.setRing(EXAMPLE);
-if (!params.has('noauto')) build();
+map2d.setRing(EXAMPLE); // khung ban đầu; ?noauto thì dừng ở đây (kiểm thử tự bấm nút)
+if (!params.has('noauto')) $('btnExamplePh').click(); // mở thẳng KCN Phú Hà, vào twin
