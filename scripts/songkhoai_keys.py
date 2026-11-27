@@ -35,11 +35,17 @@ def assign_keys(features):
         elif cat not in PREFIX_BY_CATEGORY:
             raise ValueError(f"Không có tiền tố cho phân loại '{cat}' (objectid={oid})")
 
+    missing = sorted((f for f in features if not _key(f)), key=lambda f: f["objectid"])
+    totals = {}
+    for f in missing:
+        p = PREFIX_BY_CATEGORY[f["phanloai"]]
+        totals[p] = totals.get(p, 0) + 1
     counters, gen = {}, {}
-    for f in sorted((f for f in features if not _key(f)), key=lambda f: f["objectid"]):
+    for f in missing:
         prefix = PREFIX_BY_CATEGORY[f["phanloai"]]
         counters[prefix] = counters.get(prefix, 0) + 1
-        key = f"{prefix}-S{counters[prefix]:02d}"
+        width = max(2, len(str(totals[prefix])))  # đủ chữ số để mã sắp đúng thứ tự (CD-S001..CD-S103)
+        key = f"{prefix}-S{counters[prefix]:0{width}d}"
         if key in real:
             raise ValueError(f"Mã sinh trùng mã thật: {key}")
         gen[f["objectid"]] = key
