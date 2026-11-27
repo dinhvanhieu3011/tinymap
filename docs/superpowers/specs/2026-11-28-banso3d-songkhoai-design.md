@@ -1,8 +1,8 @@
 # Bản sao 3D chi tiết KCN Sông Khoai: thiết kế
 
-Ngày: 2026-11-28. Trạng thái: chờ người dùng duyệt.
+Ngày: 2026-11-28. Trạng thái: đã duyệt (sửa mục 7, 8, 10 theo góp ý ngày 2026-11-28).
 
-Thay thế phần "dựng theo hiện trạng ảnh VR360" trong `2026-11-27-twin-songkhoai-design.md` (commit `d12c498`, `443fa4f`). Twin, HUD, sim, ghim VR360 và video drone giữ nguyên.
+Thay thế phần "dựng theo hiện trạng ảnh VR360" trong `2026-11-27-twin-songkhoai-design.md` (commit `d12c498`, `443fa4f`). Ghim VR360 giữ nguyên. Twin không nằm trong phạm vi (mục 8).
 
 ## 1. Mục tiêu
 
@@ -104,21 +104,24 @@ Giấy phép không có mặt bằng bố trí. Vị trí từng hạng mục tr
 
 Nút bật/tắt "Hiện màu thật cho lô Demo" để xem trước khi lô đó xây xong.
 
-## 7. Chế độ Sa bàn
+## 7. Sa bàn là màn hình mặc định
 
-Nút "Sa bàn" (cạnh "Twin Sông Khoai"), dùng chung cảnh 3D:
+Không có chế độ riêng, không có nút chuyển. Bấm **KCN Sông Khoai** (hoặc mở trang với `?saban`) là vào thẳng sa bàn:
 
-- Ẩn HUD twin, ẩn bảng điều khiển bản đồ.
-- Thêm đế mô hình (khối nền dày quanh ranh giới khu).
-- Chú giải góc màn hình: "Đã xây" và "Demo", số lô mỗi loại.
+- Không có HUD twin.
+- Đế mô hình (khối nền dày quanh ranh giới khu).
+- Chú giải góc màn hình: "Đã xây" và "Demo", số lô mỗi loại; nút "Hiện màu thật cho lô Demo".
 - Bấm lô: thẻ thông tin gồm mã lô, loại đất, diện tích, mật độ, tầng cao, trạng thái, mẫu công trình, nguồn bằng chứng, link ảnh 360 gần nhất.
 - Ghim VR360 vẫn hiện.
-- Esc hoặc nút "Thoát sa bàn" để trở lại.
 
-## 8. Liên hệ với twin
+Nút "Twin Sông Khoai" không tự bật sau khi dựng. Twin vẫn còn trong code nhưng không đổi.
 
-- Trạng thái lô trong sim lấy từ bảng hiện trạng: `built` là đang hoạt động, `demo` là trống. Thay cho `occupied` hiện lấy từ nhận mái tự động.
-- Bỏ nhà dân (Open Buildings) khỏi cảnh.
+## 8. Twin: ngoài phạm vi
+
+Không nối bảng hiện trạng vào sim twin trong bản này. Khi cần sẽ làm sau.
+
+Cảnh 3D thay đổi (áp cho cả khi vào twin vì dùng chung cảnh):
+- Bỏ nhà dân (Open Buildings).
 - Bỏ nền lô tô theo màu ảnh vệ tinh. Nền lô theo loại đất.
 
 ## 9. Kiến trúc code
@@ -128,7 +131,7 @@ src/sabandata.js           đọc songkhoai-lo.json, gộp với quy hoạch: m�
 src/scene/models/          mỗi mẫu một file, hàm thuần trả khối (theo định dạng buildings/tanks/greens của scene)
   factory.js  xlnt.js  capnuoc.js  tba110.js  trambom.js  vanphong.js  dichvu.js  cayxanh.js
 src/scene/models/index.js  chọn mẫu theo kind; áp màu "demo"
-src/saban.js               chế độ Sa bàn: vào/thoát, đế, chú giải, thẻ lô
+src/saban.js               màn hình sa bàn: đế, chú giải, thẻ lô, nút màu thật
 src/assets/songkhoai-lo.json        bảng hiện trạng lô (lập tay, mục 3)
 src/assets/songkhoai-specs.json     bộ kích thước có nguồn (mục 5)
 ```
@@ -141,9 +144,23 @@ Mẫu dùng lại các khối dựng đã có trong `src/scene/builders.js`: `bu
 
 Mỗi đợt chạy được và xem được ngay.
 
-1. **Đợt A: khung sa bàn.** Bảng hiện trạng lô ban đầu (từ khối mái + soi ảnh), `sabandata.js`, mẫu `factory` và `cayxanh`, màu "demo", chế độ Sa bàn, bỏ nhà dân.
+1. **Đợt A: khung sa bàn.** Bảng hiện trạng lô ban đầu (từ khối mái + soi ảnh), `sabandata.js`, giao diện mẫu (`models/index.js`), mẫu `factory` và `cayxanh`, màu "demo", màn hình sa bàn, bỏ nhà dân.
 2. **Đợt B: công trình hạ tầng chi tiết cao.** Mẫu `tba110` (HT-06 theo GPXD), `xlnt` (đối chiếu ảnh drone trạm XLNT số 1), `capnuoc`, `trambom`, `vanphong`.
 3. **Đợt C: hoàn thiện nhà xưởng đã xây.** Đối chiếu từng lô `built` với ảnh 360, video, ảnh drone: kiểu mái, khối kỹ thuật, bãi xe.
+
+### Làm song song A và B
+
+Được, nếu chốt trước **giao diện mẫu** (hợp đồng giữa A và B):
+
+```js
+// src/scene/models/index.js
+// Mỗi mẫu: (lot, ctx) => { buildings: [], tanks: [], greens: [], barriers: [] }
+//   lot: { key, kind, state, ring /* mét cục bộ, CCW */, areaM2, params, spec }
+//   ctx: { seed, demo /* true: tô trắng sa bàn */ }
+export const MODELS = { factory, cayxanh, xlnt, capnuoc, tba110, trambom, vanphong, dichvu };
+```
+
+Mỗi mẫu đợt B là một file riêng trong `src/scene/models/`, hàm thuần, test được độc lập với lô giả. Đợt A làm giao diện này đầu tiên (bước 1 của kế hoạch). Sau đó B làm mẫu trong file riêng, không đụng file của A. Trong lúc B chưa xong, `models/index.js` dùng tạm mẫu `factory` cho lô HT, đổi sang mẫu B khi mẫu đó xong. Hai đợt chỉ cùng sửa một dòng đăng ký trong `MODELS`.
 
 ## 11. Kiểm thử
 
@@ -154,7 +171,7 @@ Mỗi đợt chạy được và xem được ngay.
   - diện tích xây dựng lô demo ≤ 70% diện tích lô
   - khối không vượt ranh lô
   - lô `demo` không có màu thật
-- **E2E:** vào và thoát Sa bàn, bấm một lô `built` và một lô `demo` để kiểm thẻ lô, kiểm chú giải đếm đúng.
+- **E2E:** bấm KCN Sông Khoai là vào sa bàn (không có HUD twin), bấm một lô `built` và một lô `demo` để kiểm thẻ lô, kiểm chú giải đếm đúng.
 - **Xem bằng mắt:** ảnh chụp cụm phía Tây và các trạm hạ tầng, đặt cạnh ảnh drone tương ứng.
 
 ## 12. Rủi ro
