@@ -1,0 +1,194 @@
+"""Sinh file Excel danh mục dữ liệu đề nghị chủ đầu tư KCN Sông Khoai cung cấp.
+
+Nguồn nội dung: docs/songkhoai-du-lieu-can-xin.md (giữ hai bản khớp nhau khi sửa).
+Chạy: python -X utf8 scripts/make_songkhoai_data_request_xlsx.py
+Ra:   docs/songkhoai-du-lieu-can-xin.xlsx
+"""
+import pathlib
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
+
+OUT = pathlib.Path(__file__).resolve().parents[1] / "docs" / "songkhoai-du-lieu-can-xin.xlsx"
+
+LEVELS = {
+    1: ("Mức 1", "Cần có để sa bàn đúng hiện trạng", "FDE2E2"),
+    2: ("Mức 2", "Nên có để sa bàn chi tiết, đầy đủ", "FEF3C7"),
+    3: ("Mức 3", "Để twin dùng số liệu thật (không bắt buộc cho sa bàn)", "DBEAFE"),
+    4: ("Mức 4", "Quyền sử dụng", "E5E7EB"),
+}
+
+# (mức, dữ liệu, dùng để làm gì, định dạng mong muốn, tối thiểu chấp nhận)
+ITEMS = [
+    (1, "Danh sách lô và tình trạng: mã lô, diện tích, tình trạng (trống, đã ký, đang xây, đang vận hành), năm đưa vào vận hành",
+     "Xác định lô nào dựng theo hiện trạng, lô nào là \"Demo\". Hiện chỉ suy ra được từ ảnh.",
+     "Excel, mỗi lô một dòng", "Bản đồ phân lô có tô màu theo tình trạng (PDF)"),
+    (1, "Bảng đối chiếu mã lô giữa hệ thống của Amata và quy hoạch phân khu",
+     "Ghép đúng số liệu của Amata vào từng lô trên sa bàn. Trong quy hoạch có 108 lô chưa có ký hiệu.",
+     "Excel 2 cột: mã Amata, mã quy hoạch", "Bản đồ phân lô có ghi mã lô (PDF)"),
+    (1, "Tổng mặt bằng hiện trạng (hoàn công) toàn khu: ranh lô, nhà xưởng đã xây, đường, hồ, kênh",
+     "Vẽ đúng vị trí và kích thước công trình. Ảnh vệ tinh hiện có chỉ đạt khoảng 4,5 m/điểm ảnh.",
+     "DWG có toạ độ (ghi rõ hệ toạ độ VN-2000 hoặc WGS84)", "PDF tổng mặt bằng có tỉ lệ"),
+    (1, "Hồ sơ các công trình hạ tầng chính: Trạm XLNT số 1 và 2, Trạm xử lý nước cấp số 1 và 2, Trạm biến áp 110 kV Amata 1 và 2, Văn phòng Amata, các trạm bơm, đê và cống chống lũ",
+     "Dựng các công trình này ở mức chi tiết cao: bể, máy biến áp, khung giàn, nhà điều hành",
+     "Mô hình 3D (IFC, Revit, SketchUp hoặc GLB)", "Bản vẽ mặt bằng, mặt đứng, mặt cắt có kích thước (DWG hoặc PDF)"),
+    (1, "Ảnh drone mới nhất: ảnh chụp thẳng đứng toàn khu và ảnh chụp chéo các công trình hạ tầng",
+     "Cập nhật hiện trạng. Ảnh chụp chéo có toạ độ còn dùng để dựng mô hình 3D tự động.",
+     "Ảnh trực giao (orthophoto) GeoTIFF; ảnh gốc JPG còn dữ liệu GPS", "Ảnh JPG gốc từ drone, không chỉnh sửa"),
+    (2, "Thông số nhà xưởng đã xây (từ giấy phép xây dựng): chiều cao, số tầng, kiểu mái, diện tích xây dựng",
+     "Dựng đúng chiều cao. Hiện đang lấy mặc định 8–13 m.",
+     "Excel theo mã lô", "Bản sao trang thông số trong giấy phép xây dựng"),
+    (2, "Ranh các giai đoạn 1–5 và các đợt cho thuê đất",
+     "Tô màu sa bàn theo giai đoạn và tỷ lệ lấp đầy. Hiện chỉ căn được gần đúng từ ảnh trong brochure.",
+     "DWG hoặc Shapefile", "PDF có tỉ lệ"),
+    (2, "Vị trí các điểm vận hành: cổng, bãi đỗ xe (số chỗ), camera, trạm cứu hoả, đầu báo cháy, trạm cân, nhà bảo vệ",
+     "Hiện trên sa bàn và twin. Các mục An ninh, Giao thông hiện đang ghi \"Chưa có dữ liệu\".",
+     "Excel có toạ độ, hoặc DWG", "Đánh dấu trên tổng mặt bằng (PDF)"),
+    (2, "Mặt bằng cảnh quan và cây xanh đã trồng: vị trí, loại cây, thảm cỏ",
+     "Dựng lô cây xanh đúng mật độ thực tế (thảm cỏ hay cây kín)",
+     "DWG", "Ảnh chụp các dải cây xanh"),
+    (2, "Tên và logo doanh nghiệp được phép hiển thị trên từng lô",
+     "Ghi nhãn trên sa bàn",
+     "Excel và file logo (PNG hoặc SVG)", "Danh sách tên doanh nghiệp theo lô"),
+    (3, "Điện tiêu thụ theo trạm biến áp và theo lô",
+     "Thay số liệu mô phỏng ở mục Năng lượng",
+     "API hoặc file xuất định kỳ", "Excel theo tháng, 12 tháng gần nhất"),
+    (3, "Nước cấp, nước thải và quan trắc đầu vào, đầu ra XLNT (COD, BOD₅, TSS, pH, lưu lượng)",
+     "Thay số liệu mô phỏng ở mục Môi trường",
+     "API của trạm quan trắc tự động", "Báo cáo quan trắc định kỳ (PDF hoặc Excel)"),
+    (3, "Luồng camera hoặc hệ thống SCADA",
+     "Hiện camera thật trong twin",
+     "Luồng RTSP hoặc HLS, kèm quyền truy cập", "Không có"),
+    (4, "Cho phép dùng ảnh drone và ảnh trong brochure trên website amatavn.com",
+     "Ảnh dùng để xác định hiện trạng và làm ảnh tham khảo trên sa bàn", "Văn bản đồng ý", "Email xác nhận"),
+    (4, "Cho phép dùng tour VR360 (khaosat.datvangvietnam.net/amata): ảnh 360 và video. Tour này do đơn vị khác thực hiện, cần cho biết đầu mối liên hệ.",
+     "Ghim ảnh 360 và phát video drone trên sa bàn", "Văn bản đồng ý, đầu mối liên hệ", "Email xác nhận"),
+    (4, "Phạm vi được phép công bố: nội bộ, trình diễn với khách hàng, hay công khai",
+     "Quyết định cách ẩn tên doanh nghiệp và số liệu", "Văn bản xác nhận", "Email xác nhận"),
+]
+
+HAVE = [
+    ("Quy hoạch sử dụng đất, ranh giới, giao thông, hạ tầng kỹ thuật theo quy hoạch phân khu", "CSDL kcnsongkhoai, 46 lớp bản đồ"),
+    ("Tour VR360 tháng 10/2025: 18 ảnh 360, 12 video", "khaosat.datvangvietnam.net/amata"),
+    ("Ảnh drone tháng 05/2026 và brochure 2026", "amatavn.com"),
+    ("Thông số hạ tầng công bố: TBA 1 là 189 MVA, TBA 2 là 126 MVA; cấp nước 27.000 m³/ngày; XLNT 16.000 m³/ngày", "amatavn.com, brochure 2026"),
+    ("Các quyết định và giấy phép đã công khai", "amatavn.com"),
+]
+
+STATUSES = ["Chưa gửi yêu cầu", "Đã gửi yêu cầu", "Đã nhận một phần", "Đã nhận đủ", "Không có"]
+
+THIN = Side(style="thin", color="9CA3AF")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+HEAD_FILL = PatternFill("solid", fgColor="1F4E79")
+HEAD_FONT = Font(bold=True, color="FFFFFF")
+WRAP = Alignment(wrap_text=True, vertical="top")
+CENTER = Alignment(wrap_text=True, vertical="top", horizontal="center")
+
+
+def header(ws, row, cols):
+    for i, (name, width) in enumerate(cols, start=1):
+        c = ws.cell(row=row, column=i, value=name)
+        c.font, c.fill, c.border = HEAD_FONT, HEAD_FILL, BORDER
+        c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.row_dimensions[row].height = 32
+
+
+def main():
+    wb = Workbook()
+
+    # ---- Sheet 1: danh mục ----
+    ws = wb.active
+    ws.title = "Danh mục"
+    ws["A1"] = "KCN Sông Khoai (Amata City Hạ Long): danh mục dữ liệu đề nghị cung cấp"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = ("Mục đích: dựng sa bàn 3D và digital twin của KCN Sông Khoai. Sa bàn lấy quy hoạch sử dụng đất làm nền; "
+                "lô đã xây dựng đúng hiện trạng, lô chưa xây dựng theo quy hoạch, có ghi chú \"Demo\". "
+                "Nếu chưa có định dạng mong muốn, có thể gửi theo cột \"Tối thiểu chấp nhận\".")
+    ws["A2"].alignment = WRAP
+    ws.merge_cells("A1:K1")
+    ws.merge_cells("A2:K2")
+    ws.row_dimensions[2].height = 48
+
+    cols = [("STT", 6), ("Mức", 9), ("Dữ liệu", 46), ("Dùng để làm gì", 40), ("Định dạng mong muốn", 28),
+            ("Tối thiểu chấp nhận", 28), ("Trạng thái", 18), ("Người phụ trách (CĐT)", 20), ("Ngày nhận", 12),
+            ("Tên file nhận được", 26), ("Ghi chú", 28)]
+    header(ws, 4, cols)
+    r = 5
+    for i, (lv, data, why, fmt, minimum) in enumerate(ITEMS, start=1):
+        fill = PatternFill("solid", fgColor=LEVELS[lv][2])
+        vals = [i, LEVELS[lv][0], data, why, fmt, minimum, STATUSES[0], "", "", "", ""]
+        for j, v in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=j, value=v)
+            c.border = BORDER
+            c.alignment = CENTER if j in (1, 2, 7, 9) else WRAP
+            if j <= 2:
+                c.fill = fill
+        ws.cell(row=r, column=9).number_format = "DD/MM/YYYY"
+        r += 1
+    last = r - 1
+    dv = DataValidation(type="list", formula1='"' + ",".join(STATUSES) + '"', allow_blank=True)
+    dv.error, dv.errorTitle = "Chọn một trạng thái trong danh sách", "Trạng thái không hợp lệ"
+    ws.add_data_validation(dv)
+    dv.add(f"G5:G{last}")
+    dd = DataValidation(type="date", allow_blank=True)
+    ws.add_data_validation(dd)
+    dd.add(f"I5:I{last}")
+    ws.freeze_panes = "D5"
+    ws.auto_filter.ref = f"A4:K{last}"
+
+    # chú giải mức
+    r = last + 2
+    ws.cell(row=r, column=2, value="Chú giải mức").font = Font(bold=True)
+    for lv, (name, desc, color) in LEVELS.items():
+        r += 1
+        a = ws.cell(row=r, column=2, value=name)
+        a.fill, a.border, a.alignment = PatternFill("solid", fgColor=color), BORDER, CENTER
+        b = ws.cell(row=r, column=3, value=desc)
+        b.border = BORDER
+
+    # tổng hợp tiến độ
+    r += 2
+    ws.cell(row=r, column=2, value="Tiến độ").font = Font(bold=True)
+    for st in STATUSES:
+        r += 1
+        ws.cell(row=r, column=3, value=st).border = BORDER
+        c = ws.cell(row=r, column=4, value=f'=COUNTIF($G$5:$G${last},C{r})')
+        c.border, c.alignment = BORDER, Alignment(horizontal="left")
+
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = "4:4"
+
+    # ---- Sheet 2: đã có ----
+    ws2 = wb.create_sheet("Đã có")
+    ws2["A1"] = "Đã có, không cần cung cấp lại"
+    ws2["A1"].font = Font(bold=True, size=13)
+    header(ws2, 3, [("STT", 6), ("Dữ liệu", 70), ("Nguồn", 36)])
+    for i, (data, src) in enumerate(HAVE, start=1):
+        for j, v in enumerate([i, data, src], start=1):
+            c = ws2.cell(row=3 + i, column=j, value=v)
+            c.border, c.alignment = BORDER, CENTER if j == 1 else WRAP
+
+    # ---- Sheet 3: cách gửi ----
+    ws3 = wb.create_sheet("Cách gửi")
+    ws3.column_dimensions["A"].width = 100
+    ws3["A1"] = "Cách gửi"
+    ws3["A1"].font = Font(bold=True, size=13)
+    for i, line in enumerate([
+        "Đặt tên file theo mã lô khi có thể, ví dụ CN-XL-09_GPXD.pdf.",
+        "Với bản vẽ có toạ độ, ghi rõ hệ toạ độ và kinh tuyến trục.",
+        "Ghi số thứ tự (cột STT ở sheet Danh mục) vào tên thư mục hoặc email để đối chiếu.",
+        "Cập nhật cột Trạng thái, Ngày nhận, Tên file nhận được ở sheet Danh mục khi nhận dữ liệu.",
+    ], start=3):
+        ws3.cell(row=i, column=1, value="• " + line).alignment = WRAP
+
+    wb.save(OUT)
+    print(f"Ghi {OUT} ({len(ITEMS)} mục)")
+
+
+if __name__ == "__main__":
+    main()

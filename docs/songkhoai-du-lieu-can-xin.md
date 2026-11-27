@@ -4,6 +4,8 @@ Mục đích: dựng sa bàn 3D và digital twin của KCN Sông Khoai. Sa bàn 
 
 Mỗi mục dưới đây ghi rõ dữ liệu đó dùng để làm gì. Nếu chưa có đúng định dạng mong muốn, có thể gửi theo mức "tối thiểu chấp nhận".
 
+Bản Excel để theo dõi tiến độ (có cột trạng thái, người phụ trách, ngày nhận): `docs/songkhoai-du-lieu-can-xin.xlsx`, sinh bằng `scripts/make_songkhoai_data_request_xlsx.py`. Sửa nội dung thì sửa cả hai.
+
 ## Mức 1: cần có để sa bàn đúng hiện trạng
 
 | # | Dữ liệu | Dùng để làm gì | Định dạng mong muốn | Tối thiểu chấp nhận |
