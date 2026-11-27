@@ -1,6 +1,7 @@
 import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import './twin/hud.css'; // nạp ở đây để src/twin/*.js vẫn import được trong Node (test)
+import './twin-songkhoai/hud.css'; // CSS riêng của bản sao Sông Khoai; class trùng với twin/hud.css là chủ ý
 import { Map2D } from './map2d.js';
 import { World } from './scene/world.js';
 import { searchPlaces, reverseGeocode } from './sources/nominatim.js';
@@ -17,12 +18,15 @@ import phuhaHT from './assets/phuha-hatang.json';
 import phuhaTwin from './assets/phuha-twin.json';
 import skConfig from './assets/songkhoai-twin.json';
 import { mountSongKhoai } from './songkhoai.js';
+import skSites from './assets/songkhoai-sites.json';
+import skHT from './assets/songkhoai-hatang.json';
 import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
 import cam2 from './assets/cam/cam2.jpg';
 import cam3 from './assets/cam/cam3.jpg';
 import cam4 from './assets/cam/cam4.jpg';
 import { openStore, planId, mergeReimport } from './twin/store.js';
-import { enterTwin, exitTwin, twinActive } from './twin/index.js';
+import * as twinPh from './twin/index.js';
+import * as twinSk from './twin-songkhoai/index.js';
 import { defaultCatalog } from './twin/catalog.js';
 import { UTIL } from './scene/utilities.js';
 import { connectToOsm } from './planroads.js';
@@ -193,29 +197,48 @@ const PRESETS = {
       rails: phuha.rails, lamps: phuha.lamps.map(f => f.geometry.coordinates), utilities: phuhaHT,
     }), id: 'phuha', boundary: phuha.boundary,
   }),
+  // KCN Sông Khoai: lô, tim đường, đường sắt, hạ tầng sinh từ CSDL kcnsongkhoai (scripts/build_songkhoai_data.py)
+  songkhoai: rec => ({
+    ...fromGeoJSON(skSites.name, rec.features, skSites.roads, { rails: skSites.rails, utilities: skHT }),
+    id: 'songkhoai', boundary: skSites.boundary,
+  }),
 };
-// Bộ dữ liệu theo quy hoạch (IndexedDB 'tinymap-plans'): Phú Hà lấy từ kho, chưa có thì tạo từ phuha.json
+// Mỗi quy hoạch có twin một module riêng (Sông Khoai là bản sao của twin Phú Hà). Chỉ một module chạy tại một lúc.
+const TWINS = { phuha: twinPh, songkhoai: twinSk };
+const TWIN_DATA = {
+  phuha: () => ({ infra: phuhaHT, sites: phuhaTwin }),
+  songkhoai: () => ({ infra: skHT, sites: skSites }),
+};
+const twinActive = () => twinPh.twinActive() || twinSk.twinActive();
+const exitTwin = () => { twinPh.exitTwin(); twinSk.exitTwin(); }; // module không chạy thì exitTwin là no-op
+// Bộ dữ liệu theo quy hoạch (IndexedDB 'tinymap-plans'): lấy từ kho, chưa có thì tạo từ JSON nhúng sẵn
 const planStore = openStore();
 planStore.then(st => { if (!st.persistent) toast('Trình duyệt không cho lưu dữ liệu: chỉnh sửa sẽ mất khi tải lại trang.', false, 7000); });
-let planRec = null; // bản ghi Phú Hà đang dùng (chung đối tượng với twin.rec): buildScene đọc overrides + catalog
-async function phuhaRec() {
-  if (planRec) return planRec;
+const planRecs = new Map(); // id quy hoạch -> bản ghi đang dùng (chung đối tượng với twin.rec): buildScene đọc overrides + catalog
+const SEED_RECS = {
+  phuha: () => ({ id: 'phuha', name: phuha.name, keyField: 'kyhieu', features: phuha.landuse, field: 'kyhieu', overrides: {}, catalog: null, savedAt: Date.now() }),
+  // Sông Khoai: kyhieu là mã lô (CN-01), loại đất nằm ở phanloai
+  songkhoai: () => ({ id: 'songkhoai', name: skSites.name, keyField: 'kyhieu', features: skSites.lots.features, field: 'phanloai', overrides: {}, catalog: null, savedAt: Date.now() }),
+};
+async function planRec(id) {
+  if (planRecs.has(id)) return planRecs.get(id);
   const st = await planStore;
-  let rec = await st.get('phuha').catch(() => null);
+  let rec = await st.get(id).catch(() => null);
   if (!rec) {
-    rec = { id: 'phuha', name: phuha.name, keyField: 'kyhieu', features: phuha.landuse, field: 'kyhieu', overrides: {}, catalog: null, savedAt: Date.now() };
+    rec = SEED_RECS[id]();
     await st.put(rec).catch(console.warn); // lưu lỗi vẫn dùng dữ liệu gốc
   }
-  return (planRec = rec);
+  planRecs.set(id, rec);
+  return rec;
 }
 /**
- * Thay bản ghi Phú Hà (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới.
+ * Thay bản ghi quy hoạch (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới.
  * Lưu hỏng: vẫn áp bản ghi trong phiên, báo đỏ và trả false.
  */
-async function replacePhuHa(rec) {
-  const lu = PRESETS.phuha(rec); // dựng thử trước: hỏng thì ném lỗi, chưa lưu / chưa thay gì
+async function replacePlan(rec) {
+  const lu = PRESETS[rec.id](rec); // dựng thử trước: hỏng thì ném lỗi, chưa lưu / chưa thay gì
   const saved = await (await planStore).put(rec).then(() => true, e => (console.warn(e), false));
-  planRec = rec;
+  planRecs.set(rec.id, rec);
   const wasTwin = twinActive();
   await loadLanduse(null, null, lu);
   if (wasTwin) await startTwin(); // vào twin ẩn toast ⇒ báo sau
@@ -223,7 +246,7 @@ async function replacePhuHa(rec) {
   return saved;
 }
 const UNSAVED = 'Đã nhập nhưng không lưu được: dữ liệu sẽ mất khi tải lại trang';
-const presetOf = async id => PRESETS[id]?.(await phuhaRec());
+const presetOf = async id => PRESETS[id]?.(await planRec(id));
 luStore('readonly', s => s.get('landuse')).then(async v => v && loadLanduse(v.files, v, v.preset && await presetOf(v.preset))).catch(console.warn);
 const skLayers = mountSongKhoai(map2d.map, skConfig, $('paneMap'));
 $('btnSongKhoai').addEventListener('click', () => {
@@ -239,16 +262,29 @@ $('btnExamplePh').addEventListener('click', async () => {
   await build();
   if (canTwin()) startTwin();
 });
+$('btnExampleSK').addEventListener('click', async () => {
+  await loadLanduse(null, null, await presetOf('songkhoai'));
+  // ranh giới là MultiPolygon 4 mảnh rời: vạch đường bao từ các lô như "Dựng cả khu", không lấy mảnh đầu
+  map2d.setRing(planOutline(state.landuse.features));
+  await build();
+  if (canTwin()) startTwin();
+});
 
-// ================= Chế độ twin (chỉ Phú Hà) =================
-const canTwin = () => state.landuse?.id === 'phuha' && !!state.model && !!state.last?.proj;
-function syncTwinBtn() { $('btnTwin').hidden = !canTwin() || twinActive(); }
+// ================= Chế độ twin (Phú Hà, Sông Khoai) =================
+const canTwin = () => !!TWINS[state.landuse?.id] && !!state.model && !!state.last?.proj;
+function syncTwinBtn() {
+  const b = $('btnTwin');
+  b.hidden = !canTwin() || twinActive();
+  b.textContent = state.landuse?.id === 'songkhoai' ? 'Twin Sông Khoai' : 'Twin';
+}
 async function startTwin() {
   if (!canTwin()) return;
+  const id = state.landuse.id;
   const c = state.center || { lat: 20.81, lon: 105.87 };
-  enterTwin({
-    world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin, camImg: { cam1, cam2, cam3, cam4 },
-    lat: c.lat, lon: c.lon, onRebuild: rebuildScene, onReplace: replacePhuHa, getWeather: () => state.weather,
+  exitTwin(); // đổi từ twin này sang twin kia: không để HUD cũ
+  TWINS[id].enterTwin({
+    world, store: await planStore, rec: await planRec(id), proj: state.last.proj, ...TWIN_DATA[id](), camImg: { cam1, cam2, cam3, cam4 },
+    lat: c.lat, lon: c.lon, onRebuild: rebuildScene, onReplace: replacePlan, getWeather: () => state.weather,
     onClock(t) { // twin tua lại: ngày/đêm + xe theo t; null = về giờ thật
       if (state.playing) $('btnPlay').click(); // dừng vòng ngày/đêm tự chạy, không thì onFrame ghi đè giờ tua
       if (t == null) initClock();
@@ -424,7 +460,7 @@ async function loadLanduse(files, saved, preset) {
     for (const f of lu.features) f.bbox = bboxOfRing(f.rings[0]);
     lu.name = lu.name.replace(/^[0-9a-f]{6,}-\d+_/i, ''); // bỏ tiền tố tên file tải lên
     lu.files = files;
-    if (lu.id !== 'phuha') exitTwin(); // twin chỉ cho Phú Hà
+    if (!TWINS[lu.id]) exitTwin(); // twin chỉ cho quy hoạch có module twin
     state.landuse = lu;
     applyLanduseField();
     if (!saved) {
@@ -442,10 +478,10 @@ async function loadLanduse(files, saved, preset) {
   }
 }
 async function reimportPhuHa(lu) {
-  const old = await phuhaRec();
+  const old = await planRec('phuha');
   const feats = lu.features.map(f => ({ type: 'Feature', properties: f.properties, geometry: { type: 'Polygon', coordinates: f.rings } }));
   const { rec, kept, dropped, replaced } = mergeReimport(old, feats, old.keyField, 'phuha'); // lỗi thì giữ bản cũ
-  if (await replacePhuHa(rec)) toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
+  if (await replacePlan(rec)) toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
 }
 function bboxOfRing(r) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of r) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }
 
@@ -878,7 +914,7 @@ function buildScene(last, keepView) {
         const pts = cs.map(c => proj.toXY(c[0], c[1]));
         if (pts.length >= 2) osm.rails.push({ id: 'plan-rail-' + osm.rails.length, kind: 'light_rail', pts, layer: 0, bridge: false, nodes: pts.map(() => null), width: 7.5 });
       }
-      const rec = lu.id === 'phuha' ? planRec : null; // chỉnh tay + bảng cấu hình mẫu (chỉ Phú Hà có bản ghi)
+      const rec = planRecs.get(lu.id) ?? null; // chỉnh tay + bảng cấu hình mẫu (quy hoạch có bản ghi)
       plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
       osm = {
         ...osm,

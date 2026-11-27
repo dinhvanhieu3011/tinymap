@@ -42,3 +42,11 @@ test('lô phân loại theo phanloai', () => {
 test('có 16 trạm biến áp trong năng lượng', () => {
   assert.equal(mk().snapshot(Date.UTC(2026, 10, 27, 5, 0)).power.tba.length, 16);
 });
+
+import { planId } from '../src/twin/store.js';
+
+test('tên file Sông Khoai ra mã songkhoai, Phú Hà giữ phuha', () => {
+  assert.equal(planId('Sông Khoai.zip'), 'songkhoai');
+  assert.equal(planId('SongKhoai_v2.zip'), 'songkhoai');
+  assert.equal(planId('Phú Hà (3).zip'), 'phuha');
+});
