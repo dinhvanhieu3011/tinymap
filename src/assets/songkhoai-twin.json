@@ -1,0 +1,1179 @@
+{
+  "plan": {
+    "mapId": 61,
+    "name": "Bản đồ ĐIỀU CHỈNH QUY HOẠCH PHÂN KHU CHỨC NĂNG TỶ LỆ 1/2.000 KHU CÔNG NGHIỆP SÔNG KHOAI",
+    "projection": "EPSG:4326",
+    "zoom": 12,
+    "minZoom": 5,
+    "maxZoom": 24,
+    "center": [
+      106.84170485803419,
+      20.97768709460393
+    ],
+    "extent": [
+      106.59329404699832,
+      20.833928780882818,
+      107.09011566907006,
+      21.12144540832504
+    ]
+  },
+  "basemaps": [
+    {
+      "id": 172,
+      "name": "Bản đồ nền giao thông",
+      "type": "GOOGLE",
+      "url": "https://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}",
+      "default": true,
+      "enabled": true
+    },
+    {
+      "id": 173,
+      "name": "Không nền",
+      "type": "NONE",
+      "url": null,
+      "default": false,
+      "enabled": true
+    },
+    {
+      "id": 174,
+      "name": "Bản đồ nền vệ tinh",
+      "type": "VETINH",
+      "url": "https://mt.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+      "default": false,
+      "enabled": true
+    }
+  ],
+  "groups": [
+    {
+      "id": 621,
+      "label": "Ranh giới",
+      "level": 0,
+      "layers": [
+        339,
+        375
+      ]
+    },
+    {
+      "id": 623,
+      "label": "Sử dụng đất",
+      "level": 2,
+      "layers": [
+        348,
+        350
+      ]
+    },
+    {
+      "id": 624,
+      "label": "Cấp điện",
+      "level": 3,
+      "layers": [
+        364,
+        366,
+        363,
+        365
+      ]
+    },
+    {
+      "id": 625,
+      "label": "Giao thông",
+      "level": 4,
+      "layers": [
+        341,
+        346,
+        347,
+        349,
+        351,
+        343,
+        352,
+        340,
+        342,
+        344,
+        345
+      ]
+    },
+    {
+      "id": 626,
+      "label": "Không gian kiến trúc cảnh quan",
+      "level": 5,
+      "layers": [
+        373,
+        374
+      ]
+    },
+    {
+      "id": 627,
+      "label": "Thoát nước mưa",
+      "level": 6,
+      "layers": [
+        326,
+        327,
+        328,
+        329,
+        330
+      ]
+    },
+    {
+      "id": 628,
+      "label": "Thông tin liên lạc",
+      "level": 7,
+      "layers": [
+        376,
+        377
+      ]
+    },
+    {
+      "id": 629,
+      "label": "Tổng mặt bằng cấp nước",
+      "level": 8,
+      "layers": [
+        333,
+        334,
+        335
+      ]
+    },
+    {
+      "id": 630,
+      "label": "Tổng mặt bằng thoát nước thải",
+      "level": 9,
+      "layers": [
+        378,
+        380,
+        381
+      ]
+    },
+    {
+      "id": 631,
+      "label": "San nền",
+      "level": 10,
+      "layers": [
+        331,
+        332
+      ]
+    },
+    {
+      "id": 632,
+      "label": "Hiện trạng hạ tầng kỹ thuật",
+      "level": 11,
+      "layers": [
+        355,
+        356,
+        357,
+        358,
+        359,
+        360,
+        361,
+        362,
+        353,
+        354
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": 339,
+      "name": "Ranh giới quy hoạch",
+      "group": 621,
+      "source": "geogis.qhpk_kcn_amata_ranhgioiquyhoach_a",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcn_amata_ranhgioiquyhoach_a"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "polygon",
+      "geomType": "MULTIPOLYGON",
+      "srid": 4326,
+      "features": 4
+    },
+    {
+      "id": 375,
+      "name": "QH01_QHPK_KCNAmata_SoDoViTriVaGioiHanKhuDat1",
+      "group": 621,
+      "source": "geogis.QH01_QHPK_KCNAmata_SoDoViTriVaGioiHanKhuDat1",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:QH01_QHPK_KCNAmata_SoDoViTriVaGioiHanKhuDat1"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": true,
+      "kind": null,
+      "features": null
+    },
+    {
+      "id": 348,
+      "name": "Hiện trạng sử dụng đất",
+      "group": 623,
+      "source": "geogis.qhpk_kcn_amata_htchucnangsudungdat_a",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcn_amata_htchucnangsudungdat_a"
+      },
+      "sourceType": "wms",
+      "zIndex": 4,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "polygon",
+      "geomType": "MULTIPOLYGON",
+      "srid": 4326,
+      "features": 578
+    },
+    {
+      "id": 350,
+      "name": "Quy hoạch sử dụng đất",
+      "group": 623,
+      "source": "geogis.qhpk_kcn_amata_qhchucnangsudungdat_a",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcn_amata_qhchucnangsudungdat_a"
+      },
+      "sourceType": "wms",
+      "zIndex": 5,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": true,
+      "missing": false,
+      "kind": "polygon",
+      "geomType": "MULTIPOLYGON",
+      "srid": 4326,
+      "features": 293
+    },
+    {
+      "id": 364,
+      "name": "Quy hoạch Mạng lưới phân phối điện",
+      "group": 624,
+      "source": "geogis.qhpk_kcn_amata_qhmangluoiphanphoidien_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcn_amata_qhmangluoiphanphoidien_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 171
+    },
+    {
+      "id": 366,
+      "name": "Quy hoạch Mạng lưới chiếu sáng",
+      "group": 624,
+      "source": "geogis.qhpk_kcn_amata_qhmangluoichieusang_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcn_amata_qhmangluoichieusang_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 90
+    },
+    {
+      "id": 363,
+      "name": "Quy hoạch Công trình cấp điện dạng điểm",
+      "group": 624,
+      "source": "geogis.qhpk_kcn_amata_qhcongtrinhcapdien_p",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcn_amata_qhcongtrinhcapdien_p"
+      },
+      "sourceType": "wms",
+      "zIndex": 15,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 57
+    },
+    {
+      "id": 365,
+      "name": "Quy hoạch Công trình chiếu sáng",
+      "group": 624,
+      "source": "geogis.qhpk_kcn_amata_qhcongtrinhchieusang_p",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcn_amata_qhcongtrinhchieusang_p"
+      },
+      "sourceType": "wms",
+      "zIndex": 15,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 23
+    },
+    {
+      "id": 341,
+      "name": "Chỉ giới đường đỏ",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_chigioiduongdo_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_chigioiduongdo_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 12
+    },
+    {
+      "id": 346,
+      "name": "Hướng đi",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_huongdi_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_huongdi_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 7
+    },
+    {
+      "id": 347,
+      "name": "Lòng đường",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_longduong_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_longduong_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 132
+    },
+    {
+      "id": 349,
+      "name": "Mạng lưới giao thông đường bộ",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 25
+    },
+    {
+      "id": 351,
+      "name": "Mạng lưới giao thông đường sắt",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongsat_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongsat_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 6
+    },
+    {
+      "id": 343,
+      "name": "Bo vỉa dải phân cách",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_boviadaiphancach_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_boviadaiphancach_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 11,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 183
+    },
+    {
+      "id": 352,
+      "name": "Mặt cắt ngang",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_matcatngang_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_matcatngang_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 12,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 138
+    },
+    {
+      "id": 340,
+      "name": "Bán kính bo vỉa, bán kính tim đường",
+      "group": 625,
+      "source": "geogis.qhgt_bankinhboviabankinhtimduong_p",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhgt_bankinhboviabankinhtimduong_p"
+      },
+      "sourceType": "wms",
+      "zIndex": 20,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 8
+    },
+    {
+      "id": 342,
+      "name": "Chỉ giới xây dựng",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_chigioixaydung_l",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_chigioixaydung_l"
+      },
+      "sourceType": "wms",
+      "zIndex": 20,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 50
+    },
+    {
+      "id": 344,
+      "name": "Điểm cao độ",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_diemcaodo",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_diemcaodo"
+      },
+      "sourceType": "wms",
+      "zIndex": 20,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 31
+    },
+    {
+      "id": 345,
+      "name": "Điểm tọa độ tim đường chuyển hướng",
+      "group": 625,
+      "source": "geogis.qhpk_kcnsongkhoai_qhgt_diemtoadotimduongchuyenhuong",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_qhgt_diemtoadotimduongchuyenhuong"
+      },
+      "sourceType": "wms",
+      "zIndex": 20,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 16
+    },
+    {
+      "id": 373,
+      "name": "QH05_QHPK_KCNAmata_SoDoTCKGKTCQ",
+      "group": 626,
+      "source": "geogis.QH05_QHPK_KCNAmata_SoDoTCKGKTCQ4",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:QH05_QHPK_KCNAmata_SoDoTCKGKTCQ4"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": true,
+      "kind": null,
+      "features": null
+    },
+    {
+      "id": 374,
+      "name": "QH08_QHPK_KCNAmata_CacQDVeKiemSoatKTCQ1",
+      "group": 626,
+      "source": "geogis.QH08_QHPK_KCNAmata_CacQDVeKiemSoatKTCQ1",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:QH08_QHPK_KCNAmata_CacQDVeKiemSoatKTCQ1"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": true,
+      "kind": null,
+      "features": null
+    },
+    {
+      "id": 326,
+      "name": "Cao độ cống thoát nước mưa",
+      "group": 627,
+      "source": "geogis.qhpk_cbkt_caodocongtnm_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_cbkt_caodocongtnm_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 31
+    },
+    {
+      "id": 327,
+      "name": "Công trình thoát nước mưa",
+      "group": 627,
+      "source": "geogis.qhpk_cbkt_congtrinhthoatnuocmua_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_cbkt_congtrinhthoatnuocmua_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 4
+    },
+    {
+      "id": 328,
+      "name": "Hướng thoát nước mưa",
+      "group": 627,
+      "source": "geogis.qhpk_cbkt_huongthoatnuocmua_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_cbkt_huongthoatnuocmua_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 737
+    },
+    {
+      "id": 329,
+      "name": "Mạng lưới thoát nước mưa",
+      "group": 627,
+      "source": "geogis.qhpk_cbkt_mangluoithoatnuocmua_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_cbkt_mangluoithoatnuocmua_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 844
+    },
+    {
+      "id": 330,
+      "name": "Mặt nước",
+      "group": 627,
+      "source": "geogis.qhpk_cbkt_matnuoc_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_cbkt_matnuoc_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "polygon",
+      "geomType": "MULTIPOLYGON",
+      "srid": 4326,
+      "features": 142
+    },
+    {
+      "id": 376,
+      "name": "Công trình thông tin dạng điểm",
+      "group": 628,
+      "source": "geogis.qhpk_ttll_congtrinhthongtin_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_ttll_congtrinhthongtin_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 7
+    },
+    {
+      "id": 377,
+      "name": "Mạng lưới cáp thông tin",
+      "group": 628,
+      "source": "geogis.qhpk_ttll_mangluoicapthongtin_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_ttll_mangluoicapthongtin_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 29
+    },
+    {
+      "id": 333,
+      "name": "Công trình cấp nước PCCC",
+      "group": 629,
+      "source": "geogis.qhpk_capnuoc_congtrinhcapnuocpccc_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_capnuoc_congtrinhcapnuocpccc_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 166
+    },
+    {
+      "id": 334,
+      "name": "Điểm đấu nối",
+      "group": 629,
+      "source": "geogis.qhpk_capnuoc_diemdaunoi_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_capnuoc_diemdaunoi_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 3
+    },
+    {
+      "id": 335,
+      "name": "Mạng lưới cấp nước",
+      "group": 629,
+      "source": "geogis.qhpk_capnuoc_mangluoicapnuoc_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_capnuoc_mangluoicapnuoc_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 127
+    },
+    {
+      "id": 378,
+      "name": "Cao độ cống thoát nước thải",
+      "group": 630,
+      "source": "geogis.qhpk_tnt_caodocongtnt_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_tnt_caodocongtnt_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 57
+    },
+    {
+      "id": 380,
+      "name": "Công trình thoát nước thải và vệ sinh môi trường dạng điểm",
+      "group": 630,
+      "source": "geogis.qhpk_tnt_congtrinhtntvavsmt_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_tnt_congtrinhtntvavsmt_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 68
+    },
+    {
+      "id": 381,
+      "name": "Mạng lưới thoát nước thải",
+      "group": 630,
+      "source": "geogis.qhpk_tnt_mangluoithoatnuocthai_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_tnt_mangluoithoatnuocthai_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 84
+    },
+    {
+      "id": 331,
+      "name": "Đồng mức thiết kế",
+      "group": 631,
+      "source": "geogis.qhpk_cbkt_dongmucthietke_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_cbkt_dongmucthietke_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 49
+    },
+    {
+      "id": 332,
+      "name": "Phân vùng san nền",
+      "group": 631,
+      "source": "geogis.qhpk_cbkt_phanvungsannen_84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_cbkt_phanvungsannen_84"
+      },
+      "sourceType": "wms",
+      "zIndex": 1,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "polygon",
+      "geomType": "MULTIPOLYGON",
+      "srid": 4326,
+      "features": 17
+    },
+    {
+      "id": 355,
+      "name": "Mạng lưới cấp nước",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_mangluoicapnuoc_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_mangluoicapnuoc_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 64
+    },
+    {
+      "id": 356,
+      "name": "Mạng lưới cấp thông tin",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_mangluoicapthongtin_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_mangluoicapthongtin_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 9
+    },
+    {
+      "id": 357,
+      "name": "Mạng lưới chiếu sáng",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_mangluoichieusang_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_mangluoichieusang_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 28
+    },
+    {
+      "id": 358,
+      "name": "Mạng lưới gia thông đường bộ",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_mangluoigiaothongduongbo_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_mangluoigiaothongduongbo_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 142
+    },
+    {
+      "id": 359,
+      "name": "Mạng lưới phân phối điện",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_mangluoiphanphoidien_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_mangluoiphanphoidien_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 52
+    },
+    {
+      "id": 360,
+      "name": "Mạng lưới thoát nước mưa",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_mangluoithoatnuocmua_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_mangluoithoatnuocmua_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 281
+    },
+    {
+      "id": 361,
+      "name": "Mạng lưới thoát nước thải",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_mangluoithoatnuocthai_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_mangluoithoatnuocthai_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": true,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 19
+    },
+    {
+      "id": 362,
+      "name": "Mặt cắt ngang",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_matcatngang_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_matcatngang_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 10,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 36
+    },
+    {
+      "id": 353,
+      "name": "Công trình cấp điện",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_congtrinhcapdien_p84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_congtrinhcapdien_p84"
+      },
+      "sourceType": "wms",
+      "zIndex": 20,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "point",
+      "geomType": "POINT",
+      "srid": 4326,
+      "features": 5
+    },
+    {
+      "id": 354,
+      "name": "Công trình giao thông",
+      "group": 632,
+      "source": "geogis.qhpk_kcnsongkhoai_hthtkt_congtrinhgiaothong_l84",
+      "wms": {
+        "url": "https://geo3.cgis.asia/geoserver/wms",
+        "workspace": "kcnsongkhoai",
+        "format": "image/png",
+        "layer": "kcnsongkhoai:qhpk_kcnsongkhoai_hthtkt_congtrinhgiaothong_l84"
+      },
+      "sourceType": "wms",
+      "zIndex": 20,
+      "minZoom": 0,
+      "maxZoom": 20,
+      "defaultOn": false,
+      "missing": false,
+      "kind": "line",
+      "geomType": "MULTILINESTRING",
+      "srid": 4326,
+      "features": 36
+    }
+  ]
+}

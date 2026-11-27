@@ -15,6 +15,8 @@ import { readShapefile, fromGeoJSON, detectField, categorize, planLandUse, planO
 import phuha from './assets/phuha.json';
 import phuhaHT from './assets/phuha-hatang.json';
 import phuhaTwin from './assets/phuha-twin.json';
+import skConfig from './assets/songkhoai-twin.json';
+import { mountSongKhoai } from './songkhoai.js';
 import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
 import cam2 from './assets/cam/cam2.jpg';
 import cam3 from './assets/cam/cam3.jpg';
@@ -223,6 +225,12 @@ async function replacePhuHa(rec) {
 const UNSAVED = 'Đã nhập nhưng không lưu được: dữ liệu sẽ mất khi tải lại trang';
 const presetOf = async id => PRESETS[id]?.(await phuhaRec());
 luStore('readonly', s => s.get('landuse')).then(async v => v && loadLanduse(v.files, v, v.preset && await presetOf(v.preset))).catch(console.warn);
+const skLayers = mountSongKhoai(map2d.map, skConfig, $('paneMap'));
+$('btnSongKhoai').addEventListener('click', () => {
+  const on = !skLayers.isOpen();
+  if (on) skLayers.open(); else skLayers.close();
+  $('btnSongKhoai').setAttribute('aria-pressed', String(on));
+});
 $('btnExamplePh').addEventListener('click', async () => {
   await loadLanduse(null, null, await presetOf('phuha'));
   // dựng đúng theo ranh giới quy hoạch
