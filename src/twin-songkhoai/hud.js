@@ -6,6 +6,10 @@ import { QCVN40 as QCVN } from './sim.js';
 const nf0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const f0 = v => nf0.format(v), f1 = v => nf1.format(v);
+// Sông Khoai chưa có dữ liệu camera, cổng, bãi xe, đầu báo: hiện rõ thay vì 0/0 hay số mô phỏng
+const NO_DATA = 'Chưa có dữ liệu';
+const numOr = v => (typeof v === 'number' ? f0(v) : v);
+const noCam = s => !s.security.camerasTotal;
 const VN = { timeZone: 'Asia/Ho_Chi_Minh', hour12: false };
 const clockFmt = new Intl.DateTimeFormat('vi-VN', { ...VN, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { ...VN, weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -37,7 +41,7 @@ const leaseDonut = ['Cho thuê đất',
   ['row', 'Đã thuê', s => s.lease.signed, f0], ['row', 'Đàm phán', s => s.lease.negotiating, f0], ['row', 'Trống', s => s.lease.vacant, f0]];
 const tbaLoad = s => Math.max(0, ...s.power.tba.map(t => t.loadPct));
 const solar = ['Điện mặt trời', ['big', s => s.power.solarMW, 'MW đang phát', f1], ['spark', (s, c) => c.hist.solar]];
-const camRow = ['row', 'Camera hoạt động', s => `${f0(s.security.camerasOnline)}/${f0(s.security.camerasTotal)}`, String];
+const camRow = ['row', 'Camera hoạt động', s => (noCam(s) ? NO_DATA : `${f0(s.security.camerasOnline)}/${f0(s.security.camerasTotal)}`), String];
 
 const PANELS = {
   overview: [
@@ -74,19 +78,19 @@ const PANELS = {
       ['Lô phát thải lớn nhất', ['list', s => top(s.lots, l => l.co2tDay, 3).map(([k, v]) => [k, f0(v) + ' t/ngày']), 3]]],
   ],
   security: [
-    [['Camera', ['big', s => s.security.camerasOnline, 'đang hoạt động', f0], camRow],
+    [['Camera', ['big', s => (noCam(s) ? NO_DATA : s.security.camerasOnline), 'đang hoạt động', numOr], camRow],
       ['Báo khói / cháy', ['big', s => s.security.smoke.length, 'điểm đang báo', f0], ['list', s => s.security.smoke.map(k => ['Lô ' + k, 'đang báo']), 1]],
       ['Nhân lực trong ca', ['big', s => s.people.onShift, 'người', f0]]],
     [['Cảnh báo 6 giờ qua', ['row', 'Mức đỏ', (s, c) => c.events.filter(e => e.level === 'red').length, f0], ['row', 'Mức cam', (s, c) => c.events.filter(e => e.level === 'amber').length, f0], ['row', 'Chưa xử lý', (s, c) => c.events.filter(e => e.state !== 'done').length, f0]],
-      ['Camera mất tín hiệu', ['list', s => s.security.offline.map(id => [id, 'mất tín hiệu']), 3]],
-      ['Đầu báo cháy', ['row', 'Đang giám sát', (s, c) => c.sites?.smoke?.length ?? 0, f0], ['row', 'Đang báo', s => s.security.smoke.length, f0, v => v > 0]]],
+      ['Camera mất tín hiệu', ['list', s => s.security.offline.map(id => [id, 'mất tín hiệu']), 3, s => (noCam(s) ? NO_DATA : 'Không có')]],
+      ['Đầu báo cháy', ['row', 'Đang giám sát', (s, c) => c.sites?.smoke?.length || NO_DATA, numOr], ['row', 'Đang báo', s => s.security.smoke.length, f0, v => v > 0]]],
   ],
   traffic: [
     [['Lưu lượng', ['big', s => s.traffic.vehPerH, 'xe/giờ', f0], ['row', 'Container/giờ', s => s.traffic.containersPerH, f0]],
       ['Xe/giờ, 12 giờ qua', ['spark', (s, c) => c.hist.veh]],
       ['Chờ ở cổng', ['big', s => s.traffic.gateWaitMin, 'phút', f0]]],
-    [['Bãi đỗ', ['big', s => s.traffic.parkingFreePct, '% còn trống', f0], ['list', (s, c) => (c.sites?.parking || []).map(p => [p.name, f0(p.slots * s.traffic.parkingFreePct / 100) + ' chỗ']), 2]],
-      ['Cổng ra vào', ['list', (s, c) => (c.sites?.gates || []).map(g => [g.name, '']), 4]],
+    [['Bãi đỗ', ['big', (s, c) => (c.sites?.parking?.length ? s.traffic.parkingFreePct : NO_DATA), '% còn trống', numOr], ['list', (s, c) => (c.sites?.parking || []).map(p => [p.name, f0(p.slots * s.traffic.parkingFreePct / 100) + ' chỗ']), 2, NO_DATA]],
+      ['Cổng ra vào', ['list', (s, c) => (c.sites?.gates || []).map(g => [g.name, '']), 4, NO_DATA]],
       ['Nhân lực trong ca', ['big', s => s.people.onShift, 'người', f0]]],
   ],
 };
@@ -111,6 +115,7 @@ export class Hud {
     const hdr = h('header', 'twin-hdr', null, host);
     const left = h('div', 'twin-hdr__l', null, hdr);
     this.screenEl = h('span', 'twin-screen', '◧ Tổng quan KCN', left);
+    h('span', 'twin-sim-tag', 'GIẢ LẬP · số liệu mô phỏng', left); // cột trái: không làm lệch tiêu đề giữa
     h('div', 'twin-title', title, hdr);
     const right = h('div', 'twin-hdr__r', null, hdr);
     this.replayTag = h('span', 'twin-replay-tag', '', right);
@@ -257,15 +262,16 @@ export class Hud {
       const v = h('b', 'twin-val', '—', r);
       up.push((s, c) => { const x = get(s, c); setText(v, fmt(x)); v.classList.toggle('twin-bad', !!bad?.(x)); });
     } else if (kind === 'list') {
-      const [get, n] = a, rows = Array.from({ length: n }, () => {
+      const [get, n, emptyText = 'Không có'] = a, rows = Array.from({ length: n }, () => {
         const r = h('div', 'twin-row twin-row--list', null, body);
         return [r, h('span', null, '', r), h('b', 'twin-val', '', r)];
       });
-      const empty = h('div', 'twin-empty', 'Không có', body);
+      const empty = h('div', 'twin-empty', typeof emptyText === 'string' ? emptyText : 'Không có', body);
       up.push((s, c) => {
         const xs = get(s, c);
         rows.forEach(([r, l, v], i) => { r.hidden = !xs[i]; if (xs[i]) { setText(l, xs[i][0]); setText(v, xs[i][1]); } });
         empty.hidden = xs.length > 0;
+        if (typeof emptyText === 'function') setText(empty, emptyText(s, c));
       });
     } else if (kind === 'tba') {
       const box = h('div', 'twin-tba', null, body), rows = [];
