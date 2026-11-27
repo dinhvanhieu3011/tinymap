@@ -5,11 +5,13 @@
   2. phân loại điểm ảnh trong ranh giới: mái nhà / cây / đất trống (nước lấy từ lớp mặt nước DB, không lấy từ ảnh),
   3. vector hoá: khối mái >= MIN_ROOF_M2 thành nhà (hình chữ nhật xoay bao khối), cụm cây thành vùng cây,
   4. mỗi lô: màu nền = màu trung bình của ảnh trong lô (trừ mái nhà), lô "có nhà" nếu mái phủ đủ lớn,
-  5. ghi src/assets/songkhoai-hientrang.json: { source, mPerPx, fitPx, buildings[], trees[], lotGround{}, occupied[] }.
+  5. nhà dân: Open Buildings (tuỳ chọn) trong ranh giới, bỏ nhà trên nước, đường, xưởng, nền đã san,
+  6. ghi src/assets/songkhoai-hientrang.json: { source, mPerPx, fitPx, buildings[], houses[], trees[], lotGround{}, occupied[] }.
 
 Ảnh đầu vào tải tay về (không nhúng vào repo):
   curl -o <dir>/map.png https://khaosat.datvangvietnam.net/amata/media/map_F1B35F8C_EBBF_188B_41E8_5E35158585EE_en_0.png
-Chạy (từ gốc repo): python -X utf8 scripts/build_songkhoai_hientrang.py <dir>/map.png [ảnh-kiểm.png]
+Nhà Open Buildings (tuỳ chọn): JSON [{c: confidence, r: rings lon/lat}], xuất bằng src/sources/openbuildings.js
+Chạy (từ gốc repo): python -X utf8 scripts/build_songkhoai_hientrang.py <dir>/map.png [ảnh-kiểm.png] [ob.json]
 Cần: pip install numpy scipy pillow shapely
 """
 import json
@@ -31,6 +33,8 @@ MIN_ROOF_M2 = 1500     # dưới mức này ở 4,5 m/px không phân biệt đ�
 MIN_TREE_M2 = 2500     # cụm cây nhỏ hơn bỏ qua (nhiễu ruộng xanh)
 MAX_ASPECT = 4.5       # nhà xưởng dài nhất ~3,5 lần bề rộng; vệt dài hơn là mép đường, bãi bê tông
 OCC_MIN_M2 = 3000      # lô có ít nhất chừng này m² mái (hoặc 20% diện tích lô) thì coi là đã có nhà
+OB_MIN_CONF = 0.7      # nhà Open Buildings tin cậy thấp hơn thì bỏ (không có độ tin cậy thì giữ)
+ROAD_BUF_DEG = 6 / 111000  # nhà có tâm cách tim đường dưới ~6 m là nhà đã bị giải toả làm đường
 
 
 def merc(lon, lat):
@@ -112,6 +116,36 @@ def blobs(mask, m2_per_px, min_m2, opening):
     return out
 
 
+def house_filter(obs, sites, factories, fit, rgb):
+    """Nhà dân Open Buildings còn tồn tại theo ảnh tour: trong ranh giới, không trên nước / đường / xưởng / nền đã san."""
+    bnd = shape(sites["boundary"]).buffer(0)
+    water = unary_union([shape(f["geometry"]).buffer(0) for f in sites["water"]])
+    roads = unary_union([shape(f["geometry"]).buffer(ROAD_BUF_DEG) for f in sites["roads"]])
+    fac = unary_union(factories) if factories else None
+    hsv = np.asarray(Image.fromarray(rgb).convert("HSV")).astype(float)
+    H, W = rgb.shape[:2]
+    out = []
+    for b in obs:
+        if b.get("c") is not None and b["c"] < OB_MIN_CONF:
+            continue
+        p = Polygon(b["r"][0]).buffer(0)
+        if p.is_empty or not bnd.contains(p.centroid) or water.intersects(p.centroid.buffer(1e-6)) or roads.contains(p.centroid):
+            continue
+        if fac is not None and fac.intersects(p):
+            continue
+        q = fit.to_px(np.array([merc(*c) for c in b["r"][0]]))
+        x0, y0 = np.floor(q.min(0)).astype(int) - 1
+        x1, y1 = np.ceil(q.max(0)).astype(int) + 2
+        win = hsv[max(0, y0):min(H, y1), max(0, x0):min(W, x1)]
+        if win.size:
+            hue, val = win[..., 0] * 360 / 255, win[..., 2] / 255
+            if ((hue > 20) & (hue < 50) & (val > 0.55)).mean() > 0.5:  # đất san nền vàng nâu: nhà đã bị giải toả
+                continue
+        ring = [[round(x, 6), round(y, 6)] for x, y in b["r"][0]]
+        out.append({"ring": ring})
+    return out
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -181,14 +215,20 @@ def main():
             if frac >= 0.2 or roof_m2 >= OCC_MIN_M2:
                 occupied.append(key)
 
+    houses = []
+    if len(sys.argv) > 3:
+        houses = house_filter(json.loads(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8")),
+                              sites, bshapes, fit, rgb)
+
     doc = {"source": SOURCE, "mPerPx": round(m_per_px, 2), "fitPx": round(float(err), 3),
-           "minRoofM2": MIN_ROOF_M2, "buildings": buildings, "trees": trees,
+           "minRoofM2": MIN_ROOF_M2, "buildings": buildings, "houses": houses, "trees": trees,
            "lotGround": lot_ground, "occupied": sorted(occupied)}
     OUT.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"căn ảnh: sai số {err:.3f} px, {m_per_px:.2f} m/px")
     print(f"nhà: {len(buildings)} (tổng {sum(b['areaM2'] for b in buildings) / 1e4:.1f} ha)")
     print(f"vùng cây: {len(trees)} (tổng {sum(t['areaM2'] for t in trees) / 1e4:.1f} ha)")
     print(f"lô có màu nền: {len(lot_ground)}; lô đã có nhà: {len(occupied)} {occupied}")
+    print(f"nhà dân (Open Buildings): {len(houses)}")
     print(f"ghi {OUT} ({OUT.stat().st_size // 1024} KB)")
 
     if len(sys.argv) > 2:  # ảnh kiểm: nhà (vàng), cây (xanh) vẽ lại lên ảnh gốc

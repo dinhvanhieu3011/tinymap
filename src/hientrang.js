@@ -1,6 +1,7 @@
 // Dựng KCN theo HIỆN TRẠNG (ảnh vệ tinh của tour VR360) thay cho nhà theo mẫu quy hoạch.
 // Dữ liệu: src/assets/songkhoai-hientrang.json (scripts/build_songkhoai_hientrang.py).
-//   - Nhà: chỉ các khối mái nhận được trên ảnh. Lô không có nhà ⇒ để trống.
+//   - Nhà xưởng: chỉ các khối mái nhận được trên ảnh. Lô không có nhà ⇒ để trống.
+//   - Nhà dân: Open Buildings trong ranh giới, đã lọc bỏ nhà trên nền đã san (giải toả).
 //   - Nền lô: màu trung bình của ảnh trong lô (đất san nền, ruộng, cỏ...).
 //   - Cây: các cụm cây nhận được trên ảnh (rừng thưa).
 //   - Nước: lớp mặt nước của CSDL (đã cắt theo ranh giới khu), không lấy từ ảnh.
@@ -36,6 +37,19 @@ export function currentState({ ht, water = [], lots = [], proj, seed = 1 }) {
       plain: true, worship: false, mark: null, name: '', lot: null, objId: null, kind: 'factory',
     };
   });
+
+  const H = (ht?.houses || []).map((h, i) => {
+    const ring = ensureCCW(toXY(proj, h.ring.slice(0, -1)));
+    const area = Math.abs(ringArea(ring)), r = hashSeed('hh' + seed + ':' + i);
+    const levels = 1 + (r % 3); // nhà dân 1–3 tầng (không đo được từ ảnh)
+    return {
+      id: 'hh/' + i, source: 'hientrang', cat: 'residential', landuse: 'Nhà dân hiện trạng', landuseText: '',
+      rings: [ring], c: ringCentroid(ring), area, bbox: bboxOf(ring), seed: r, height: levels * FLOOR_H + 0.6, minHeight: 0,
+      levels, estimated: true, type: 'house', color: null, roofColor: null, roofShape: null,
+      plain: false, worship: false, mark: null, name: '', lot: null, objId: null, kind: 'house',
+    };
+  });
+  buildings.push(...H);
 
   const greens = [];
   const ground = ht?.lotGround || {};

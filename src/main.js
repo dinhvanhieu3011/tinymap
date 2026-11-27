@@ -968,7 +968,7 @@ function rebuildScene() {
 function renderInfoLine() {
   const st = state.stats;
   const cars = world.vehicleCount ?? 0;
-  const extra = [st.plan?.buildings ? `+${nf.format(st.plan.buildings)} theo quy hoạch` : '', st.gen ? `+${nf.format(st.gen)} lấp đầy` : ''].filter(Boolean).join(', ');
+  const extra = [st.plan?.buildings ? `+${nf.format(st.plan.buildings)} ${state.landuse?.current ? 'theo hiện trạng ảnh VR360' : 'theo quy hoạch'}` : '', st.gen ? `+${nf.format(st.gen)} lấp đầy` : ''].filter(Boolean).join(', ');
   const gen = extra ? ` (${extra})` : '';
   $('infoLine').textContent = `${nf2.format(st.km2)} km² · dựng ${nf1.format(state.buildSec)} s · ${nf.format(st.osmCount + st.obCount)} nhà${gen} · ${nf.format(st.trees)} cây · ${nf.format(st.lamps || 0)} đèn · ${nf.format(cars)} xe`;
 }

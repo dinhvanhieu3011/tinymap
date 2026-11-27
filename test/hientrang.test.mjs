@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { currentState, roofHeight } from '../src/hientrang.js';
-import { makeProjection, pointInPolygon } from '../src/geo.js';
+import { makeProjection, pointInPolygon, ringCentroid } from '../src/geo.js';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const sites = read('../src/assets/songkhoai-sites.json');
@@ -15,11 +15,24 @@ test('ảnh căn khớp ranh giới (sai số < 1,5 px)', () => {
   assert.ok(ht.fitPx < 1.5, String(ht.fitPx));
 });
 
-test('chỉ dựng nhà có trên ảnh, không có nhà mẫu', () => {
+test('chỉ dựng nhà có trên ảnh và nhà dân Open Buildings, không có nhà mẫu', () => {
   const { buildings } = cs();
-  assert.equal(buildings.length, ht.buildings.length);
-  assert.ok(buildings.length > 10 && buildings.length < 60, String(buildings.length));
+  assert.equal(buildings.length, ht.buildings.length + ht.houses.length);
+  assert.ok(ht.buildings.length > 10 && ht.buildings.length < 60, String(ht.buildings.length));
   for (const b of buildings) assert.equal(b.source, 'hientrang');
+  assert.equal(buildings.filter(b => b.kind === 'factory').length, ht.buildings.length);
+});
+
+test('nhà dân nằm trong ranh giới, không trên mặt nước', () => {
+  assert.ok(ht.houses.length > 500, String(ht.houses.length));
+  const inAny = ([x, y], polys) => polys.some(poly => pointInPolygon(x, y, poly));
+  const wpolys = sites.water.flatMap(f => f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates]);
+  // tâm hình học, cùng định nghĩa với bộ lọc của script (shapely centroid). Trừ gốc trước:
+  // ringCentroid dùng ngưỡng diện tích theo mét, toạ độ độ (~1e-9 độ²) làm sai số tròn lớn.
+  const center = ring => { const [x0, y0] = ring[0]; const [cx, cy] = ringCentroid(ring.slice(0, -1).map(([x, y]) => [(x - x0) * 1e5, (y - y0) * 1e5])); return [x0 + cx / 1e5, y0 + cy / 1e5]; };
+  // script lọc theo tâm nhà: nhà vắt qua ranh giới được giữ nếu tâm nằm trong
+  for (const h of ht.houses) assert.ok(inAny(center(h.ring), sites.boundary.coordinates), 'tâm nhà ngoài ranh giới');
+  assert.equal(ht.houses.filter(h => inAny(center(h.ring), wpolys)).length, 0, 'nhà trên mặt nước');
 });
 
 test('nhà xưởng nằm ở phía Tây khu (phần đã xây), không rải khắp khu', () => {
