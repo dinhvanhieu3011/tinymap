@@ -61,3 +61,22 @@ test('không có cổng thì không có cảnh báo chờ cổng, quét 7 ngày'
   assert.equal(ev.filter(e => e.kind === 'smoke').length, 0);
   assert.ok(ev.length > 0, 'vẫn còn cảnh báo khác (TBA, nước thải, lô)');
 });
+
+const ht2 = read('../src/assets/songkhoai-hientrang.json');
+
+test('hiện trạng: chỉ lô có nhà xưởng trên ảnh mới đang hoạt động, còn lại trống', () => {
+  const sim = makeSim({ features, keyField: 'kyhieu', infra: ht, sites: { ...sites, occupied: ht2.occupied }, seed: 'songkhoai', field: 'phanloai' });
+  const lots = sim.lots.filter(l => l.leasable);
+  const occ = new Set(ht2.occupied);
+  for (const l of lots) {
+    if (occ.has(l.key)) assert.equal(l.status, 'operating', l.key);
+    else assert.equal(l.status, 'vacant', l.key);
+  }
+});
+
+test('hiện trạng: lô trống không tiêu thụ điện', () => {
+  const sim = makeSim({ features, keyField: 'kyhieu', infra: ht, sites: { ...sites, occupied: ht2.occupied }, seed: 'songkhoai', field: 'phanloai' });
+  const snap = sim.snapshot(Date.UTC(2026, 10, 27, 5, 0));
+  const occ = new Set(ht2.occupied);
+  for (const [k, l] of Object.entries(snap.lots)) if (!occ.has(k)) assert.equal(l.powerMW, 0, k);
+});

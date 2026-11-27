@@ -29,6 +29,7 @@ LOT_LAYER = "kcnsongkhoai:qhpk_kcn_amata_qhchucnangsudungdat_a"
 BOUNDARY_TABLE = "qhpk_kcn_amata_ranhgioiquyhoach_a"  # 3 bảng ranh giới trùng nhau (lệch < 1 m)
 ROADS_TABLE = "qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l"
 RAILS_TABLE = "qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongsat_l"
+WATER_TABLE = "qhpk_cbkt_matnuoc_84"  # lớp mặt nước riêng (sông suối, hồ), cắt theo ranh giới khu
 PREC = 5
 
 # (bảng, t, điều kiện SQL hằng hoặc None). Điều kiện ghép thẳng vào SQL: chỉ chuỗi viết tay ở đây.
@@ -178,6 +179,12 @@ def main():
     boundary = build_boundary(cur)
     roads = build_lines(cur, ROADS_TABLE, {"tendoituon": "ten", "phanloai": "phanloai"})
     rails = build_lines(cur, RAILS_TABLE, {"tendoituon": "ten"})
+    cur.execute(sql.SQL(
+        "select st_asgeojson(st_multi(st_collectionextract(st_intersection(st_buffer(w.geom, 0), b.u), 3)), %s), w.phanloai "
+        "from geogis.{} w, (select st_union(st_buffer(geom, 0)) u from geogis.{}) b "
+        "where st_intersects(w.geom, b.u)").format(sql.Identifier(WATER_TABLE), sql.Identifier(BOUNDARY_TABLE)), (PREC,))
+    water = [{"type": "Feature", "geometry": round_geom(json.loads(g)), "properties": {"phanloai": k}}
+             for g, k in cur.fetchall() if g and json.loads(g)["coordinates"]]
     conn.close()
 
     for t in ("tba", "xlnt"):
@@ -191,10 +198,11 @@ def main():
         "lots": {"type": "FeatureCollection", "features": lots},
         "roads": roads,
         "rails": rails,
+        "water": water,
         "gates": [], "cameras": [], "parking": [], "smoke": [],
         "stats": {"lotFeatures": len(lots), "lotKeys": len(set(keys)), "water": n_water,
                   "generated": sum(1 for f in lots if f["properties"]["generated"]),
-                  "roads": len(roads), "rails": len(rails)},
+                  "roads": len(roads), "rails": len(rails), "waterAreas": len(water)},
     }
     OUT_SITES.write_text(json.dumps(sites, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     OUT_HT.write_text(json.dumps(ht, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

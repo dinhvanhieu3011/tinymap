@@ -20,6 +20,8 @@ import skConfig from './assets/songkhoai-twin.json';
 import { mountSongKhoai } from './songkhoai.js';
 import skSites from './assets/songkhoai-sites.json';
 import skHT from './assets/songkhoai-hatang.json';
+import skNow from './assets/songkhoai-hientrang.json';
+import { currentState } from './hientrang.js';
 import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
 import cam2 from './assets/cam/cam2.jpg';
 import cam3 from './assets/cam/cam3.jpg';
@@ -201,13 +203,14 @@ const PRESETS = {
   songkhoai: rec => ({
     ...fromGeoJSON(skSites.name, rec.features, skSites.roads, { rails: skSites.rails, utilities: skHT }),
     id: 'songkhoai', boundary: skSites.boundary,
+    current: { ht: skNow, water: skSites.water, lots: rec.features }, // dựng theo hiện trạng ảnh VR360, không nhà mẫu
   }),
 };
 // Mỗi quy hoạch có twin một module riêng (Sông Khoai là bản sao của twin Phú Hà). Chỉ một module chạy tại một lúc.
 const TWINS = { phuha: twinPh, songkhoai: twinSk };
 const TWIN_DATA = {
   phuha: () => ({ infra: phuhaHT, sites: phuhaTwin }),
-  songkhoai: () => ({ infra: skHT, sites: skSites }),
+  songkhoai: () => ({ infra: skHT, sites: { ...skSites, occupied: skNow.occupied } }), // trạng thái lô theo ảnh hiện trạng
 };
 const twinActive = () => twinPh.twinActive() || twinSk.twinActive();
 const exitTwin = () => { twinPh.exitTwin(); twinSk.exitTwin(); }; // module không chạy thì exitTwin là no-op
@@ -915,7 +918,11 @@ function buildScene(last, keepView) {
         if (pts.length >= 2) osm.rails.push({ id: 'plan-rail-' + osm.rails.length, kind: 'light_rail', pts, layer: 0, bridge: false, nodes: pts.map(() => null), width: 7.5 });
       }
       const rec = planRecs.get(lu.id) ?? null; // chỉnh tay + bảng cấu hình mẫu (quy hoạch có bản ghi)
-      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
+      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: lu.current ? 0 : state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
+      if (lu.current) { // hiện trạng: bỏ nền/cây/nước theo loại đất quy hoạch, thay bằng nền theo ảnh, cây, nước thật; nhà chỉ từ ảnh
+        const now = currentState({ ...lu.current, proj, seed });
+        Object.assign(plan, { greens: now.greens, paved: [], waters: now.waters, edgeTrees: [], edgeLamps: [], buildings: now.buildings, solar: [], parked: [] });
+      }
       osm = {
         ...osm,
         greens: osm.greens.concat(plan.paved.map(p => ({ kind: 'paved', color: p.color, rings: p.rings })), plan.greens),
