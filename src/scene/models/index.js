@@ -15,6 +15,7 @@ import { vanphong } from './vanphong.js';
 import { tba110 } from './tba110.js';
 import { trambom } from './trambom.js';
 import { matnuoc } from './matnuoc.js';
+import { traced } from './traced.js';
 
 // Mọi kind đã có mẫu riêng; kind lạ rơi về placeholder (khối theo mật độ) trong buildLot.
 export const MODELS = { factory, cayxanh, dichvu, xlnt, capnuoc, tba110, trambom, vanphong, matnuoc };
@@ -46,7 +47,8 @@ function builtEdge(lot) {
 export function buildLot(lot, ctx) {
   const fn = MODELS[lot.kind] || placeholder;
   let out;
-  try { out = { ...empty(), ...fn(lot, ctx) }; } catch (e) { console.warn('Mẫu lỗi', lot.kind, lot.key, e); out = empty(); }
+  // lô có đối tượng vẽ tay từ ảnh (traced): dựng đúng theo đó, mẫu chỉ dùng khi không có
+  try { out = { ...empty(), ...(traced(lot) || fn(lot, ctx)) }; } catch (e) { console.warn('Mẫu lỗi', lot.kind, lot.key, e); out = empty(); }
   for (const b of out.buildings) b.lot ??= lot.key;
   if (lot.state === 'demo') return applyDemo(out);
   out.greens.push(...builtEdge(lot));

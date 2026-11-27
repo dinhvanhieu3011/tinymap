@@ -60,6 +60,10 @@ export function sabanLots({ features, table = {}, toXY, roofs = {} }) {
         evidence: row.evidence || [],
         note: row.note || '',
         roofs: (i === 0 ? roofs[key] || [] : []).map(r => r.slice(0, -1).map(([lo, la]) => toXY(lo, la))),
+        // đối tượng vẽ tay từ ảnh (traced), lon/lat -> mét; chỉ gắn vào mảnh 0 của lô
+        traced: i === 0 && row.traced ? row.traced.map(o => ({ ...o,
+          ...(o.ring && { ring: o.ring.slice(0, -1).map(([lo, la]) => toXY(lo, la)) }),
+          ...(o.c && { c: toXY(...o.c) }) })) : null,
       });
     });
   }
