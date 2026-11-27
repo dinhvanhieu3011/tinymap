@@ -31,6 +31,8 @@ for (const kind of Object.keys(MODELS)) for (const base of LOTS) for (const stat
       if (state === 'demo') assert.equal(b.color, DEMO_COLOR);
     }
     for (const g of out.greens) for (const [x, y] of g.rings[0]) assert.ok(inLot(lot, x, y), 'vùng xanh ra ngoài lô');
+    for (const b of out.barriers) for (const [x, y] of b.pts) assert.ok(pointInPolygon(x, y, [lot.ring]), 'hàng rào nằm trên hoặc ngoài ranh lô');
+    if (state === 'built') assert.ok(out.greens.some(g => g.color === '#1f9d63'), 'lô đã xây thiếu viền');
     const built = out.buildings.filter(b => b.minHeight === 0).reduce((s, b) => s + b.area, 0);
     assert.ok(built <= lot.areaM2 * 0.75, `${kind}: diện tích xây ${Math.round(built)} > 75% lô`);
   });

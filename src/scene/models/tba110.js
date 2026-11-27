@@ -73,7 +73,10 @@ export function innerBox(L, m) {
  * Trả { barrier, road(w, tEnd): vòng đường vào cổng tới t = tEnd, pillars: [p, p] chân trụ cổng }.
  */
 export function fenceGate(L, gA, half = 4, height = 2.4) {
-  const ring = L.ring, n = ring.length, i = L.edge;
+  // hàng rào co ~0,8 m vào trong ranh lô (đỉnh trên ranh / góc nhọn không chờm ra ngoài, không đè hàng rào lô bên cạnh)
+  const c0 = L.ring.reduce((s, q) => [s[0] + q[0] / L.ring.length, s[1] + q[1] / L.ring.length], [0, 0]);
+  const R0 = Math.max(10, ...L.ring.map(q => Math.hypot(q[0] - c0[0], q[1] - c0[1]))), kk0 = 1 - 0.8 / R0;
+  const ring = L.ring.map(q => [c0[0] + (q[0] - c0[0]) * kk0, c0[1] + (q[1] - c0[1]) * kk0]), n = ring.length, i = L.edge;
   const p = ring[i], q = ring[(i + 1) % n], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
   if (len < 2 * half + 4) return { barrier: fence(ring, height), road: () => null, pillars: [] };
   const pl = L.loc(p), ql = L.loc(q), da = ql[0] - pl[0];

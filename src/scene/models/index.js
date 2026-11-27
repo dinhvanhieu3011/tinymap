@@ -3,7 +3,8 @@
 //     lot: { key, kind, state: 'built'|'demo', ring /* mét cục bộ, CCW */, areaM2, params, spec, roofs /* khối mái ảnh, mét */ }
 //     ctx: { seed, specs /* songkhoai-specs.json */ }
 // Mỗi mẫu một file trong thư mục này, hàm thuần, không đụng THREE. Lô 'demo' được tô trắng ở applyDemo (không trong mẫu).
-import { DEMO_COLOR, empty } from './kit.js';
+import { DEMO_COLOR, DEMO_GROUND, BUILT_EDGE, empty } from './kit.js';
+import { pointInPolygon } from '../../geo.js';
 import { placeholder } from './placeholder.js';
 import { factory } from './factory.js';
 import { cayxanh } from './cayxanh.js';
@@ -17,9 +18,26 @@ import { trambom } from './trambom.js';
 // Mọi kind đã có mẫu riêng; kind lạ rơi về placeholder (khối theo mật độ) trong buildLot.
 export const MODELS = { factory, cayxanh, dichvu, xlnt, capnuoc, tba110, trambom, vanphong };
 
-/** Tô trắng sa bàn cho lô chưa xây: mọi khối một màu, cây và nước giữ nguyên. */
+/** Lô chưa xây: mọi khối trắng sa bàn, nền (cỏ, bê tông, sỏi) một màu xám ngà; cây và nước giữ nguyên. */
 export function applyDemo(out) {
   for (const b of out.buildings) { b.color = DEMO_COLOR; b.roofColor = DEMO_COLOR; b.demo = true; }
+  for (const g of out.greens) if (g.kind !== 'wood' && g.kind !== 'park') g.color = DEMO_GROUND;
+  return out;
+}
+
+/** Lô đã xây: viền màu quanh lô (dải phẳng mảnh) để nhận ra từ xa. */
+function builtEdge(lot) {
+  const ring = lot.ring, n = ring.length, w = 1.6, out = [];
+  for (let i = 0; i < n; i++) {
+    const a = ring[i], b = ring[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 0.5) continue;
+    const ux = -(b[1] - a[1]) / L, uy = (b[0] - a[0]) / L; // pháp tuyến trái = hướng vào trong với vòng CCW
+    // lùi 0,05 m khỏi mép và co hai đầu theo cạnh (đỉnh nhọn): đỉnh nằm đúng trên ranh bị coi là ngoài lô
+    const tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L, e = Math.min(w * 3, L / 4);
+    const at = (p, s, d) => [p[0] + tx * s + ux * d, p[1] + ty * s + uy * d];
+    const q = [at(a, e, 0.05), at(b, -e, 0.05), at(b, -e, w), at(a, e, w)];
+    if (q.every(([x, y]) => pointInPolygon(x, y, [ring]))) out.push({ kind: 'plaza', color: BUILT_EDGE, rings: [q] });
+  }
   return out;
 }
 
@@ -29,7 +47,9 @@ export function buildLot(lot, ctx) {
   let out;
   try { out = { ...empty(), ...fn(lot, ctx) }; } catch (e) { console.warn('Mẫu lỗi', lot.kind, lot.key, e); out = empty(); }
   for (const b of out.buildings) b.lot ??= lot.key;
-  return lot.state === 'demo' ? applyDemo(out) : out;
+  if (lot.state === 'demo') return applyDemo(out);
+  out.greens.push(...builtEdge(lot));
+  return out;
 }
 
 /** Dựng mọi lô, gộp kết quả. */

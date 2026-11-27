@@ -101,11 +101,15 @@ export function gateOf(lot, f, r, width = 10) {
 
 /** Hàng rào quanh lô, hở ở cổng. */
 export function fenceGap(lot, g, height = 2.2) {
-  const R = lot.ring, n = R.length;
+  // co ~0,8 m vào trong ranh: hai lô kề nhau không có hai hàng rào trùng một đường (nhấp nháy), đỉnh không nằm trên ranh
+  const c = lot.ring.reduce((s, q) => [s[0] + q[0] / lot.ring.length, s[1] + q[1] / lot.ring.length], [0, 0]);
+  const R0 = Math.max(10, ...lot.ring.map(q => Math.hypot(q[0] - c[0], q[1] - c[1]))), k0 = 1 - 0.8 / R0;
+  const shrink = q => [c[0] + (q[0] - c[0]) * k0, c[1] + (q[1] - c[1]) * k0];
+  const R = lot.ring.map(shrink), n = R.length;
   if (!g) return { kind: 'fence', height, pts: [...R, R[0]] };
-  const pts = [g.G1];
+  const pts = [shrink(g.G1)];
   for (let k = 1; k <= n; k++) pts.push(R[(g.i + k) % n]);
-  pts.push(g.G0);
+  pts.push(shrink(g.G0));
   return { kind: 'fence', height, pts };
 }
 

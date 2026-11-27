@@ -3,7 +3,9 @@
 import { ensureCCW, ensureCW, ringArea, ringCentroid, bboxOf, hashSeed, orientedRect } from '../../geo.js';
 
 export const FLOOR_H = 3.2;
-export const DEMO_COLOR = '#f2f1ec'; // trắng sa bàn cho lô chưa xây
+export const DEMO_COLOR = '#f2f1ec';        // trắng sa bàn cho công trình của lô chưa xây
+export const DEMO_GROUND = '#dcdad3';       // nền lô chưa xây (cỏ, bê tông, sỏi): một màu xám ngà như mô hình
+export const BUILT_EDGE = '#1f9d63';        // viền lô đã xây
 
 /** Khung trục của lô: tâm c, trục dài u, trục ngắn v (đơn vị), nửa chiều dài lu/2, lv/2. null nếu lô suy biến. */
 export function frame(ring) {
