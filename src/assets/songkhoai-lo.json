@@ -1,101 +1,242 @@
 {
- "_readme": "Bảng hiện trạng lô KCN Sông Khoai. state: built|demo (thiếu = demo). kind: mẫu (thiếu = theo mã lô và QĐ 1/500). spec: khoá trong songkhoai-specs.json. density (cây xanh): thua|kin. evidence: nguồn bằng chứng. Sửa tay file này khi có thông tin mới.",
+ "_readme": "Bảng hiện trạng lô KCN Sông Khoai. state: built|demo (thiếu = demo). kind: mẫu (thiếu = theo mã lô và QĐ 1/500). spec: khoá trong songkhoai-specs.json. density (cây xanh): thua|kin. evidence: nguồn bằng chứng. Sửa tay file này khi có thông tin mới. uncertain: lô chưa đủ bằng chứng để đánh dấu built (ghi lý do); cập nhật khi có ảnh/dữ liệu mới. Lập ngày 2026-11-28 từ ảnh drone 05/2026, VR360 10/2025, vệ tinh Esri 01/2025–01/2026.",
  "lots": {
+  "CC-01": {
+   "state": "built",
+   "kind": "vanphong",
+   "evidence": [
+    "vr360:Ảnh 3",
+    "leaflet:2026-p16"
+   ],
+   "note": "Văn phòng Amata: toà nhà khung xanh có mái vườn, bãi cỏ, chữ AMATA HA LONG bằng cây, mái che bãi xe dài; vị trí khớp chấm 'Văn phòng Amata' trên tờ rơi; chắc chắn."
+  },
+  "CN-M-01": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 7",
+    "sat:esri-2025-01"
+   ],
+   "note": "Xưởng mái trắng chiếm gần trọn lô, bãi xe phía Nam; chắc chắn."
+  },
+  "CN-M-02": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 2",
+    "vr360:Ảnh 7",
+    "sat:esri-2025-01"
+   ],
+   "note": "Dải nhà phụ, khối kỹ thuật ở mép Tây và phần đầu xưởng lớn lấn sang từ CN-S-02; chắc chắn có công trình."
+  },
   "CN-M-04": {
    "state": "built",
    "evidence": [
-    "map:roof (ảnh bản đồ tour VR360 10/2025)"
+    "vr360:Ảnh 4",
+    "sat:esri-2025-10",
+    "map:roof"
    ],
-   "note": "Gợi ý tự động từ khối mái; cần đối chiếu ảnh 360, video, drone (đợt C)."
+   "note": "Xưởng mái trắng ở nửa Đông lô, nửa Tây còn đất trống; chắc chắn."
+  },
+  "CN-M-06": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 1",
+    "sat:esri-2025-10"
+   ],
+   "note": "Xưởng mái trắng hai nhịp và dãy nhà phụ phía Nam; chắc chắn."
   },
   "CN-M-08": {
    "state": "built",
    "evidence": [
-    "map:roof (ảnh bản đồ tour VR360 10/2025)"
+    "vr360:Ảnh 6",
+    "sat:esri-2025-10",
+    "map:roof"
    ],
-   "note": "Gợi ý tự động từ khối mái; cần đối chiếu ảnh 360, video, drone (đợt C)."
+   "note": "Khối nhà nhiều tầng mặt trắng, cửa sổ, đã gần xong 10/2025 (Ảnh 6 mặt l); khá chắc."
+  },
+  "CN-S-01": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 7",
+    "sat:esri-2025-01"
+   ],
+   "note": "Hai nhà xưởng nhỏ mái trắng; chắc chắn."
+  },
+  "CN-S-02": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 2",
+    "sat:esri-2025-01"
+   ],
+   "note": "Xưởng mái trắng lớn (đã có từ 01/2025), bãi xe, nhà bảo vệ; chắc chắn."
+  },
+  "CN-S-03": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 2",
+    "sat:esri-2025-01"
+   ],
+   "note": "Xưởng mái trắng lớn; chắc chắn."
+  },
+  "CN-S-04": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 4",
+    "sat:esri-2025-10"
+   ],
+   "note": "Xưởng mái trắng và nhà phụ nhỏ; chắc chắn."
+  },
+  "CN-S-13": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 4",
+    "sat:esri-2025-01"
+   ],
+   "note": "Nửa Bắc của một xưởng dài trải qua CN-S-13 và CN-S-15; chắc chắn."
+  },
+  "CN-S-14": {
+   "state": "built",
+   "evidence": [
+    "sat:esri-2025-10",
+    "map:roof"
+   ],
+   "note": "Nhà mái xanh lá cạnh đường và phần Tây khối nhà của CN-M-08 lấn ranh; mức trung bình."
+  },
+  "CN-S-15": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 4",
+    "sat:esri-2025-01"
+   ],
+   "note": "Nửa Nam của xưởng dài chung với CN-S-13; chắc chắn."
+  },
+  "CN-XL-05": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 2",
+    "vr360:Ảnh 3",
+    "drone:2026-05",
+    "sat:esri-2025-10"
+   ],
+   "note": "10/2025: xưởng mái lớn đã lợp ở phần Đông Bắc lô (Ảnh 2) và móng, khung xưởng ở góc Đông Nam (Ảnh 3, vệ tinh 10/2025); 05/2026 drone thấy xưởng hoàn thiện cạnh kênh; phần Tây lô vẫn trống. Khá chắc, ranh xưởng trên lô cần vẽ lại (map.png không có khối mái)."
   },
   "CN-XL-06": {
    "state": "built",
    "evidence": [
-    "map:roof (ảnh bản đồ tour VR360 10/2025)"
+    "vr360:Ảnh 5",
+    "vr360:Ảnh 9",
+    "drone:2026-05",
+    "sat:esri-2025-10",
+    "map:roof"
    ],
-   "note": "Gợi ý tự động từ khối mái; cần đối chiếu ảnh 360, video, drone (đợt C)."
+   "note": "Tổ hợp nhà máy lớn: 2 xưởng chính mái trắng, các khối kỹ thuật, trạm xử lý nước thải nội bộ, vườn hoa tròn và bãi cỏ ở góc Nam; chắc chắn."
   },
   "CN-XL-09": {
    "state": "built",
    "evidence": [
-    "map:roof (ảnh bản đồ tour VR360 10/2025)"
+    "vr360:Ảnh 1",
+    "vr360:Ảnh 9",
+    "sat:esri-2025-10",
+    "map:roof"
    ],
-   "note": "Gợi ý tự động từ khối mái; cần đối chiếu ảnh 360, video, drone (đợt C)."
+   "note": "Một xưởng lớn mái trắng có bãi xe bao quanh, khối phụ nhỏ ở góc Tây; chắc chắn."
+  },
+  "CN-XL-10": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 8",
+    "drone:2026-05",
+    "sat:esri-2025-10",
+    "map:roof"
+   ],
+   "note": "Hai xưởng lớn liền nhau ở nửa Đông và một xưởng ở giữa lô (10/2025); nửa Tây lô còn bãi trống; chắc chắn."
   },
   "CN-XL-11": {
    "state": "built",
    "evidence": [
-    "map:roof (ảnh bản đồ tour VR360 10/2025)"
+    "drone:2026-05",
+    "vr360:Ảnh 3",
+    "vr360:Ảnh 4",
+    "sat:esri-2025-10",
+    "map:roof"
    ],
-   "note": "Gợi ý tự động từ khối mái; cần đối chiếu ảnh 360, video, drone (đợt C)."
+   "note": "Tổ hợp nhà máy: xưởng chính, khối bồn khí, dãy 6 mái che bãi xe sát kênh, nhiều xưởng phụ và trạm xử lý nước thải nội bộ ở góc Nam; chắc chắn."
+  },
+  "HT-01": {
+   "state": "built",
+   "evidence": [
+    "drone:2026-05:lu.jpg",
+    "vr360:Ảnh 6",
+    "sat:esri-2025-10",
+    "leaflet:2026-p16",
+    "hatang:Trạm XLNT số 1",
+    "qd1500"
+   ],
+   "note": "Trạm XLNT số 1: 3 bể lắng tròn có cầu gạt, bể hiếu khí, bể chứa, nhà điều hành mái xanh, hồ sự cố phía Đông lô; chắc chắn."
+  },
+  "HT-02": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 1",
+    "sat:esri-2025-10",
+    "leaflet:2026-p16",
+    "hatang:Trạm xử lý nước cấp",
+    "qd1500"
+   ],
+   "note": "Trạm xử lý nước (cấp) số 1: cụm bể lọc, bể lắng, nhà bơm, nhà điều hành; hồ nước thô nằm ngay phía Bắc trên lô CX-14; chắc chắn."
   },
   "HT-06": {
    "state": "built",
+   "kind": "tba110",
+   "spec": "tba110-amata2",
    "evidence": [
     "gpxd:Amata-2-GPXD.pdf",
+    "vr360:Ảnh 9",
+    "sat:esri-2025-10",
+    "hatang:TBA 110/2KV Amata 2",
     "map:roof"
    ],
-   "note": "Kích thước theo GPXD; vị trí hạng mục ước lượng.",
-   "kind": "tba110",
-   "spec": "tba110-amata2"
+   "note": "TBA 110 kV Amata 2: sân thiết bị 2 khu, nhà điều hành 2 tầng, bãi xe, nhà bảo vệ, chữ TBA 110KV AMATA bằng cây; chắc chắn."
+  },
+  "HT-07": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 6",
+    "sat:esri-2025-10",
+    "qd1500"
+   ],
+   "note": "Module XLNT thứ hai: 1 bể lắng tròn, cụm bể chữ nhật, hồ lớn và sân cỏ nhỏ góc Tây Bắc; QĐ điều chỉnh bổ sung XLNT tại HT-07; khá chắc."
+  },
+  "HT-08": {
+   "state": "built",
+   "evidence": [
+    "vr360:Ảnh 12",
+    "sat:esri-2025-10",
+    "leaflet:2026-p16",
+    "hatang:TBA 110/2KV Amata 1",
+    "qd1500"
+   ],
+   "note": "TBA 110 kV Amata 1: sân thiết bị có hàng rào, nhà điều hành mái đỏ ở đầu Bắc lô, đường dây 110 kV đi vào; chắc chắn."
   }
  },
+ "uncertain": [
+  "CN-L-03: 10/2025 đang thi công (cốp pha, khung thép, Ảnh 2 nadir); chưa có ảnh sau đó, có thể đã xong trước 05/2026.",
+  "CN-L-11: 01/2026 (vệ tinh) là khối bê tông nhiều tầng đang dựng, chưa lợp mái; chưa rõ đã xong chưa.",
+  "CN-L-12: 01/2026 (vệ tinh) xưởng lớn đang lợp mái dở; gần xong nhưng chưa có ảnh xác nhận.",
+  "CN-M-13: 01/2026 (vệ tinh) xưởng mái trắng đã lợp xong, nhưng cả công trường CN-M-12..CN-L-13 còn thi công; nghiêng về built, cần drone hoặc ảnh mới.",
+  "CN-L-13: 01/2026 chỉ có nền bê tông và bãi; chưa có nhà.",
+  "CN-M-12, CN-L-06, CN-L-07: lán trại, kho tạm của nhà thầu (mái xanh dương), không phải xưởng; để demo.",
+  "CN-S-05, CN-S-06, CN-L-04: vệ tinh 01/2025 trống; Ảnh 2 (10/2025) thấy một nhà dài đang dựng gần làng, không xác định được lô; khối mái 2567 m² trên CN-L-04 ở map.png là lán công trường.",
+  "CN-M-05: bảng cũ có khối mái 3597 m² nhưng vệ tinh 10/2025 chỉ thấy đất trống (khối mái là phần nhà của CN-M-06); để demo.",
+  "CN-S-86: sân bóng cỏ nhân tạo và bãi cỏ, không có xưởng; nếu muốn thể hiện cần kind riêng.",
+  "HT-05: songkhoai-hatang ghi 'TBA 110/22KV' tại lô này, còn QĐ 1/500 ghi trạm cấp nước; ảnh 01/2025 chưa có công trình, TBA 110 kV hiện hữu nằm ngoài ranh phía Đông.",
+  "HT-03, HT-04: ảnh 06/2025 và Ảnh 13, 14 (10/2025) chỉ có cây bụi, ao; chưa xây (Trạm XLNT số 2 và trạm cấp nước số 2 theo hatang).",
+  "CN-M-07, CN-S-10, CN-S-11, CN-S-12: trống ở vệ tinh 01/2025 và Ảnh 4 (10/2025); không có ảnh drone 05/2026 vùng này.",
+  "CX-10: hồ điều hoà lớn phía Nam HT-06 (khớp ảnh 'Đê chống lũ 2' trên tờ rơi). Góc Đông Nam hồ có nhà trạm bơm và cửa xả ra sông, cạnh đó có giàn pin mặt trời (sat:esri-2025-10). Đây là trạm bơm tiêu thật, nhưng không trùng điểm trạm bơm chuyển bậc nào trong hatang; nên đặt mẫu trambom theo toạ độ ~[106.8108, 20.9728], không đổi kind cả lô.",
+  "Trạm bơm chuyển bậc (hatang TB1..TB11) đều nằm trên lô CX/CD dọc kênh. Ảnh chỉ thấy nhà trạm nhỏ ở TB4 (cạnh Ảnh 4) và cụm bể nhỏ ở mép Bắc CN-XL-07 gần TB6 (Ảnh 1). Các điểm còn lại chưa thấy công trình; giữ mẫu trambom theo toạ độ hatang.",
+  "Đê chống lũ: tờ rơi trang 16 có 2 vị trí. Đê 1 ở bờ sông góc Tây Bắc (gần CN-L-01, có nhà trạm bơm trắng). Đê 2 là bờ hồ điều hoà CX-10 cùng tuyến đường đê dọc sông phía Nam cụm Tây. Không thuộc lô CN/HT nào.",
+  "CX-14: hồ nước thô của trạm cấp nước số 1 (HT-02), có tháp lấy nước; không phải cây xanh. Nên dựng như mặt nước."
+ ],
  "roofs": {
-  "CN-L-04": [
-   [
-    [
-     106.809788,
-     20.987472
-    ],
-    [
-     106.810476,
-     20.987901
-    ],
-    [
-     106.810316,
-     20.988124
-    ],
-    [
-     106.809628,
-     20.987696
-    ],
-    [
-     106.809788,
-     20.987472
-    ]
-   ]
-  ],
-  "CN-M-05": [
-   [
-    [
-     106.81586,
-     20.982561
-    ],
-    [
-     106.815665,
-     20.98188
-    ],
-    [
-     106.816093,
-     20.981774
-    ],
-    [
-     106.816287,
-     20.982454
-    ],
-    [
-     106.81586,
-     20.982561
-    ]
-   ]
-  ],
   "CN-XL-11": [
    [
     [
