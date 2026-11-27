@@ -22,6 +22,15 @@ Các điểm dưới đây khác spec. Plan này theo dữ liệu thật. Cập 
 4. **Camera giả.** `cameraIds()` (`src/twin/sim.js:170-174`) trả về 12 camera `C-01..C-12` khi `sites.cameras` rỗng. Sông Khoai không có camera thật, nên bản sao phải trả về `[]`. Nếu không, HUD báo "12 camera" giả, trái với yêu cầu "Chưa có dữ liệu".
 5. **Số "245 lô"** là số feature. Số lô thật là số khoá riêng sau khi gộp (`collectLots`, `src/twin/sim.js:97`). Script build in cả hai.
 6. **Trạng thái WMS đang chưa commit.** Lúc lập plan, `git status` còn: `index.html` và `src/main.js` đã sửa từ trước khi bắt đầu công việc này (M ngay từ đầu phiên, không phải của công việc WMS), cộng với phần WMS đã thêm. Xem Task 0.
+7. **Ranh giới đã rõ, không cần hỏi.** Ba bảng `qhpk_kcn_amata_ranhgioiquyhoach_a`, `qhpk_kcnsongkhoai1_ranhgioiquyhoach`, `ranhgioiquyhoach_a84` gần như trùng nhau: cùng 4 polygon, 6,87 km², lệch < 1 m. Dùng bảng đầu. Ranh giới là **MultiPolygon 4 mảnh rời** (3,07 + 3,04 + 0,53 + 0,23 km²). Không được làm như nút Phú Hà (`b.coordinates[0][0]`, chỉ lấy mảnh đầu). Dựng khu bằng `planOutline(lu.features)` như nút `#luWhole` (`src/main.js:501-509`). Giới hạn `MAX_KM2_PLAN = 40` đủ.
+8. **Báo khói không phụ thuộc `sites.smoke`.** `security()` (`src/twin/sim.js:269-276`) sinh cảnh báo khói 40% số ngày ở một lô đang chạy, bất kể có đầu báo hay không. Để trống `smoke` thì HUD hiện "Đang giám sát 0" nhưng vẫn có cảnh báo đỏ "Báo khói tại lô …". Bản sao phải tắt khói khi `sites.smoke` rỗng.
+9. **`snapshot().lots` là object theo mã lô**, chỉ có `powerMW, workers, co2tDay, status` (`src/twin/sim.js:292-296`). Không có `length`, không có `leasable`. Mảng lô có `leasable` là getter `sim.lots` (`src/twin/sim.js:331`).
+10. **CSS của bản sao không được nạp.** `main.js:3` chỉ import `./twin/hud.css`. Class trùng nên HUD vẫn đúng kiểu, nhưng CSS mới thêm vào `src/twin-songkhoai/hud.css` (nhãn GIẢ LẬP) sẽ không có. Phải import thêm trong `main.js`.
+11. **`replacePhuHa` gắn cứng `PRESETS.phuha`** (`src/main.js:216`). Nếu truyền làm `onReplace` cho twin Sông Khoai, nhập JSON ở editor Sông Khoai sẽ dựng lại theo preset Phú Hà. Cần `replacePlan(rec)` dùng `PRESETS[rec.id]`.
+12. **"Chưa có dữ liệu" chưa có ở đâu.** Với danh sách rỗng, HUD hiện `0/0` camera, danh sách cổng rỗng, và "Bãi đỗ 72% còn trống" (vẫn tính từ sim dù không có bãi). Spec yêu cầu hiện "Chưa có dữ liệu". Task 8 xử lý.
+13. **Thiếu TBA/XLNT thì module mất nội dung.** Năng lượng theo TBA lấy `infra.points` có `t === 'tba'` (`sim.js:194`), Tự chạy bay tới TBA tải cao nhất (`tour.js:10-11`), ghim XLNT lấy `t === 'xlnt'` (`index.js:116`). Task 1 phải ánh xạ được ít nhất `tba` và `xlnt`, nếu không phải báo lại.
+14. **Hạ tầng trùng giữa quy hoạch và hiện trạng.** Nhóm 632 "Hiện trạng hạ tầng kỹ thuật" trùng loại với các nhóm quy hoạch (vd. thoát nước mưa: `qhpk_cbkt_mangluoithoatnuocmua_84` 844 đoạn và `qhpk_kcnsongkhoai_hthtkt_mangluoithoatnuocmua_l84` 281 đoạn). Đưa cả hai vào 3D sẽ vẽ chồng. Lô lấy theo quy hoạch, nên hạ tầng cũng lấy **quy hoạch**, bỏ nhóm 632.
+15. **Thiếu đường quy hoạch.** Phú Hà truyền `phuha.roads` (có `dorongld`, `logioi`…) vào `fromGeoJSON` để dựng đường. Plan cũ truyền `[]` cho Sông Khoai, cảnh 3D sẽ không có đường quy hoạch. Task 1 khảo sát thêm `qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l`, Task 3 xuất `roads`.
 
 ---
 
@@ -57,7 +66,11 @@ Các điểm dưới đây khác spec. Plan này theo dữ liệu thật. Cập 
 
 Run: `git diff -- index.html src/main.js src/styles.css`
 
-Expected: có hunk không thuộc WMS (lúc lập plan `src/main.js` có 10 dòng xoá từ trước khi bắt đầu công việc này). Các hunk đó **không được commit** nếu chưa có xác nhận của người dùng.
+Expected: có hunk không thuộc WMS. Lúc rà plan đã thấy, có từ trước khi bắt đầu công việc này:
+- `index.html`: bỏ nút `#btnExample` ("Ví dụ Khương Thượng") và `#btnExampleQh` ("Ví dụ quy hoạch").
+- `src/main.js`: bỏ `import qhZip from './assets/QH03_SDD_84.zip'`, bỏ handler 2 nút trên; khi mở trang tự bấm `#btnExamplePh` thay cho `build()`.
+
+Các hunk đó **không được commit** nếu chưa có xác nhận của người dùng.
 
 - [ ] **Step 2: Hỏi người dùng** trước khi commit hunk không thuộc WMS. Không tự commit.
 
@@ -94,7 +107,7 @@ from psycopg2 import sql
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CFG = json.loads((ROOT / "src/assets/songkhoai-twin.json").read_text(encoding="utf-8"))
-SKIP_GROUPS = {621, 623, 626}  # ranh giới, sử dụng đất, kiến trúc cảnh quan: không phải hạ tầng
+SKIP_GROUPS = {621, 623, 626, 632}  # ranh giới, sử dụng đất, kiến trúc cảnh quan; 632 = hiện trạng, trùng với quy hoạch
 
 def main():
     pw = os.environ.get("SK_DB_PASSWORD")
@@ -130,11 +143,25 @@ if __name__ == "__main__":
 
 Run: `SK_DB_PASSWORD='<mật khẩu>' python -X utf8 scripts/survey_songkhoai_attrs.py > docs/twin-songkhoai-hatang-attrs.md`
 
-Expected: bảng markdown có dòng cho mọi cột của 40 bảng hạ tầng (43 trừ 3 bảng ranh giới/sử dụng đất đã loại). Nếu một bảng trả về 0 dòng thì ghi chú trong file.
+Expected: bảng markdown có dòng cho mọi cột của 30 bảng (43 có trong DB, trừ 3 bảng ranh giới/sử dụng đất và 10 bảng hiện trạng nhóm 632). Nếu một bảng trả về 0 dòng thì ghi chú trong file.
 
 - [ ] **Step 3: Đọc kết quả, lập bảng ánh xạ**
 
 Ghi vào đầu `docs/twin-songkhoai-hatang-attrs.md` một bảng ánh xạ `bảng → t (loại), p (tên), d (đường kính nếu có)` cho từng bảng. Các giá trị `t` phải thuộc tập dùng bởi `src/scene/utilities.js`: `ke, mua, capnuoc, bovia, thai, dien, thongtin, chieusang, dienkhong` (đường) và `ga, cuuhoa, cuaxa, rmu, tucap, tba, anten, trambom, xlnt, ctr, bechua` (điểm). Bảng không khớp loại nào thì không đưa vào hạ tầng, ghi lý do.
+
+Điều kiện bắt buộc của bảng ánh xạ:
+- Có ít nhất một nguồn điểm ra `t = 'tba'` (ứng viên: `qhpk_kcn_amata_qhcongtrinhcapdien_p`, 57 điểm, lọc theo cột loại công trình) và một nguồn ra `t = 'xlnt'` (ứng viên: `qhpk_tnt_congtrinhtntvavsmt_84`, 68 điểm). Nếu thuộc tính không phân biệt được trạm biến áp / trạm xử lý, **dừng và báo lại**: module Năng lượng, Môi trường và Tự chạy sẽ thiếu nội dung.
+- Ghi rõ cột nào lọc, giá trị nào (vd. `loaicongtrinh = 'Trạm biến áp'`), vì Task 3 lọc theo đúng điều kiện đó.
+
+- [ ] **Step 3b: Khảo sát cột đường quy hoạch**
+
+Chạy thêm cho bảng đường (không nằm trong vòng lặp trên vì nhóm 625 là giao thông, vẫn được quét; kiểm lại riêng):
+
+```bash
+SK_DB_PASSWORD='<mật khẩu>' python -X utf8 -c "import psycopg2,os;c=psycopg2.connect(host='14.225.11.8',port=5432,user='postgres',password=os.environ['SK_DB_PASSWORD'],dbname='kcnsongkhoai');cur=c.cursor();cur.execute(\"select column_name from information_schema.columns where table_schema='geogis' and table_name='qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l'\");print([r[0] for r in cur.fetchall()])"
+```
+
+So với thuộc tính đường Phú Hà (`ten, phanloai, matcat, dorongld, dorongvh, daiphancac, logioi`, xem `src/assets/phuha.json` mục `roads`). Ghi vào `docs/twin-songkhoai-hatang-attrs.md` cột nào tương ứng. Nếu không có cột độ rộng, ghi rõ: đường sẽ dựng theo độ rộng mặc định.
 
 - [ ] **Step 4: Commit**
 
@@ -149,7 +176,7 @@ git commit -m "docs(songkhoai): khảo sát thuộc tính hạ tầng và bảng
 
 **Files:**
 - Create: `scripts/songkhoai_keys.py`
-- Test: `test/songkhoai-keys.test.mjs` (gọi Python qua `child_process`, theo cách `npm test` chạy được)
+- Test: `scripts/test_songkhoai_keys.py` (Python `unittest`, không nằm trong `npm test`; JSON đầu ra được kiểm bằng Node ở Task 4)
 
 Đây là phần sinh mã, phải tách khỏi DB để test được.
 
@@ -293,11 +320,17 @@ OUT_SITES = ROOT / "src/assets/songkhoai-sites.json"
 OUT_HT = ROOT / "src/assets/songkhoai-hatang.json"
 WFS = "https://geo3.cgis.asia/geoserver/wfs"
 LOT_LAYER = "kcnsongkhoai:qhpk_kcn_amata_qhchucnangsudungdat_a"
-BOUNDARY_TABLE = "qhpk_kcn_amata_ranhgioiquyhoach_a"  # chưa chốt, xem spec mục 3.3
+BOUNDARY_TABLE = "qhpk_kcn_amata_ranhgioiquyhoach_a"  # 3 bảng ranh giới trùng nhau (lệch < 1 m), xem mục Điều chỉnh 7
+ROADS_TABLE = "qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l"
 PREC = 5
 
-# Ánh xạ bảng -> (t, p) lấy từ docs/twin-songkhoai-hatang-attrs.md (Task 1). Điền sau khi khảo sát.
-HT_MAP = {}  # ví dụ: "qhpk_cbkt_mangluoithoatnuocmua_84": ("mua", "Đường ống thoát nước mưa")
+# Ánh xạ từ docs/twin-songkhoai-hatang-attrs.md (Task 1). Mỗi mục: (bảng, t, p, where hoặc None).
+# where là điều kiện SQL cố định (không lấy từ input ngoài), vd. "loaicongtrinh = 'Trạm biến áp'".
+# Một bảng có thể xuất hiện nhiều lần với where khác nhau (tách TBA khỏi công trình điện khác).
+HT_MAP = []  # Task 1 điền. Bắt buộc có ít nhất một mục t='tba' và một mục t='xlnt'.
+
+# Cột đường quy hoạch -> tên thuộc tính đường Phú Hà (Task 1 Step 3b). Cột không có thì bỏ khỏi dict.
+ROAD_COLS = {}  # vd. {"ten": "ten", "phanloai": "phanloai", "dorong": "dorongld"}
 
 def r(x):
     return round(float(x), PREC)
@@ -329,10 +362,28 @@ def build_lots():
                                    "generated": f["generated"]}})
     return out, len(water)
 
+def build_boundary(cur):
+    cur.execute(sql.SQL("select st_asgeojson(st_multi(st_union(st_buffer(geom, 0))), %s) from geogis.{}")
+                .format(sql.Identifier(BOUNDARY_TABLE)), (PREC,))
+    return json.loads(cur.fetchone()[0])  # MultiPolygon 4 mảnh, ~6,87 km²
+
+def build_roads(cur):
+    cols = list(ROAD_COLS)
+    sel = sql.SQL(", ").join([sql.SQL("st_asgeojson(geom, %s)")] + [sql.Identifier(c) for c in cols])
+    cur.execute(sql.SQL("select {} from geogis.{}").format(sel, sql.Identifier(ROADS_TABLE)), (PREC,))
+    out = []
+    for row in cur.fetchall():
+        props = {ROAD_COLS[c]: v for c, v in zip(cols, row[1:]) if v is not None}
+        out.append({"type": "Feature", "geometry": json.loads(row[0]), "properties": props})
+    return out
+
 def build_ht(cur):
     lines, points, ngam = [], [], []
-    for table, (t, p) in HT_MAP.items():
-        cur.execute(sql.SQL("select st_asgeojson(geom, %s) from geogis.{}").format(sql.Identifier(table)), (PREC,))
+    for table, t, p, where in HT_MAP:
+        q = sql.SQL("select st_asgeojson(geom, %s) from geogis.{}").format(sql.Identifier(table))
+        if where:
+            q = q + sql.SQL(" where ") + sql.SQL(where)
+        cur.execute(q, (PREC,))
         for (gj,) in cur.fetchall():
             g = json.loads(gj)
             if g["type"] in ("LineString", "MultiLineString"):
@@ -355,16 +406,23 @@ def main():
                             dbname="kcnsongkhoai", connect_timeout=15)
     cur = conn.cursor()
     ht = build_ht(cur)
+    boundary = build_boundary(cur)
+    roads = build_roads(cur)
     conn.close()
+    for t in ("tba", "xlnt"):
+        if not any(p["t"] == t for p in ht["points"]):
+            sys.exit(f"Thiếu điểm hạ tầng t='{t}': kiểm lại HT_MAP (Task 1)")
 
     sites = {
         "title": "KCN SÔNG KHOAI · DIGITAL TWIN",
         "name": "KCN Sông Khoai",
+        "boundary": boundary,
         "lots": {"type": "FeatureCollection", "features": lots},
+        "roads": roads,
         "gates": [], "cameras": [], "parking": [], "smoke": [],
-        "solarMWp": None,
         "stats": {"lotFeatures": len(lots), "lotKeys": len(set(keys)), "water": n_water,
-                  "generated": sum(1 for f in lots if f["properties"]["generated"])},
+                  "generated": sum(1 for f in lots if f["properties"]["generated"]),
+                  "roads": len(roads)},
     }
     OUT_SITES.write_text(json.dumps(sites, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     OUT_HT.write_text(json.dumps(ht, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -376,16 +434,18 @@ if __name__ == "__main__":
 ```
 
 Ghi chú bắt buộc đọc trước khi chạy:
-- `HT_MAP` đang rỗng. Phải điền từ Task 1, nếu không `hatang` sẽ rỗng.
-- Ranh giới chưa có trong script này. Thêm ở Task 5 khi người dùng chốt bảng. Không để chỗ giữ trong code.
+- `HT_MAP` và `ROAD_COLS` đang rỗng. Phải điền từ Task 1. `HT_MAP` rỗng thì script dừng ở kiểm `tba`/`xlnt`.
+- `where` trong `HT_MAP` ghép thẳng vào SQL. Chỉ dùng chuỗi hằng viết tay trong file này, không nhận từ ngoài.
+- Ranh giới: `st_union` gộp 4 hàng thành một MultiPolygon. Không dùng `coordinates[0][0]` khi dựng khu (chỉ lấy mảnh đầu).
+- `solarMWp` không có: không file nào trong `src/twin/` đọc trường này.
 - Trùng mã đã được kiểm trong `assign_keys` (Task 2), không kiểm lại ở đây.
 - Mã lô trùng giữa các feature (cùng `kyhieu`, nhiều mảnh) là bình thường: `collectLots` gộp theo khoá. `lotKeys` trong stats đo số khoá, `lotFeatures` đo số feature.
 - Dung lượng: `st_asgeojson(geom, 5)` làm tròn 5 chữ số. Lô dùng `wfs_lots()` gọi WFS đầy đủ (không dùng `propertyName`, vì cần geometry).
 
-- [ ] **Step 2: Sửa ba điểm trên, rồi chạy**
+- [ ] **Step 2: Điền `HT_MAP` từ Task 1, rồi chạy**
 
 Run: `SK_DB_PASSWORD='<mật khẩu>' python -X utf8 scripts/build_songkhoai_data.py`
-Expected: in `{"lotFeatures": 245, "lotKeys": <n>, "water": 48, "generated": 108}` (`lotFeatures` phải là 245. Nếu khác, dừng và báo lại), và `hatang: lines=… points=…` với số > 0.
+Expected: in `{"lotFeatures": 245, "lotKeys": <n>, "water": 48, "generated": 108, "roads": <n>}` (`lotFeatures` phải là 245. Nếu khác, dừng và báo lại), và `hatang: lines=… points=…` với số > 0.
 
 - [ ] **Step 3: Commit**
 
@@ -442,12 +502,24 @@ test('hạ tầng có đường và điểm, toạ độ nằm trong khung khu',
     assert.ok(p.c[0] >= x0 && p.c[0] <= x1 && p.c[1] >= y0 && p.c[1] <= y1, `ngoài khung: ${p.c}`);
   }
 });
+
+test('có trạm biến áp và trạm XLNT (module Năng lượng, Môi trường, Tự chạy cần)', () => {
+  assert.ok(ht.points.some(p => p.t === 'tba'), 'thiếu tba');
+  assert.ok(ht.points.some(p => p.t === 'xlnt'), 'thiếu xlnt');
+});
+
+test('ranh giới là MultiPolygon 4 mảnh', () => {
+  assert.equal(sites.boundary.type, 'MultiPolygon');
+  assert.equal(sites.boundary.coordinates.length, 4);
+});
 ```
 
 - [ ] **Step 2: Chạy**
 
 Run: `node --test test/songkhoai-data.test.mjs`
-Expected: PASS 4 test. Nếu test "245 feature" fail, không sửa test. Quay lại Task 3.
+Expected: PASS 6 test. Nếu test "245 feature" fail, không sửa test. Quay lại Task 3.
+
+Lưu ý: test này đọc file sinh ra, nên `npm test` (`node --test "test/*.test.mjs"`) sẽ fail nếu chưa chạy Task 3. Thứ tự task bảo đảm điều đó.
 
 - [ ] **Step 3: Commit**
 
@@ -458,28 +530,9 @@ git commit -m "test(songkhoai): kiểm dữ liệu lô và hạ tầng sinh ra"
 
 ---
 
-### Task 5: Chốt ranh giới khu
+### Task 5: (Đã bỏ) Ranh giới khu
 
-Đây là quyết định của người dùng. Spec mục 9.1.
-
-- [ ] **Step 1: Hỏi người dùng** chọn một trong hai:
-  - `qhpk_kcn_amata_ranhgioiquyhoach_a` (4 polygon, mặc định)
-  - `qhpk_kcnsongkhoai1_ranhgioiquyhoach` (chưa kiểm tra)
-
-- [ ] **Step 2: Nếu chọn bảng thứ hai**, kiểm số polygon và bbox trước khi dùng:
-
-```bash
-SK_DB_PASSWORD='<mật khẩu>' python -X utf8 -c "import psycopg2,os;c=psycopg2.connect(host='14.225.11.8',port=5432,user='postgres',password=os.environ['SK_DB_PASSWORD'],dbname='kcnsongkhoai');cur=c.cursor();cur.execute('select count(*), st_astext(st_extent(geom)) from geogis.qhpk_kcnsongkhoai1_ranhgioiquyhoach');print(cur.fetchall())"
-```
-
-- [ ] **Step 3: Gán `BOUNDARY_TABLE`** trong `scripts/build_songkhoai_data.py`, thêm `boundary` (MultiPolygon, 5 số thập phân) vào `songkhoai-sites.json`. Chạy lại Task 3 để sinh lại.
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add scripts/build_songkhoai_data.py src/assets/songkhoai-sites.json
-git commit -m "feat(songkhoai): ranh giới khu từ <tên bảng đã chọn>"
-```
+Đã kiểm lúc rà plan: ba bảng ranh giới trùng nhau (4 polygon, 6,87 km², lệch < 1 m). Ranh giới sinh ở Task 3 (`build_boundary`). Không còn quyết định cần hỏi. Giữ số task để các tham chiếu không lệch.
 
 ---
 
@@ -511,27 +564,44 @@ const sites = JSON.parse(readFileSync(new URL('../src/assets/songkhoai-sites.jso
 const ht = JSON.parse(readFileSync(new URL('../src/assets/songkhoai-hatang.json', import.meta.url), 'utf8'));
 const features = fromGeoJSON(sites.name, sites.lots.features).features;
 
+const mk = () => makeSim({ features, keyField: 'kyhieu', infra: ht, sites, seed: 'songkhoai', field: 'phanloai' });
+const DAY = 24 * 3600e3, T0 = Date.UTC(2026, 10, 1);
+
 test('không có camera giả: camerasTotal = 0', () => {
-  const sim = makeSim({ features, keyField: 'kyhieu', infra: ht, sites, seed: 'songkhoai', field: 'phanloai' });
-  const snap = sim.snapshot(Date.UTC(2026, 10, 27, 5, 0));
+  const snap = mk().snapshot(Date.UTC(2026, 10, 27, 5, 0));
   assert.equal(snap.security.camerasTotal, 0);
   assert.equal(snap.security.camerasOnline, 0);
 });
 
-test('mô phỏng chạy được và có lô thuê', () => {
-  const sim = makeSim({ features, keyField: 'kyhieu', infra: ht, sites, seed: 'songkhoai', field: 'phanloai' });
+test('không có đầu báo khói thì không có cảnh báo khói, quét 30 ngày theo bước 10 phút', () => {
+  const sim = mk();
+  for (let t = T0; t < T0 + 30 * DAY; t += 10 * 60e3) assert.deepEqual(sim.snapshot(t).security.smoke, [], `khói lúc ${new Date(t).toISOString()}`);
+});
+
+test('mô phỏng chạy được, có lô cho thuê, lô CN có trạng thái', () => {
+  const sim = mk();
+  const lots = sim.lots;                               // mảng, có leasable (getter, sim.js:331)
+  assert.ok(lots.length > 0);
+  assert.ok(lots.some(l => l.leasable && l.key.startsWith('CN')));
   const snap = sim.snapshot(Date.UTC(2026, 10, 27, 5, 0));
-  assert.ok(snap.lots.length > 0);
-  assert.ok(snap.lots.some(l => l.leasable));
+  assert.ok(Object.keys(snap.lots).length > 0);        // snapshot.lots là object theo mã lô
+});
+
+test('lô phân loại đúng theo phanloai', () => {
+  const byKey = Object.fromEntries(mk().lots.map(l => [l.key, l.cat]));
+  const cn = Object.keys(byKey).find(k => k.startsWith('CN-'));
+  const cd = Object.keys(byKey).find(k => k.startsWith('CD-'));
+  assert.equal(byKey[cn], 'industrial');
+  assert.equal(byKey[cd], 'buffer');
 });
 ```
 
-Lưu ý: tên trường `snap.lots`, `l.leasable`, `snap.security` phải khớp với `sim.js`. Kiểm bằng `grep -n "snapshot" src/twin-songkhoai/sim.js` trước khi chạy, và sửa nếu tên khác.
+Các tên trường đã kiểm khi rà plan: `snapshot().security.{camerasTotal, camerasOnline, smoke}` (`sim.js:324`), `snapshot().lots` là object theo mã (`sim.js:292-296`), `sim.lots` là mảng có `key, cat, leasable` (`sim.js:139-140, 331`). `categorize` trả `industrial` cho "Đất sản xuất công nghiệp, kho bãi" và `buffer` cho "Đất cây xanh chuyên dụng" (đã chạy thử).
 
 - [ ] **Step 3: Chạy, thấy fail**
 
 Run: `node --test test/songkhoai-twin.test.mjs`
-Expected: FAIL `camerasTotal` = 12 (camera giả từ `cameraIds`).
+Expected: FAIL 2 test: `camerasTotal` = 12 (camera giả từ `cameraIds`) và có khói ở một số ngày (`security()` sinh khói 40% số ngày).
 
 - [ ] **Step 4: Sửa `cameraIds` trong bản sao**
 
@@ -546,10 +616,21 @@ function cameraIds(sites) {
 }
 ```
 
+- [ ] **Step 4b: Tắt khói khi không có đầu báo**
+
+Trong `src/twin-songkhoai/sim.js`, hàm `security(c, t)` (dòng 269-276), sửa dòng tính `smoke`:
+
+```js
+    const detectors = (sites?.smoke || []).length > 0;
+    const smoke = detectors && has && op.length && mins >= start && mins < start + 20 ? [op[pick % op.length]] : [];
+```
+
+Giữ nguyên các lời gọi `r()` phía trên (thứ tự rút số ngẫu nhiên không đổi, để khi có đầu báo thì kết quả cùng seed khớp với Phú Hà).
+
 - [ ] **Step 5: Chạy lại, phải pass**
 
 Run: `node --test test/songkhoai-twin.test.mjs`
-Expected: PASS 2 test.
+Expected: PASS 4 test.
 
 - [ ] **Step 6: Đổi comment đầu file**
 
@@ -563,7 +644,7 @@ Sửa dòng 1 `src/twin-songkhoai/index.js`:
 
 ```bash
 git add src/twin-songkhoai test/songkhoai-twin.test.mjs
-git commit -m "feat(songkhoai): bản sao module twin, không tạo camera giả"
+git commit -m "feat(songkhoai): bản sao module twin, không tạo camera và khói giả"
 ```
 
 ---
@@ -571,11 +652,15 @@ git commit -m "feat(songkhoai): bản sao module twin, không tạo camera giả
 ### Task 7: Nối vào `main.js`, theo quy hoạch đang nạp
 
 **Files:**
-- Modify: `src/main.js` (dòng 17-18 import, 191-196 PRESETS, 200-210 planRec, 243-250 startTwin, 419, 427, 881)
+- Modify: `index.html` (thêm nút `#btnExampleSK`)
+- Modify: `src/main.js` (import dòng 3 và 15-28, PRESETS 189-196, bản ghi 197-222, twin 243-269, loadLanduse 419-427, reimport 444-449, luRemove 518, build 715)
+- Test: `test/songkhoai-twin.test.mjs`
 
-Hiện tại `twin` chỉ dùng `phuha` (dòng 237 `canTwin`, 427 `exitTwin`, 881 `rec`). Cần thêm một nhánh cho `songkhoai`, không đổi hành vi Phú Hà.
+Mọi số dòng dưới đây là của `src/main.js` lúc rà plan (sau khi có phần WMS chưa commit). Nếu Task 0 làm lệch dòng, tìm theo nội dung trích dẫn, không theo số.
 
-- [ ] **Step 1: Viết test cho `planId`**
+Nguyên tắc: hành vi Phú Hà không đổi. Mọi chỗ hiện so sánh `=== 'phuha'` hoặc gọi thẳng module `./twin/` được chuyển sang tra theo id quy hoạch.
+
+- [ ] **Step 1: Test `planId` cho tên file Sông Khoai**
 
 Thêm vào `test/songkhoai-twin.test.mjs`:
 
@@ -590,20 +675,38 @@ test('tên file Sông Khoai ra mã songkhoai', () => {
 ```
 
 Run: `node --test test/songkhoai-twin.test.mjs`
-Expected: PASS (đã đúng từ trước, `planId` không đổi). Nếu fail thì sửa `planId`, nhưng phải kiểm `test/twin.test.mjs` vẫn pass.
+Expected: PASS (logic `planId` hiện có đã đúng). Đây là test giữ hành vi, không phải test đỏ trước.
 
-- [ ] **Step 2: Thêm preset và bản ghi theo mã**
+- [ ] **Step 2: Import dữ liệu, module twin, CSS**
 
-Trong `src/main.js`, sau `import skConfig ...` (dòng 27-28 hiện tại), thêm:
+Dòng 3, ngay sau `import './twin/hud.css';`, thêm:
+
+```js
+import './twin-songkhoai/hud.css'; // CSS riêng của bản sao (nhãn GIẢ LẬP, Task 8). Class trùng với twin/hud.css là chủ ý.
+```
+
+Sau `import { mountSongKhoai } from './songkhoai.js';` thêm:
 
 ```js
 import skSites from './assets/songkhoai-sites.json';
 import skHT from './assets/songkhoai-hatang.json';
 ```
 
-(Import module twin Sông Khoai ở Step 4, không ở đây.)
+Thay dòng 25 `import { enterTwin, exitTwin, twinActive } from './twin/index.js';` bằng:
 
-Thay `PRESETS` (dòng 191-196) bằng:
+```js
+import * as twinPh from './twin/index.js';
+import * as twinSk from './twin-songkhoai/index.js';
+const TWINS = { phuha: twinPh, songkhoai: twinSk };             // id quy hoạch -> module twin
+const twinActive = () => twinPh.twinActive() || twinSk.twinActive();
+const exitTwin = () => { twinPh.exitTwin(); twinSk.exitTwin(); }; // module nào đang chạy thì nó tự thoát
+```
+
+Giữ tên `exitTwin` và `twinActive` để các chỗ gọi ở dòng 219, 245, 518, 573, 715 không phải sửa. `exitTwin()` của module không chạy là no-op: kiểm `src/twin/index.js:284` (`export function exitTwin`) có `if (!active) return` ở đầu. Nếu không có, thêm vào **bản sao** và báo lại (không sửa `src/twin/`).
+
+- [ ] **Step 3: Preset Sông Khoai**
+
+Thay `PRESETS` (dòng 189-196) bằng:
 
 ```js
 const PRESETS = {
@@ -613,20 +716,20 @@ const PRESETS = {
     }), id: 'phuha', boundary: phuha.boundary,
   }),
   songkhoai: rec => ({
-    ...fromGeoJSON(skSites.name, rec.features, [], { utilities: skHT }),
-    id: 'songkhoai', boundary: skSites.boundary ?? null,
+    ...fromGeoJSON(skSites.name, rec.features, skSites.roads, { utilities: skHT }),
+    id: 'songkhoai', boundary: skSites.boundary,
   }),
 };
 ```
 
-Lưu ý: `fromGeoJSON` nhận `rec.features` dạng Feature có `geometry`, kiểm khớp với `songkhoai-sites.json` (`lots.features`). Trong `songkhoai` preset phải dùng `rec.features` = `skSites.lots.features`. Bản ghi mặc định của Sông Khoai tạo từ JSON này (xem bước 3).
+`fromGeoJSON(name, polygonFeatures, lines, extras)` (`src/landuse.js:112`): `rec.features` là Feature GeoJSON có `geometry`, giống `phuha.landuse`.
 
-- [ ] **Step 3: Bản ghi chỉnh tay riêng**
+- [ ] **Step 4: Bản ghi chỉnh tay theo id**
 
-Thay `phuhaRec` bằng hàm nhận id. Thay toàn bộ khối từ `let planRec = null;` đến hết `async function phuhaRec() {...}` bằng:
+Thay khối từ `let planRec = null;` (dòng 200) đến hết `async function phuhaRec() {...}` (dòng 210) bằng:
 
 ```js
-const planRecs = new Map(); // id -> bản ghi đang dùng (chung đối tượng với twin.rec)
+const planRecs = new Map(); // id quy hoạch -> bản ghi đang dùng (chung đối tượng với twin.rec): buildScene đọc overrides + catalog
 const SEED_RECS = {
   phuha: () => ({ id: 'phuha', name: phuha.name, keyField: 'kyhieu', features: phuha.landuse, field: 'kyhieu', overrides: {}, catalog: null, savedAt: Date.now() }),
   songkhoai: () => ({ id: 'songkhoai', name: skSites.name, keyField: 'kyhieu', features: skSites.lots.features, field: 'phanloai', overrides: {}, catalog: null, savedAt: Date.now() }),
@@ -644,87 +747,179 @@ async function planRec(id) {
 }
 ```
 
-Lưu ý: `field: 'phanloai'` cho Sông Khoai vì mã `kyhieu` đã sinh nhưng phân loại đúng nằm ở `phanloai` (xem `collectLots` / `categorize`). Kiểm `makeSim` đọc `rec.field` đúng.
+`field: 'phanloai'` cho Sông Khoai: `kyhieu` của Sông Khoai là mã (`CN-01`), `categorize({kyhieu:'CN-01'}, 'kyhieu')` trả `other`, còn `categorize({phanloai: 'Đất sản xuất công nghiệp, kho bãi'}, 'phanloai')` trả `industrial` (đã chạy thử khi rà plan).
 
-Sau đó sửa mọi chỗ gọi `phuhaRec()` (đổi tên thành `planRec(id)`):
-- `replacePhuHa` (dòng ~212) → nhận `rec` và dùng `rec.id` để đặt vào `planRecs`. Đổi `planRec = rec;` thành `planRecs.set(rec.id, rec);`.
-- `presetOf` (dòng ~225): `const presetOf = async id => PRESETS[id]?.(await planRec(id));`
-- `startTwin` (dòng ~250): không gọi `planRec` trực tiếp, dùng cấu hình theo quy hoạch ở Step 4 (`cfg.rec = await planRec(state.landuse.id)`).
-- Dòng ~881 `const rec = lu.id === 'phuha' ? planRec : null;` → `const rec = PRESETS[lu.id] ? planRecs.get(lu.id) ?? null : null;`
+- [ ] **Step 5: `replacePlan` thay `replacePhuHa`**
 
-- [ ] **Step 4: Điều kiện twin theo quy hoạch**
-
-Thay `canTwin` (dòng ~237) bằng:
+Thay hàm `replacePhuHa` (dòng 215-226) bằng:
 
 ```js
-const TWIN_BY_PLAN = { phuha: 'phuha', songkhoai: 'songkhoai' };
-const canTwin = () => !!TWIN_BY_PLAN[state.landuse?.id] && !!state.model && !!state.last?.proj;
-const twinLabel = () => state.landuse?.id === 'songkhoai' ? 'Twin Sông Khoai' : 'Twin';
-function syncTwinBtn() { const b = $('btnTwin'); b.hidden = !canTwin() || twinActive(); b.textContent = twinLabel(); }
+/**
+ * Thay bản ghi quy hoạch (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới.
+ * Lưu hỏng: vẫn áp bản ghi trong phiên, báo đỏ và trả false.
+ */
+async function replacePlan(rec) {
+  const lu = PRESETS[rec.id](rec); // dựng thử trước: hỏng thì ném lỗi, chưa lưu / chưa thay gì
+  const saved = await (await planStore).put(rec).then(() => true, e => (console.warn(e), false));
+  planRecs.set(rec.id, rec);
+  const wasTwin = twinActive();
+  await loadLanduse(null, null, lu);
+  if (wasTwin) await startTwin(); // vào twin ẩn toast ⇒ báo sau
+  if (!saved) toast(UNSAVED, true, 10000);
+  return saved;
+}
 ```
 
-Sửa dòng ~427 `if (lu.id !== 'phuha') exitTwin();` thành `if (!TWIN_BY_PLAN[lu.id]) exitTwin();`.
+Nếu thân hàm hiện tại khác đoạn trên ngoài 2 dòng `PRESETS.phuha(rec)` và `planRec = rec;`, giữ phần khác, chỉ đổi 2 dòng đó.
 
-Hai module twin độc lập: `src/twin/` (Phú Hà) và `src/twin-songkhoai/` (Sông Khoai). Chỉ một cái chạy tại một thời điểm. `main.js` chọn theo quy hoạch đang nạp.
-
-Thay import `twin` ở dòng ~23:
+Đổi `presetOf` (dòng ~225):
 
 ```js
-import * as twinPh from './twin/index.js';
-import * as twinSk from './twin-songkhoai/index.js';
-const twinOf = () => state.landuse?.id === 'songkhoai' ? twinSk : twinPh;
+const presetOf = async id => PRESETS[id]?.(await planRec(id));
 ```
 
-Sửa `startTwin` để chọn bộ dữ liệu và module theo quy hoạch:
+Đổi `reimportPhuHa` (dòng 444-449): `await phuhaRec()` → `await planRec('phuha')`, `replacePhuHa(rec)` → `replacePlan(rec)`. Nhập lại SHP chỉ hỗ trợ Phú Hà như cũ (dòng 421 giữ `=== 'phuha'`). Sông Khoai lấy dữ liệu từ script build, không nhập lại SHP.
+
+- [ ] **Step 6: Twin theo quy hoạch**
+
+Thay dòng 243-245:
 
 ```js
-const isSK = state.landuse.id === 'songkhoai';
-const cfg = isSK
-  ? { infra: skHT, sites: skSites, rec: await planRec('songkhoai') }
-  : { infra: phuhaHT, sites: phuhaTwin, rec: await planRec('phuha') };
-twinOf().enterTwin({ world, store: await planStore, proj: state.last.proj, camImg: { cam1, cam2, cam3, cam4 },
-  lat: c.lat, lon: c.lon, onRebuild: rebuildScene, onReplace: replacePhuHa, getWeather: () => state.weather,
-  onClock, onLayout, ...cfg });
+// ================= Chế độ twin (Phú Hà, Sông Khoai) =================
+const TWIN_DATA = {
+  phuha: () => ({ infra: phuhaHT, sites: phuhaTwin }),
+  songkhoai: () => ({ infra: skHT, sites: skSites }),
+};
+const canTwin = () => !!TWINS[state.landuse?.id] && !!state.model && !!state.last?.proj;
+function syncTwinBtn() {
+  const b = $('btnTwin');
+  b.hidden = !canTwin() || twinActive();
+  b.textContent = state.landuse?.id === 'songkhoai' ? 'Twin Sông Khoai' : 'Twin';
+}
 ```
 
-Giữ nguyên các callback `onClock`/`onLayout` hiện có (dòng ~245–266), chỉ đổi lời gọi. Khi đổi quy hoạch, gọi `twinPh.exitTwin()` và `twinSk.exitTwin()` cả hai để không còn HUD cũ.
+Trong `startTwin` (dòng 246-269), thay 3 dòng đầu của lời gọi:
 
-Thay `exitTwin()` và `twinActive()` trong `main.js` bằng `twinOf().exitTwin()` / `twinOf().twinActive()`. Khi chuyển quy hoạch (dòng ~427), gọi cả hai `exitTwin`.
+```js
+async function startTwin() {
+  if (!canTwin()) return;
+  const id = state.landuse.id;
+  const c = state.center || { lat: 20.81, lon: 105.87 };
+  exitTwin(); // đổi từ twin này sang twin kia: không để HUD cũ
+  TWINS[id].enterTwin({
+    world, store: await planStore, rec: await planRec(id), proj: state.last.proj, ...TWIN_DATA[id](), camImg: { cam1, cam2, cam3, cam4 },
+    lat: c.lat, lon: c.lon, onRebuild: rebuildScene, onReplace: replacePlan, getWeather: () => state.weather,
+```
 
-- [ ] **Step 5: Build và chạy test**
+Phần `onClock(t) {...}` và `onLayout(on) {...}` giữ nguyên.
+
+Dòng 427: `if (lu.id !== 'phuha') exitTwin(); // twin chỉ cho Phú Hà` → `if (!TWINS[lu.id]) exitTwin(); // twin chỉ cho quy hoạch có module twin`.
+
+Dòng ~881: `const rec = lu.id === 'phuha' ? planRec : null;` → `const rec = planRecs.get(lu.id) ?? null; // chỉnh tay + bảng cấu hình mẫu (quy hoạch có bản ghi)`.
+
+Tìm còn sót: `grep -n "phuhaRec\|replacePhuHa\|planRec\b[^(s]" src/main.js` phải không còn kết quả (ngoài định nghĩa `planRec(id)` và `planRecs`).
+
+- [ ] **Step 7: Nút nạp Sông Khoai**
+
+`index.html`, ngay sau dòng `#btnExamplePh`:
+
+```html
+      <button class="btn btn--ghost" id="btnExampleSK" type="button" title="Quy hoạch phân khu KCN Sông Khoai 1/2000: dựng cả khu rồi vào twin">KCN Sông Khoai</button>
+```
+
+`src/main.js`, ngay sau handler `#btnExamplePh` (dòng 234-241):
+
+```js
+$('btnExampleSK').addEventListener('click', async () => {
+  await loadLanduse(null, null, await presetOf('songkhoai'));
+  // ranh giới là MultiPolygon 4 mảnh rời: vạch đường bao từ các lô như "Dựng cả khu", không lấy mảnh đầu
+  map2d.setRing(planOutline(state.landuse.features));
+  await build();
+  if (canTwin()) startTwin();
+});
+```
+
+`planOutline` đã được import ở dòng 14. Diện tích bao các lô ≈ 17 km² (bbox), dưới `MAX_KM2_PLAN = 40`.
+
+Đổi nhãn nút WMS để khỏi trùng: `#btnSongKhoai` → nội dung `Lớp Sông Khoai` (giữ `id`).
+
+- [ ] **Step 8: Build, test, chạy thử bằng tay**
 
 Run: `npm run build && npm test`
-Expected: build không lỗi. 44 test cũ + test mới pass.
+Expected: build không lỗi; 44 test cũ + test Sông Khoai pass.
 
-- [ ] **Step 6: Commit**
+Run: `node test/twin-e2e.mjs`
+Expected: pass như trước (Phú Hà không đổi hành vi). Fail thì dừng, so `git diff src/main.js`.
+
+- [ ] **Step 9: Commit**
 
 ```bash
-git add src/main.js test/songkhoai-twin.test.mjs
-git commit -m "feat(songkhoai): nối twin Sông Khoai, chọn twin theo quy hoạch đang nạp"
+git add index.html src/main.js test/songkhoai-twin.test.mjs
+git commit -m "feat(songkhoai): nút KCN Sông Khoai, chọn twin và bản ghi theo quy hoạch"
 ```
 
 ---
 
-### Task 8: Nhãn "GIẢ LẬP" và tiêu đề
+### Task 8: Nhãn "GIẢ LẬP" và "Chưa có dữ liệu"
 
 **Files:**
-- Modify: `src/twin-songkhoai/hud.js`, `src/twin-songkhoai/index.js`
+- Modify: `src/twin-songkhoai/hud.js` (dòng 40, 77-89, 114)
+- Modify: `src/twin-songkhoai/hud.css`
 
-Spec mục 5 yêu cầu nhãn "GIẢ LẬP" trên HUD.
+Không đụng `src/twin/hud.js`.
 
-- [ ] **Step 1: Đọc chỗ vẽ tiêu đề**
+- [ ] **Step 1: Nhãn GIẢ LẬP cạnh tiêu đề**
 
-Run: `grep -n "title" src/twin-songkhoai/hud.js | head`
+`src/twin-songkhoai/hud.js:114` hiện là `h('div', 'twin-title', title, hdr);`. Thêm ngay sau:
 
-- [ ] **Step 2: Thêm nhãn cố định**
-
-Trong `src/twin-songkhoai/hud.js`, ngay sau khi vẽ tiêu đề, thêm một phần tử `<span class="twin-sim-tag">GIẢ LẬP · số liệu mô phỏng</span>`, CSS trong `src/twin-songkhoai/hud.css`:
-
-```css
-.twin-sim-tag { font-size: 11px; letter-spacing: .08em; color: #f59e0b; border: 1px solid #f59e0b; border-radius: 4px; padding: 1px 6px; margin-left: 8px; }
+```js
+    h('span', 'twin-sim-tag', 'GIẢ LẬP · số liệu mô phỏng', hdr);
 ```
 
-- [ ] **Step 3: Chạy build**
+`h(tag, cls, text, parent)` định nghĩa ở `hud.js:94`, gán `textContent` (không phải HTML).
+
+Cuối `src/twin-songkhoai/hud.css`:
+
+```css
+.twin-sim-tag { font-size: 11px; letter-spacing: .08em; color: #f59e0b; border: 1px solid #f59e0b; border-radius: 4px; padding: 1px 6px; margin-left: 8px; align-self: center; }
+```
+
+- [ ] **Step 2: "Chưa có dữ liệu" khi không có camera, cổng, bãi xe, đầu báo**
+
+Thêm hằng sau dòng 8 (`const f0 = ...`):
+
+```js
+const NO_DATA = 'Chưa có dữ liệu';
+const orNoData = (n, fmt) => (n > 0 ? fmt : () => NO_DATA);
+```
+
+Thay `camRow` (dòng 40):
+
+```js
+const camRow = ['row', 'Camera hoạt động', s => (s.security.camerasTotal ? `${f0(s.security.camerasOnline)}/${f0(s.security.camerasTotal)}` : NO_DATA), String];
+```
+
+Trong `security` (dòng 77): mục lớn `['big', s => s.security.camerasOnline, 'đang hoạt động', f0]` đổi thành:
+
+```js
+['big', s => (s.security.camerasTotal ? s.security.camerasOnline : NO_DATA), 'đang hoạt động', v => (typeof v === 'number' ? f0(v) : v)]
+```
+
+Dòng 82 (`'Đầu báo cháy'`): đổi `f0` của hàng "Đang giám sát" thành `v => (v > 0 ? f0(v) : NO_DATA)`.
+
+Trong `traffic` (dòng 88): mục `'Bãi đỗ'` big đổi thành:
+
+```js
+['big', (s, c) => (c.sites?.parking?.length ? s.traffic.parkingFreePct : NO_DATA), '% còn trống', v => (typeof v === 'number' ? f0(v) : v)]
+```
+
+Hàng `'Cổng ra vào'` (dòng 89) dùng `list`: danh sách rỗng hiện `twin-empty` "Không có" (`hud.js:264`). Đổi chữ đó **chỉ trong bản sao**: `h('div', 'twin-empty', 'Không có', body)` → `h('div', 'twin-empty', NO_DATA, body)`.
+
+`orNoData` không dùng ở các bước trên thì xoá, tránh code chết.
+
+- [ ] **Step 3: Test trong Node**
+
+`hud.js` dùng `document`, không chạy được trong `node --test` không có DOM. Kiểm qua E2E ở Task 9. Chỉ build ở đây:
 
 Run: `npm run build`
 Expected: không lỗi.
@@ -733,7 +928,7 @@ Expected: không lỗi.
 
 ```bash
 git add src/twin-songkhoai/hud.js src/twin-songkhoai/hud.css
-git commit -m "feat(songkhoai): nhãn GIẢ LẬP trên HUD"
+git commit -m "feat(songkhoai): nhãn GIẢ LẬP, hiện Chưa có dữ liệu cho camera/cổng/bãi xe/đầu báo"
 ```
 
 ---
@@ -745,60 +940,79 @@ git commit -m "feat(songkhoai): nhãn GIẢ LẬP trên HUD"
 
 - [ ] **Step 1: Viết E2E** theo `test/twin-e2e.mjs`:
 
+Dùng cùng cách phục vụ trang như `test/twin-e2e.mjs:12-18`: trả `dist/index.html` ở `http://tinymap.test/`, chặn mọi request khác. Không dùng `file://`: `page.route` không chặn được request từ trang `file://` một cách tin cậy, và test cũ đã dùng cách này.
+
 ```js
-// node test/songkhoai-e2e.mjs  (sau npm run build). Chặn mạng ngoài, dùng file:// như người dùng.
+// Kiểm thử đầu-cuối twin Sông Khoai (Chromium headless, chặn mọi mạng ngoài).
+// npm run build && node test/songkhoai-e2e.mjs
 import { chromium } from 'playwright';
-import { mkdirSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
-import path from 'node:path';
+import { readFileSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const OUT = 'test/out';
 mkdirSync(OUT, { recursive: true });
-const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-const errs = [];
-p.on('pageerror', e => errs.push(String(e)));
-await p.route(/^https?:\/\/(?!localhost)/, r => r.abort()); // chặn mạng ngoài
-await p.goto(pathToFileURL(path.resolve('dist/index.html')).href + '?noauto');
-await p.waitForTimeout(1200);
+const html = readFileSync('dist/index.html');
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', e => errors.push('[pageerror] ' + e.message));
+await page.route('**/*', route => {
+  const url = route.request().url();
+  if (url.startsWith('http://tinymap.test/')) return route.fulfill({ body: html, contentType: 'text/html; charset=utf-8' });
+  return route.abort('internetdisconnected'); // ô nền, WMS, Overpass, Nominatim, Open-Meteo, font...
+});
+await page.goto('http://tinymap.test/?noauto&test');
+await page.waitForTimeout(800);
 
-// Nạp quy hoạch Sông Khoai: nút #btnSongKhoai mở bảng lớp WMS, không nạp quy hoạch.
-// Nút nạp quy hoạch Sông Khoai là #btnExampleSK, thêm ở Task 7 (cùng kiểu #btnExamplePh).
-await p.click('#btnExampleSK');
-await p.waitForSelector('#btnTwin:not([hidden])', { timeout: 60000 });
-assert.equal(await p.textContent('#btnTwin'), 'Twin Sông Khoai');
-await p.click('#btnTwin');
-await p.waitForTimeout(2500);
+await page.click('#btnExampleSK');
+await page.waitForSelector('#twinHud:not([hidden]) .twin-panel', { timeout: 120000 });
+assert.match(await page.textContent('#twinHud .twin-title'), /SÔNG KHOAI/);
+assert.match(await page.textContent('#twinHud'), /GIẢ LẬP/);
+await page.screenshot({ path: `${OUT}/songkhoai-twin.png` });
 
-const title = await p.textContent('#twinHud .twin-title');
-assert.match(title || '', /SÔNG KHOAI/);
-const hud = await p.textContent('#twinHud');
-assert.ok(/GIẢ LẬP/.test(hud), 'thiếu nhãn GIẢ LẬP');
-assert.ok(!/C-\d\d/.test(hud), 'có mã camera giả trên HUD');
-await p.screenshot({ path: `${OUT}/songkhoai-twin.png` });
-assert.deepEqual(errs, [], 'lỗi JS: ' + errs.join(' | '));
+await page.click('.twin-modules [data-module="security"]');
+await page.waitForTimeout(1500);
+const sec = await page.textContent('#twinHud');
+assert.match(sec, /Chưa có dữ liệu/, 'An ninh: thiếu Chưa có dữ liệu');
+assert.ok(!/\bC-\d\d\b/.test(sec), 'An ninh: có mã camera giả');
+assert.ok(!/Báo khói tại lô/.test(await page.textContent('.twin-strip')), 'có cảnh báo khói dù không có đầu báo');
+await page.screenshot({ path: `${OUT}/songkhoai-security.png` });
+
+await page.click('.twin-modules [data-module="traffic"]');
+await page.waitForTimeout(1500);
+assert.match(await page.textContent('#twinHud'), /Chưa có dữ liệu/, 'Giao thông: thiếu Chưa có dữ liệu');
+
+await page.click('.twin-modules [data-module="energy"]');
+await page.waitForTimeout(1500);
+assert.ok(await page.$$eval('.twin-tba__r', rs => rs.length) > 0, 'Năng lượng: không có TBA');
+await page.screenshot({ path: `${OUT}/songkhoai-energy.png` });
+
+await page.click('#twinExit');
+assert.ok(await page.$eval('#twinHud', e => e.hidden), 'Thoát twin không chạy');
+assert.equal(await page.textContent('#btnTwin'), 'Twin Sông Khoai');
+
+assert.deepEqual(errors.filter(e => !/net::ERR_|Failed to load resource|Open-Meteo|Failed to fetch/i.test(e)), [], 'lỗi console: ' + errors.join(' | '));
 console.log('songkhoai e2e OK');
-await b.close();
+await browser.close();
 ```
 
-Lưu ý:
-- Task 7 phải thêm nút `#btnExampleSK` (index.html, cạnh `#btnExamplePh`) và handler: nạp `PRESETS.songkhoai`, dựng khu theo `skSites.boundary` (hoặc `skSites.lots` nếu chưa có ranh giới, xem Task 5), rồi `startTwin()`. Thêm vào Task 7 trước khi chạy Task 9.
-- Selector tiêu đề `.twin-title` đã kiểm: `src/twin/hud.js:114` tạo `h('div', 'twin-title', title, hdr)`. Bản sao giữ nguyên selector.
-- Kiểm camera giả bằng `!/C-\d\d/`: mã camera giả có dạng `C-01`; HUD Sông Khoai không được hiện mã này.
+Các selector đã kiểm khi rà plan: `.twin-title` (`src/twin/hud.js:114`), `.twin-modules [data-module=…]`, `.twin-panel`, `.twin-strip`, `#twinExit` (dùng trong `test/twin-e2e.mjs`), `.twin-tba__r` (`hud.js` kind `tba`). Bộ lọc lỗi console giống `test/twin-e2e.mjs:29`.
+
+Kiểm "không có khói" trên dải cảnh báo chỉ đúng ở thời điểm chạy test. Bảo đảm thật nằm ở unit test quét 30 ngày (Task 6).
 
 - [ ] **Step 2: Chạy**
 
-Run: `node test/songkhoai-e2e.mjs`
-Expected: `songkhoai e2e OK`, ảnh `test/out/songkhoai-twin.png`.
+Run: `npm run build && node test/songkhoai-e2e.mjs`
+Expected: `songkhoai e2e OK`, ảnh `test/out/songkhoai-{twin,security,energy}.png`.
 
-- [ ] **Step 3: Xem ảnh** và xác nhận: tiêu đề Sông Khoai, nhãn GIẢ LẬP, lô hiển thị, không có camera giả.
+- [ ] **Step 3: Xem ảnh** và xác nhận: tiêu đề Sông Khoai, nhãn GIẢ LẬP, lô tô màu trong 3D, đường quy hoạch có, ống hạ tầng có, các mục camera/cổng/bãi xe ghi "Chưa có dữ liệu".
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add test/songkhoai-e2e.mjs
-git commit -m "test(songkhoai): E2E twin trên Chromium qua file://"
+git commit -m "test(songkhoai): E2E twin Sông Khoai trên Chromium headless"
 ```
 
 ---
@@ -817,9 +1031,10 @@ Expected: khoảng 2,5–3,5 MB (spec mục 6). Ghi số thật vào README.
 - [ ] **Step 2: Cập nhật README**
 
 - Dòng `npm run build      # xuất dist/index.html (một file duy nhất, ~2,5 MB, < 3 MB)`: đổi thành số thật, bỏ "< 3 MB".
-- Thêm mục "Demo digital twin KCN Sông Khoai" ngắn gọn: cách vào (nút Sông Khoai → Twin Sông Khoai), ghi rõ "số liệu GIẢ LẬP", chưa có cổng/camera/bãi xe.
+- Thêm mục "Demo digital twin KCN Sông Khoai" ngắn gọn: cách vào (nút **KCN Sông Khoai** dựng cả khu và vào twin; nút **Lớp Sông Khoai** bật lớp WMS 2D), ghi rõ "số liệu GIẢ LẬP", chưa có cổng/camera/bãi xe/đầu báo, cách sinh lại dữ liệu (`SK_DB_PASSWORD=… python -X utf8 scripts/build_songkhoai_data.py`).
+- Thêm `npm run test:e2e:sk` vào `package.json` scripts: `"test:e2e:sk": "node test/songkhoai-e2e.mjs"`.
 
-- [ ] **Step 3: Cập nhật spec** cho đúng các điểm trong mục "Điều chỉnh so với spec" ở trên (`CD-S` thay `CX-S`, bỏ `SX`, camera rỗng, "lô" là khoá sau gộp).
+- [ ] **Step 3: Cập nhật spec** cho đúng các điểm 1-15 trong mục "Điều chỉnh so với spec" ở đầu plan.
 
 - [ ] **Step 4: Chạy toàn bộ kiểm thử**
 
@@ -829,7 +1044,7 @@ Expected: mọi test pass. Nếu `twin-e2e.mjs` fail, dừng: có thể đã đ�
 - [ ] **Step 5: Commit**
 
 ```bash
-git add README.md docs/superpowers/specs/2026-11-27-twin-songkhoai-design.md
+git add README.md package.json docs/superpowers/specs/2026-11-27-twin-songkhoai-design.md
 git commit -m "docs(songkhoai): dung lượng thật, hướng dẫn, đồng bộ spec"
 ```
 
@@ -840,17 +1055,18 @@ git commit -m "docs(songkhoai): dung lượng thật, hướng dẫn, đồng b�
 **Độ phủ spec:**
 - Mục 1 mục tiêu → Task 3, 6, 7, 8.
 - Mục 2 quyết định (bản sao riêng, đủ module, sinh mã, để trống camera) → Task 6, 2, 6 step 2–5.
-- Mục 3.1 lô → Task 2, 3. Mục 3.2 hạ tầng → Task 1, 3. Mục 3.3 ranh giới → Task 5. Mục 3.4 WMS → Task 0.
+- Mục 3.1 lô → Task 2, 3. Mục 3.2 hạ tầng → Task 1, 3. Mục 3.3 ranh giới → Task 3 (`build_boundary`), Task 5 đã bỏ. Mục 3.4 WMS → Task 0.
 - Mục 4 dữ liệu sinh lúc build → Task 2, 3. Mục 4.2 mã lô (có sửa) → Task 2.
 - Mục 5 kiến trúc → Task 6, 7, 8.
 - Mục 6 dung lượng → Task 10.
 - Mục 7 kiểm thử → Task 4, 6, 7, 9.
-- Mục 8 rủi ro → được xử lý ở Task 1 (hạ cấp khi thiếu thuộc tính) và Task 8 (nhãn GIẢ LẬP).
+- Mục 8 rủi ro → Task 1 (dừng khi thiếu TBA/XLNT), Task 8 (GIẢ LẬP, Chưa có dữ liệu).
 
-**Placeholder:** Các chỗ còn mở có chủ đích, đều gắn với một task cụ thể: `HT_MAP` (điền ở Task 1), `BOUNDARY_TABLE` (Task 5), chọn cách nạp quy hoạch cho E2E (Task 9). Chưa được phép thực hiện bước đó nếu thiếu thông tin.
+**Placeholder có chủ đích** (chặn bởi dữ liệu chưa khảo sát, không phải thiếu thiết kế): `HT_MAP` và `ROAD_COLS` trong Task 3, điền từ kết quả Task 1. Script tự dừng nếu `HT_MAP` không cho ra `tba` và `xlnt`.
 
-**Nhất quán tên:** `planRec(id)` (Task 7) được dùng nhất quán ở `presetOf`, `startTwin`, dòng 881. `TWIN_BY_PLAN` dùng ở `canTwin`, `exitTwin`. `songkhoai` là id xuyên suốt (planId, SEED_RECS, PRESETS, TWIN_BY_PLAN, IndexedDB key).
+**Nhất quán tên:** `planRec(id)`, `planRecs`, `SEED_RECS`, `PRESETS`, `TWINS`, `TWIN_DATA`, `replacePlan` (Task 7). `exitTwin`/`twinActive` giữ tên trong `main.js` nhưng là hàm bọc cả hai module. `songkhoai` là id xuyên suốt (`planId`, `SEED_RECS`, `PRESETS`, `TWINS`, `TWIN_DATA`, khoá IndexedDB). Nút: `#btnExampleSK` nạp quy hoạch và vào twin; `#btnSongKhoai` (nhãn "Lớp Sông Khoai") bật lớp WMS.
 
 **Chưa giải quyết trong plan này:**
-- Vẽ hạ tầng trong 3D cho các loại `t` mới (nếu Task 1 phát hiện loại ngoài tập đã có) cần sửa `src/scene/utilities.js`. Plan này không bao gồm; nếu xảy ra, dừng và báo lại.
-- Ranh giới khu trong 3D (không chỉ 2D) cần kiểm riêng, không nằm trong plan này.
+- Loại hạ tầng `t` mới ngoài tập đã có (Task 1) cần sửa `src/scene/utilities.js`. Không bao gồm; nếu xảy ra, dừng và báo lại.
+- Nhập lại SHP cho Sông Khoai: không hỗ trợ (dữ liệu từ script build). `planId('Sông Khoai.zip')` ra `songkhoai` nhưng `loadLanduse` chỉ nhập lại cho `phuha`.
+- `dist/index.html` lớn hơn 3 MB là chấp nhận được (người dùng đã đồng ý).
