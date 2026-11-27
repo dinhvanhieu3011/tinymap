@@ -1,0 +1,17 @@
+{
+  "tba110-amata2": {
+    "source": "GPXD TBA 110kV Amata 2 – Giai đoạn 1 (amatavn.com/wp-content/uploads/2026/09/Amata-2-GPXD.pdf)",
+    "lot": "HT-06",
+    "siteAreaM2": 17150.6,
+    "coverage": 0.329,
+    "items": [
+      { "id": "nha-dieu-hanh", "name": "Nhà điều hành", "areaM2": 408.2, "heightM": 9.25, "levels": 2 },
+      { "id": "nha-xe-1", "name": "Nhà để xe", "areaM2": 132, "heightM": 3.3, "levels": 1 },
+      { "id": "nha-xe-2", "name": "Nhà để xe", "areaM2": 132, "heightM": 3.3, "levels": 1 },
+      { "id": "nha-bao-ve", "name": "Nhà bảo vệ", "areaM2": 32, "heightM": 4.5, "levels": 1 },
+      { "id": "nha-bom", "name": "Nhà bơm", "areaM2": 24.3, "heightM": 4.1, "levels": 1 },
+      { "id": "san-tba-1", "name": "Khu đặt trạm biến áp 1", "areaM2": 2557.8, "heightM": 16, "kind": "yard" },
+      { "id": "san-tba-2", "name": "Khu đặt trạm biến áp 2", "areaM2": 2019.1, "heightM": 27, "kind": "yard" }
+    ]
+  }
+}

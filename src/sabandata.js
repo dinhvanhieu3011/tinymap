@@ -1,0 +1,74 @@
+// Dữ liệu sa bàn: gộp quy hoạch (lô, loại đất, chỉ tiêu) với bảng hiện trạng (src/assets/songkhoai-lo.json)
+// thành danh sách lô theo hợp đồng của src/scene/models/index.js.
+import { ensureCCW, ringArea } from './geo.js';
+
+// Chức năng lô hạ tầng theo QĐ phê duyệt quy hoạch chi tiết 1/500 (amatavn.com).
+export const HT_KIND = {
+  'HT-01': 'xlnt', 'HT-04': 'xlnt', 'HT-07': 'xlnt',
+  'HT-02': 'capnuoc', 'HT-03': 'capnuoc', 'HT-05': 'capnuoc',
+  'HT-06': 'tba110', 'HT-08': 'tba110',
+};
+// Chỉ tiêu quy hoạch mặc định theo tiền tố mã lô: mật độ xây dựng, chiều cao (cận dưới tầng cao quy hoạch).
+const PLAN = {
+  CN: { coverage: 0.7, height: 10 },
+  HT: { coverage: 0.7, height: 8 },
+  CC: { coverage: 0.7, height: 8 },
+  CX: { coverage: 0, height: 0 },
+  CD: { coverage: 0, height: 0 },
+};
+
+const prefix = key => String(key).match(/^[A-ZĐ]+/i)?.[0].toUpperCase() ?? '';
+
+/** Mẫu mặc định của lô theo mã. */
+export function defaultKind(key) {
+  if (HT_KIND[key]) return HT_KIND[key];
+  const p = prefix(key);
+  if (p === 'CN') return 'factory';
+  if (p === 'CC') return 'dichvu';
+  if (p === 'CX' || p === 'CD') return 'cayxanh';
+  return 'factory'; // HT-Sxx (hạ tầng chưa rõ chức năng): khối theo quy hoạch
+}
+
+/**
+ * features: lô quy hoạch (Feature, MultiPolygon lon/lat, properties.kyhieu, dientich)
+ * table:    songkhoai-lo.json { [mã lô]: { state, kind?, spec?, evidence?, density?, note? } }
+ * toXY:     (lon, lat) => [x, y] mét cục bộ
+ * roofs:    khối mái ảnh theo lô { [mã lô]: [ring lon/lat] } (tuỳ chọn, gợi ý vị trí nhà xưởng đã xây)
+ * @returns mỗi mảnh đa giác của lô một phần tử (lô nhiều mảnh ⇒ nhiều phần tử cùng key)
+ */
+export function sabanLots({ features, table = {}, toXY, roofs = {} }) {
+  const out = [];
+  for (const f of features) {
+    const key = String(f.properties?.kyhieu ?? '').trim();
+    if (!key) continue;
+    const row = table[key] || {};
+    const kind = row.kind || defaultKind(key);
+    const base = PLAN[prefix(key)] || PLAN.CN;
+    const g = f.geometry;
+    const polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
+    polys.forEach((poly, i) => {
+      const ring = ensureCCW(poly[0].slice(0, -1).map(([lo, la]) => toXY(lo, la)));
+      if (ring.length < 3) return;
+      out.push({
+        key, part: i, kind,
+        state: row.state === 'built' ? 'built' : 'demo',
+        ring, areaM2: Math.abs(ringArea(ring)),
+        params: { ...base, density: row.density || 'thua', landuse: f.properties?.phanloai || '' },
+        spec: row.spec || null,
+        evidence: row.evidence || [],
+        note: row.note || '',
+        roofs: (i === 0 ? roofs[key] || [] : []).map(r => r.slice(0, -1).map(([lo, la]) => toXY(lo, la))),
+      });
+    });
+  }
+  return out;
+}
+
+/** Đếm lô (theo mã, không theo mảnh) theo trạng thái, cho chú giải. */
+export function countStates(lots) {
+  const seen = new Map();
+  for (const l of lots) seen.set(l.key, l.state);
+  let built = 0, demo = 0;
+  for (const s of seen.values()) (s === 'built' ? built++ : demo++);
+  return { built, demo, total: built + demo };
+}

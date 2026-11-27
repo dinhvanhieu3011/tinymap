@@ -21,8 +21,11 @@ import { mountSongKhoai } from './songkhoai.js';
 import skSites from './assets/songkhoai-sites.json';
 import skHT from './assets/songkhoai-hatang.json';
 import skNow from './assets/songkhoai-hientrang.json';
+import skLo from './assets/songkhoai-lo.json';
+import skSpecs from './assets/songkhoai-specs.json';
+import { sabanLots } from './sabandata.js';
+import { buildLots } from './scene/models/index.js';
 import skVR from './assets/songkhoai-vr360.json';
-import { currentState } from './hientrang.js';
 import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
 import cam2 from './assets/cam/cam2.jpg';
 import cam3 from './assets/cam/cam3.jpg';
@@ -204,7 +207,7 @@ const PRESETS = {
   songkhoai: rec => ({
     ...fromGeoJSON(skSites.name, rec.features, skSites.roads, { rails: skSites.rails, utilities: skHT }),
     id: 'songkhoai', boundary: skSites.boundary,
-    current: { ht: skNow, water: skSites.water, lots: rec.features }, // dựng theo hiện trạng ảnh VR360, không nhà mẫu
+    saban: { table: skLo.lots, roofs: skLo.roofs, water: skSites.water, lots: rec.features }, // bản sao 3D: quy hoạch + hiện trạng, mẫu chi tiết từng lô
   }),
 };
 // Mỗi quy hoạch có twin một module riêng (Sông Khoai là bản sao của twin Phú Hà). Chỉ một module chạy tại một lúc.
@@ -270,8 +273,7 @@ $('btnExampleSK').addEventListener('click', async () => {
   await loadLanduse(null, null, await presetOf('songkhoai'));
   // ranh giới là MultiPolygon 4 mảnh rời: vạch đường bao từ các lô như "Dựng cả khu", không lấy mảnh đầu
   map2d.setRing(planOutline(state.landuse.features));
-  await build();
-  if (canTwin()) startTwin();
+  await build(); // sa bàn là màn hình mặc định: không tự vào twin (nút Twin vẫn còn)
 });
 
 // ================= Chế độ twin (Phú Hà, Sông Khoai) =================
@@ -919,10 +921,14 @@ function buildScene(last, keepView) {
         if (pts.length >= 2) osm.rails.push({ id: 'plan-rail-' + osm.rails.length, kind: 'light_rail', pts, layer: 0, bridge: false, nodes: pts.map(() => null), width: 7.5 });
       }
       const rec = planRecs.get(lu.id) ?? null; // chỉnh tay + bảng cấu hình mẫu (quy hoạch có bản ghi)
-      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: lu.current ? 0 : state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
-      if (lu.current) { // hiện trạng: bỏ nền/cây/nước theo loại đất quy hoạch, thay bằng nền theo ảnh, cây, nước thật; nhà chỉ từ ảnh
-        const now = currentState({ ...lu.current, proj, seed });
-        Object.assign(plan, { greens: now.greens, paved: [], waters: now.waters, edgeTrees: [], edgeLamps: [], buildings: now.buildings, solar: [], parked: [] });
+      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: lu.saban ? 0 : state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
+      if (lu.saban) { // bản sao 3D: mỗi lô dựng bằng mẫu chi tiết theo bảng hiện trạng; nước theo lớp mặt nước CSDL
+        const lots = sabanLots({ features: lu.saban.lots, table: lu.saban.table, roofs: lu.saban.roofs, toXY: (lo, la) => proj.toXY(lo, la) });
+        const m = buildLots(lots, { seed, specs: skSpecs });
+        const waters = lu.saban.water.flatMap(f => (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates])
+          .map(poly => ({ rings: poly.map(r => r.slice(0, -1).map(([lo, la]) => proj.toXY(lo, la))).filter(r => r.length >= 3) })));
+        Object.assign(plan, { greens: m.greens, paved: [], waters: waters.concat(m.waters), edgeTrees: [], edgeLamps: [], buildings: m.buildings, solar: [], parked: [], barriers: plan.barriers.concat(m.barriers) });
+        state.saban = { lots };
       }
       osm = {
         ...osm,
@@ -969,7 +975,7 @@ function rebuildScene() {
 function renderInfoLine() {
   const st = state.stats;
   const cars = world.vehicleCount ?? 0;
-  const extra = [st.plan?.buildings ? `+${nf.format(st.plan.buildings)} ${state.landuse?.current ? 'theo hiện trạng ảnh VR360' : 'theo quy hoạch'}` : '', st.gen ? `+${nf.format(st.gen)} lấp đầy` : ''].filter(Boolean).join(', ');
+  const extra = [st.plan?.buildings ? `+${nf.format(st.plan.buildings)} ${state.landuse?.saban ? 'trên sa bàn' : 'theo quy hoạch'}` : '', st.gen ? `+${nf.format(st.gen)} lấp đầy` : ''].filter(Boolean).join(', ');
   const gen = extra ? ` (${extra})` : '';
   $('infoLine').textContent = `${nf2.format(st.km2)} km² · dựng ${nf1.format(state.buildSec)} s · ${nf.format(st.osmCount + st.obCount)} nhà${gen} · ${nf.format(st.trees)} cây · ${nf.format(st.lamps || 0)} đèn · ${nf.format(cars)} xe`;
 }
