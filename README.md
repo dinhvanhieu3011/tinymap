@@ -113,9 +113,18 @@ Bản sao của twin Phú Hà cho KCN Sông Khoai, mã nguồn riêng ở `src/t
 
 **Cách vào:** bấm **KCN Sông Khoai** ở thanh trên: nạp quy hoạch, dựng cả khu rồi tự vào twin. Nút **Lớp Sông Khoai** bật bảng 46 lớp quy hoạch WMS trên bản đồ 2D (cần mạng, lấy từ GeoServer `geo3.cgis.asia`).
 
-**Số liệu vận hành là GIẢ LẬP**, như twin Phú Hà; HUD có nhãn "GIẢ LẬP". Chỉ hình học là thật: 245 lô, ranh giới, tim đường, đường sắt, 956 tuyến và 297 điểm hạ tầng (16 trạm biến áp, 2 trạm XLNT…), lấy từ CSDL `kcnsongkhoai`.
+**Cảnh 3D theo HIỆN TRẠNG**, không phải nhà mẫu theo quy hoạch. Nguồn: ảnh bản đồ của tour VR360 (`khaosat.datvangvietnam.net/amata`, 10/2025), căn khớp ranh giới CSDL (sai số < 1 px, 4,5 m/px):
+- **Nhà xưởng:** 21 khối mái nhận từ ảnh (cụm đã xây phía Tây), cao 8–13 m theo diện tích (không đo được từ ảnh).
+- **Nhà dân:** 1.439 nhà Open Buildings trong ranh giới, bỏ nhà trên nước, tim đường, xưởng và trên nền đã san.
+- **Lô không có nhà để trống**, nền theo màu ảnh (đất san nền, ruộng); 31 cụm cây theo ảnh.
+- **Nước:** lớp mặt nước `qhpk_cbkt_matnuoc_84` của CSDL.
+- Lô (theo quy hoạch) vẫn có mã, ranh, hạ tầng ngầm và tim đường quy hoạch.
 
-**Chưa có dữ liệu:** cổng, camera, bãi đỗ, đầu báo cháy. Các mục này hiện "Chưa có dữ liệu", không sinh cảnh báo cổng, camera hay khói, không có ô camera.
+**VR360:** 18 ghim tím "360° Ảnh n" trên cảnh, bấm mở đúng ảnh 360 trong tour. Ô camera phát video drone của tour (10/2025, ghi rõ "không trực tiếp"; cần mạng).
+
+**Số liệu vận hành là GIẢ LẬP** (HUD có nhãn "GIẢ LẬP"), nhưng bám hiện trạng: chỉ 5 lô có nhà xưởng trên ảnh là "đang hoạt động", các lô còn lại "trống" và không tiêu thụ điện.
+
+**Chưa có dữ liệu:** cổng, camera, bãi đỗ, đầu báo cháy. Các mục này hiện "Chưa có dữ liệu", không sinh cảnh báo cổng, camera hay khói.
 
 **Mã lô:** 108 lô không có ký hiệu trong CSDL được đặt mã có hậu tố `-S` (vd. `CD-S001` cây xanh chuyên dụng, `HT-S01` hạ tầng kỹ thuật). Sông, kênh, hồ không tính là lô.
 
@@ -125,6 +134,9 @@ Bản sao của twin Phú Hà cho KCN Sông Khoai, mã nguồn riêng ở `src/t
 pip install psycopg2-binary
 SK_DB_PASSWORD=... python -X utf8 scripts/build_songkhoai_config.py   # src/assets/songkhoai-twin.json (lớp WMS)
 SK_DB_PASSWORD=... python -X utf8 scripts/build_songkhoai_data.py     # songkhoai-sites.json, songkhoai-hatang.json
+pip install numpy scipy pillow shapely
+curl -o map.png https://khaosat.datvangvietnam.net/amata/media/map_F1B35F8C_EBBF_188B_41E8_5E35158585EE_en_0.png
+python -X utf8 scripts/build_songkhoai_hientrang.py map.png kiem.png ob.json  # songkhoai-hientrang.json (ob.json: nhà Open Buildings, tuỳ chọn)
 ```
 
 Ánh xạ bảng hạ tầng sang loại công trình và lý do bỏ từng bảng: `docs/twin-songkhoai-hatang-attrs.md`.
