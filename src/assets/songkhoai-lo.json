@@ -5,27 +5,941 @@
    "state": "built",
    "kind": "vanphong",
    "evidence": [
-    "vr360:Ảnh 3",
-    "leaflet:2026-p16"
+    "leaflet:2026-p16",
+    "traced:esri",
+    "traced:vr360:Ảnh 3",
+    "vr360:Ảnh 3"
    ],
-   "note": "Văn phòng Amata: toà nhà khung xanh có mái vườn, bãi cỏ, chữ AMATA HA LONG bằng cây, mái che bãi xe dài; vị trí khớp chấm 'Văn phòng Amata' trên tờ rơi; chắc chắn."
+   "note": "Văn phòng Amata: toà nhà khung xanh có mái vườn, bãi cỏ, chữ AMATA HA LONG bằng cây, mái che bãi xe dài; vị trí khớp chấm 'Văn phòng Amata' trên tờ rơi; chắc chắn.",
+   "traced": [
+    {
+     "type": "building",
+     "h": 12,
+     "levels": 3,
+     "roof": "flat",
+     "color": "#e9eceb",
+     "roofColor": "#8f8c86",
+     "name": "Khối văn phòng mái xám",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.8032,
+       20.984852
+      ],
+      [
+       106.803343,
+       20.984803
+      ],
+      [
+       106.80324,
+       20.984638
+      ],
+      [
+       106.803144,
+       20.984676
+      ],
+      [
+       106.8032,
+       20.984852
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 8,
+     "levels": 2,
+     "roof": "flat",
+     "color": "#2f8f86",
+     "roofColor": "#3aa596",
+     "name": "Sảnh kính xanh",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.803343,
+       20.984803
+      ],
+      [
+       106.803419,
+       20.984774
+      ],
+      [
+       106.803366,
+       20.984674
+      ],
+      [
+       106.803302,
+       20.984645
+      ],
+      [
+       106.80324,
+       20.984638
+      ],
+      [
+       106.803343,
+       20.984803
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 9,
+     "levels": 2,
+     "roof": "flat",
+     "color": "#1f7d6e",
+     "roofColor": "#d9dcd5",
+     "name": "Khối văn phòng mái vườn (khung lưới)",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.803268,
+       20.984658
+      ],
+      [
+       106.803461,
+       20.984528
+      ],
+      [
+       106.803326,
+       20.984394
+      ],
+      [
+       106.803161,
+       20.984499
+      ],
+      [
+       106.803268,
+       20.984658
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 9,
+     "levels": 2,
+     "roof": "flat",
+     "color": "#f2f4f3",
+     "roofColor": "#cfd8cf",
+     "name": "Cánh Tây văn phòng",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.803131,
+       20.984656
+      ],
+      [
+       106.803229,
+       20.98461
+      ],
+      [
+       106.803161,
+       20.984497
+      ],
+      [
+       106.80305,
+       20.98453
+      ],
+      [
+       106.803131,
+       20.984656
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 3,
+     "levels": 1,
+     "color": "#eeeeee",
+     "roofColor": "#c9cdd0",
+     "name": "Nhà nhỏ trong vườn",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.803473,
+       20.984834
+      ],
+      [
+       106.803536,
+       20.984815
+      ],
+      [
+       106.803517,
+       20.98477
+      ],
+      [
+       106.803466,
+       20.984788
+      ],
+      [
+       106.803473,
+       20.984834
+      ]
+     ]
+    },
+    {
+     "type": "lawn",
+     "name": "Bãi cỏ",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.803322,
+       20.984856
+      ],
+      [
+       106.803643,
+       20.984864
+      ],
+      [
+       106.803697,
+       20.984838
+      ],
+      [
+       106.803707,
+       20.984774
+      ],
+      [
+       106.803634,
+       20.984656
+      ],
+      [
+       106.803517,
+       20.98451
+      ],
+      [
+       106.803461,
+       20.984527
+      ],
+      [
+       106.80339,
+       20.984656
+      ],
+      [
+       106.803419,
+       20.984774
+      ],
+      [
+       106.803343,
+       20.984803
+      ],
+      [
+       106.803322,
+       20.984856
+      ]
+     ]
+    },
+    {
+     "type": "parking_roof",
+     "name": "Mái che bãi xe",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.803,
+       20.985039
+      ],
+      [
+       106.803768,
+       20.984987
+      ],
+      [
+       106.803762,
+       20.984936
+      ],
+      [
+       106.803,
+       20.984977
+      ],
+      [
+       106.803,
+       20.985039
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#c9c7c2",
+     "name": "Đường, sân bê tông nội bộ",
+     "source": "vr360:Ảnh 3",
+     "ring": [
+      [
+       106.80377,
+       20.984936
+      ],
+      [
+       106.803834,
+       20.984967
+      ],
+      [
+       106.803924,
+       20.984961
+      ],
+      [
+       106.803496,
+       20.98428
+      ],
+      [
+       106.803439,
+       20.984193
+      ],
+      [
+       106.80338,
+       20.984246
+      ],
+      [
+       106.803419,
+       20.984328
+      ],
+      [
+       106.803536,
+       20.984492
+      ],
+      [
+       106.803634,
+       20.984656
+      ],
+      [
+       106.803702,
+       20.984774
+      ],
+      [
+       106.803707,
+       20.984838
+      ],
+      [
+       106.803673,
+       20.984888
+      ],
+      [
+       106.803253,
+       20.984902
+      ],
+      [
+       106.803253,
+       20.984964
+      ],
+      [
+       106.80377,
+       20.984936
+      ]
+     ]
+    },
+    {
+     "type": "parking_roof",
+     "name": "Mái che xe phía Tây",
+     "source": "esri",
+     "ring": [
+      [
+       106.802699,
+       20.984952
+      ],
+      [
+       106.802798,
+       20.984952
+      ],
+      [
+       106.802798,
+       20.984701
+      ],
+      [
+       106.802708,
+       20.984701
+      ],
+      [
+       106.802699,
+       20.984952
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 3,
+     "levels": 1,
+     "color": "#f2f2f2",
+     "roofColor": "#6b6355",
+     "name": "Khối kỹ thuật, bể nước",
+     "source": "esri",
+     "ring": [
+      [
+       106.802865,
+       20.985027
+      ],
+      [
+       106.802972,
+       20.985027
+      ],
+      [
+       106.802972,
+       20.984975
+      ],
+      [
+       106.802865,
+       20.984975
+      ],
+      [
+       106.802865,
+       20.985027
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#c9c7c2",
+     "name": "Sân bê tông phía Tây",
+     "source": "esri",
+     "ring": [
+      [
+       106.802798,
+       20.985002
+      ],
+      [
+       106.803097,
+       20.985002
+      ],
+      [
+       106.803097,
+       20.984944
+      ],
+      [
+       106.802896,
+       20.98491
+      ],
+      [
+       106.802891,
+       20.984685
+      ],
+      [
+       106.802798,
+       20.984685
+      ],
+      [
+       106.802798,
+       20.985002
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Văn phòng Amata: khối mái xám cao, sảnh kính xanh, khối mái vườn dạng khung lưới, cánh Tây, bãi cỏ, nhà nhỏ trong vườn, mái che bãi xe dài phía Bắc, đường nội bộ phía Đông; phần Đông vẽ từ mặt d Ảnh 3 (căn rms 1,1 m), phần Tây ngoài vùng ảnh vẽ theo Esri; chiều cao ước; khá chắc (mép Tây kém chắc)."
   },
   "CN-M-01": {
    "state": "built",
    "evidence": [
-    "vr360:Ảnh 7",
-    "sat:esri-2025-01"
+    "sat:esri-2025-01",
+    "traced:esri",
+    "vr360:Ảnh 7"
    ],
-   "note": "Xưởng mái trắng chiếm gần trọn lô, bãi xe phía Nam; chắc chắn."
+   "note": "Xưởng mái trắng chiếm gần trọn lô, bãi xe phía Nam; chắc chắn.",
+   "traced": [
+    {
+     "type": "building",
+     "h": 12,
+     "levels": 2,
+     "roof": "flat",
+     "color": "#f1f2f4",
+     "roofColor": "#dcd8cf",
+     "name": "Nhà xưởng chính",
+     "source": "esri",
+     "ring": [
+      [
+       106.804234,
+       20.991687
+      ],
+      [
+       106.805218,
+       20.991645
+      ],
+      [
+       106.8052,
+       20.990501
+      ],
+      [
+       106.804225,
+       20.990535
+      ],
+      [
+       106.804234,
+       20.991687
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 9,
+     "levels": 1,
+     "roof": "flat",
+     "color": "#e9ebee",
+     "roofColor": "#cfd2d4",
+     "name": "Khối kỹ thuật, thiết bị phía Đông",
+     "source": "esri",
+     "ring": [
+      [
+       106.805307,
+       20.991862
+      ],
+      [
+       106.80549,
+       20.991862
+      ],
+      [
+       106.80549,
+       20.991323
+      ],
+      [
+       106.805307,
+       20.991323
+      ],
+      [
+       106.805307,
+       20.991862
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 12,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#f0f1f3",
+     "roofColor": "#d9dcdf",
+     "name": "Nhà xưởng giữa (phần trong lô CN-M-01)",
+     "source": "esri",
+     "ring": [
+      [
+       106.804091,
+       20.991127
+      ],
+      [
+       106.804073,
+       20.990326
+      ],
+      [
+       106.803945,
+       20.990326
+      ],
+      [
+       106.803966,
+       20.991127
+      ],
+      [
+       106.804091,
+       20.991127
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 5,
+     "levels": 1,
+     "color": "#eeeeee",
+     "roofColor": "#d8d8d8",
+     "name": "Nhà phụ phía Tây Bắc",
+     "source": "esri",
+     "ring": [
+      [
+       106.804016,
+       20.991587
+      ],
+      [
+       106.804118,
+       20.991587
+      ],
+      [
+       106.804118,
+       20.9915
+      ],
+      [
+       106.804016,
+       20.9915
+      ],
+      [
+       106.804016,
+       20.991587
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 4,
+     "levels": 1,
+     "color": "#f4f4f4",
+     "roofColor": "#f0f0f0",
+     "name": "Nhà cầu nối",
+     "source": "esri",
+     "ring": [
+      [
+       106.804091,
+       20.991077
+      ],
+      [
+       106.80422,
+       20.991077
+      ],
+      [
+       106.80422,
+       20.991007
+      ],
+      [
+       106.804091,
+       20.991007
+      ],
+      [
+       106.804091,
+       20.991077
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 3.5,
+     "levels": 1,
+     "color": "#f4f4f4",
+     "roofColor": "#eeeeee",
+     "name": "Nhà bảo vệ, kho nhỏ",
+     "source": "esri",
+     "ring": [
+      [
+       106.804279,
+       20.990526
+      ],
+      [
+       106.804381,
+       20.990526
+      ],
+      [
+       106.804381,
+       20.990471
+      ],
+      [
+       106.804279,
+       20.990471
+      ],
+      [
+       106.804279,
+       20.990526
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#4d5054",
+     "name": "Bãi xe, sân nhựa phía Nam",
+     "source": "esri",
+     "ring": [
+      [
+       106.804091,
+       20.990476
+      ],
+      [
+       106.805227,
+       20.990476
+      ],
+      [
+       106.805232,
+       20.990167
+      ],
+      [
+       106.804091,
+       20.990184
+      ],
+      [
+       106.804091,
+       20.990476
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#4d5054",
+     "name": "Đường nội bộ phía Đông",
+     "source": "esri",
+     "ring": [
+      [
+       106.805209,
+       20.991645
+      ],
+      [
+       106.805298,
+       20.991645
+      ],
+      [
+       106.805298,
+       20.990167
+      ],
+      [
+       106.805232,
+       20.990167
+      ],
+      [
+       106.805218,
+       20.990501
+      ],
+      [
+       106.805209,
+       20.991645
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Xưởng chính mái trắng phẳng (2 nhịp), khối kỹ thuật dài mép Đông có thiết bị trên mái, phần Đông xưởng giữa lấn từ CN-S-01, nhà phụ mép Tây, bãi xe nhựa phía Nam; vẽ trên Esri 01/2025, đối chiếu mặt d/ngang Ảnh 7 và Ảnh 2 (10/2025 không thay đổi); chiều cao ước; khá chắc."
   },
   "CN-M-02": {
    "state": "built",
    "evidence": [
+    "sat:esri-2025-01",
+    "traced:esri",
     "vr360:Ảnh 2",
-    "vr360:Ảnh 7",
-    "sat:esri-2025-01"
+    "vr360:Ảnh 7"
    ],
-   "note": "Dải nhà phụ, khối kỹ thuật ở mép Tây và phần đầu xưởng lớn lấn sang từ CN-S-02; chắc chắn có công trình."
+   "note": "Dải nhà phụ, khối kỹ thuật ở mép Tây và phần đầu xưởng lớn lấn sang từ CN-S-02; chắc chắn có công trình.",
+   "traced": [
+    {
+     "type": "building",
+     "h": 13,
+     "levels": 2,
+     "roof": "flat",
+     "color": "#f1f2f4",
+     "roofColor": "#c9c6bd",
+     "name": "Nhà xưởng lớn mái bằng (Tây Bắc)",
+     "source": "esri",
+     "ring": [
+      [
+       106.806684,
+       20.991482
+      ],
+      [
+       106.807154,
+       20.99114
+      ],
+      [
+       106.806318,
+       20.990203
+      ],
+      [
+       106.805896,
+       20.99048
+      ],
+      [
+       106.806684,
+       20.991482
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 5,
+     "levels": 1,
+     "color": "#eceeef",
+     "roofColor": "#d5d8da",
+     "name": "Nhà phụ phía Bắc xưởng",
+     "source": "esri",
+     "ring": [
+      [
+       106.806946,
+       20.991469
+      ],
+      [
+       106.807243,
+       20.991266
+      ],
+      [
+       106.807192,
+       20.9912
+      ],
+      [
+       106.806896,
+       20.991403
+      ],
+      [
+       106.806946,
+       20.991469
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 7,
+     "levels": 1,
+     "color": "#eef0f2",
+     "roofColor": "#d4d7da",
+     "name": "Nhà kỹ thuật",
+     "source": "esri",
+     "ring": [
+      [
+       106.805591,
+       20.991674
+      ],
+      [
+       106.805831,
+       20.991674
+      ],
+      [
+       106.805831,
+       20.991477
+      ],
+      [
+       106.805591,
+       20.991477
+      ],
+      [
+       106.805591,
+       20.991674
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 8,
+     "levels": 1,
+     "color": "#eef0f2",
+     "roofColor": "#cfd2d4",
+     "name": "Nhà kỹ thuật, thiết bị trên mái",
+     "source": "esri",
+     "ring": [
+      [
+       106.80591,
+       20.991661
+      ],
+      [
+       106.806486,
+       20.991648
+      ],
+      [
+       106.806486,
+       20.991456
+      ],
+      [
+       106.80591,
+       20.991464
+      ],
+      [
+       106.80591,
+       20.991661
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 4,
+     "levels": 1,
+     "color": "#eef0f2",
+     "roofColor": "#dddddd",
+     "name": "Nhà phụ nhỏ",
+     "source": "esri",
+     "ring": [
+      [
+       106.805667,
+       20.991851
+      ],
+      [
+       106.805746,
+       20.991851
+      ],
+      [
+       106.805746,
+       20.991751
+      ],
+      [
+       106.805667,
+       20.991751
+      ],
+      [
+       106.805667,
+       20.991851
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 7,
+     "levels": 1,
+     "color": "#eef0f2",
+     "roofColor": "#d4d7da",
+     "name": "Nhà phụ",
+     "source": "esri",
+     "ring": [
+      [
+       106.805789,
+       20.991094
+      ],
+      [
+       106.805789,
+       20.990902
+      ],
+      [
+       106.805452,
+       20.990902
+      ],
+      [
+       106.805485,
+       20.991094
+      ],
+      [
+       106.805789,
+       20.991094
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 7,
+     "levels": 1,
+     "color": "#eef0f2",
+     "roofColor": "#d4d7da",
+     "name": "Nhà phụ",
+     "source": "esri",
+     "ring": [
+      [
+       106.805803,
+       20.990797
+      ],
+      [
+       106.805803,
+       20.990528
+      ],
+      [
+       106.80543,
+       20.990528
+      ],
+      [
+       106.80543,
+       20.990777
+      ],
+      [
+       106.805433,
+       20.990797
+      ],
+      [
+       106.805803,
+       20.990797
+      ]
+     ]
+    },
+    {
+     "type": "yard",
+     "name": "Sân thiết bị, giá ống",
+     "source": "esri",
+     "ring": [
+      [
+       106.805789,
+       20.991384
+      ],
+      [
+       106.806099,
+       20.991384
+      ],
+      [
+       106.806099,
+       20.991121
+      ],
+      [
+       106.805789,
+       20.991121
+      ],
+      [
+       106.805789,
+       20.991384
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Phần Tây xưởng lớn mái bằng (lấn từ CN-S-02), dãy nhà kỹ thuật, thiết bị mép Bắc, nhà phụ và sân giá ống mép Tây; vẽ trên Esri 01/2025, đối chiếu mặt d/ngang Ảnh 2 (10/2025, căn theo tim kênh rms 0,9 m) và Ảnh 7; chiều cao ước; khá chắc."
   },
   "CN-M-04": {
    "state": "built",
@@ -546,26 +1460,426 @@
   "CN-S-01": {
    "state": "built",
    "evidence": [
-    "vr360:Ảnh 7",
-    "sat:esri-2025-01"
+    "sat:esri-2025-01",
+    "traced:esri",
+    "vr360:Ảnh 7"
    ],
-   "note": "Hai nhà xưởng nhỏ mái trắng; chắc chắn."
+   "note": "Hai nhà xưởng nhỏ mái trắng; chắc chắn.",
+   "traced": [
+    {
+     "type": "building",
+     "h": 9,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#eef0f2",
+     "roofColor": "#d6dadd",
+     "name": "Nhà xưởng nhỏ phía Nam",
+     "source": "esri",
+     "ring": [
+      [
+       106.803048,
+       20.990796
+      ],
+      [
+       106.803346,
+       20.990796
+      ],
+      [
+       106.803346,
+       20.990341
+      ],
+      [
+       106.803048,
+       20.990341
+      ],
+      [
+       106.803048,
+       20.990796
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 9,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#eef0f2",
+     "roofColor": "#d6dadd",
+     "name": "Nhà xưởng nhỏ phía Bắc",
+     "source": "esri",
+     "ring": [
+      [
+       106.803138,
+       20.99114
+      ],
+      [
+       106.803386,
+       20.99114
+      ],
+      [
+       106.803386,
+       20.990862
+      ],
+      [
+       106.803138,
+       20.990862
+      ],
+      [
+       106.803138,
+       20.99114
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 4.5,
+     "levels": 1,
+     "color": "#f2f2f2",
+     "roofColor": "#e8e8e8",
+     "name": "Khối kỹ thuật nối hai xưởng",
+     "source": "esri",
+     "ring": [
+      [
+       106.803142,
+       20.990854
+      ],
+      [
+       106.80336,
+       20.990854
+      ],
+      [
+       106.80336,
+       20.990796
+      ],
+      [
+       106.803142,
+       20.990796
+      ],
+      [
+       106.803142,
+       20.990854
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 12,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#f0f1f3",
+     "roofColor": "#d9dcdf",
+     "name": "Nhà xưởng giữa (phần trong lô CN-S-01)",
+     "source": "esri",
+     "ring": [
+      [
+       106.803511,
+       20.991152
+      ],
+      [
+       106.80396,
+       20.991152
+      ],
+      [
+       106.803944,
+       20.990332
+      ],
+      [
+       106.803511,
+       20.990332
+      ],
+      [
+       106.803511,
+       20.991152
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#55585c",
+     "name": "Đường nội bộ",
+     "source": "esri",
+     "ring": [
+      [
+       106.803396,
+       20.99124
+      ],
+      [
+       106.803507,
+       20.99124
+      ],
+      [
+       106.803507,
+       20.990326
+      ],
+      [
+       106.803396,
+       20.990326
+      ],
+      [
+       106.803396,
+       20.99124
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#55585c",
+     "name": "Sân, đường nội bộ phía Nam",
+     "source": "esri",
+     "ring": [
+      [
+       106.803326,
+       20.990326
+      ],
+      [
+       106.803943,
+       20.99032
+      ],
+      [
+       106.80394,
+       20.990207
+      ],
+      [
+       106.803326,
+       20.990207
+      ],
+      [
+       106.803326,
+       20.990326
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Hai xưởng nhỏ mái trắng nối nhau bằng khối thấp ở mép Tây và phần Tây xưởng giữa (cắt theo ranh lô), sân đường nội bộ; hình học vẽ trên Esri 01/2025, đối chiếu mặt d và mặt ngang Ảnh 7 (10/2025, không đổi); chiều cao ước theo ảnh ngang; khá chắc."
   },
   "CN-S-02": {
    "state": "built",
    "evidence": [
-    "vr360:Ảnh 2",
-    "sat:esri-2025-01"
+    "sat:esri-2025-01",
+    "traced:esri",
+    "vr360:Ảnh 2"
    ],
-   "note": "Xưởng mái trắng lớn (đã có từ 01/2025), bãi xe, nhà bảo vệ; chắc chắn."
+   "note": "Xưởng mái trắng lớn (đã có từ 01/2025), bãi xe, nhà bảo vệ; chắc chắn.",
+   "traced": [
+    {
+     "type": "building",
+     "h": 13,
+     "levels": 2,
+     "roof": "flat",
+     "color": "#f1f2f4",
+     "roofColor": "#c9c6bd",
+     "name": "Nhà xưởng lớn mái bằng (Tây Bắc)",
+     "source": "esri",
+     "ring": [
+      [
+       106.807345,
+       20.991002
+      ],
+      [
+       106.806579,
+       20.990032
+      ],
+      [
+       106.80632,
+       20.990202
+      ],
+      [
+       106.807156,
+       20.991139
+      ],
+      [
+       106.807345,
+       20.991002
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 11,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#f0f1f3",
+     "roofColor": "#dcdfe2",
+     "name": "Nhà xưởng mái tôn trắng (giữa)",
+     "source": "esri",
+     "ring": [
+      [
+       106.807407,
+       20.990928
+      ],
+      [
+       106.807887,
+       20.990686
+      ],
+      [
+       106.807398,
+       20.990002
+      ],
+      [
+       106.807098,
+       20.989634
+      ],
+      [
+       106.806622,
+       20.989935
+      ],
+      [
+       106.807407,
+       20.990928
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 4,
+     "levels": 1,
+     "color": "#eceeef",
+     "roofColor": "#d5d8da",
+     "name": "Nhà kỹ thuật nhỏ",
+     "source": "esri",
+     "ring": [
+      [
+       106.807305,
+       20.991208
+      ],
+      [
+       106.807305,
+       20.991134
+      ],
+      [
+       106.807215,
+       20.991134
+      ],
+      [
+       106.807215,
+       20.991206
+      ],
+      [
+       106.807217,
+       20.991208
+      ],
+      [
+       106.807305,
+       20.991208
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 4,
+     "levels": 1,
+     "color": "#eceeef",
+     "roofColor": "#d5d8da",
+     "name": "Nhà kỹ thuật nhỏ",
+     "source": "esri",
+     "ring": [
+      [
+       106.807692,
+       20.990933
+      ],
+      [
+       106.807737,
+       20.990895
+      ],
+      [
+       106.807723,
+       20.990844
+      ],
+      [
+       106.807616,
+       20.990865
+      ],
+      [
+       106.807633,
+       20.990944
+      ],
+      [
+       106.807692,
+       20.990933
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Phần Đông xưởng lớn mái bằng có thiết bị trên mái và phần Tây xưởng mái tôn giữa, nhà phụ phía Bắc; vẽ trên Esri 01/2025 đối chiếu mặt ngang Ảnh 2 (10/2025, không đổi); chiều cao ước theo ảnh ngang; khá chắc."
   },
   "CN-S-03": {
    "state": "built",
    "evidence": [
-    "vr360:Ảnh 2",
-    "sat:esri-2025-01"
+    "sat:esri-2025-01",
+    "traced:esri",
+    "vr360:Ảnh 2"
    ],
-   "note": "Xưởng mái trắng lớn; chắc chắn."
+   "note": "Xưởng mái trắng lớn; chắc chắn.",
+   "traced": [
+    {
+     "type": "building",
+     "h": 11,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#f0f1f3",
+     "roofColor": "#dcdfe2",
+     "name": "Nhà xưởng mái tôn trắng (Đông Nam)",
+     "source": "esri",
+     "ring": [
+      [
+       106.807201,
+       20.989539
+      ],
+      [
+       106.807971,
+       20.990536
+      ],
+      [
+       106.80848,
+       20.990243
+      ],
+      [
+       106.80761,
+       20.98921
+      ],
+      [
+       106.807201,
+       20.989539
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 4,
+     "levels": 1,
+     "color": "#e8e8e8",
+     "roofColor": "#cfcfcf",
+     "name": "Nhà phụ phía Nam",
+     "source": "esri",
+     "ring": [
+      [
+       106.806989,
+       20.989394
+      ],
+      [
+       106.80713,
+       20.989394
+      ],
+      [
+       106.807271,
+       20.989276
+      ],
+      [
+       106.807243,
+       20.989223
+      ],
+      [
+       106.806989,
+       20.989262
+      ],
+      [
+       106.806989,
+       20.989394
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Xưởng mái tôn trắng Đông Nam và phần Đông xưởng giữa, nhà phụ phía Nam; vẽ trên Esri 01/2025 đối chiếu mặt ngang Ảnh 2 (10/2025); chiều cao ước; khá chắc."
   },
   "CN-S-04": {
    "state": "built",
@@ -1178,12 +2492,112 @@
   "CN-XL-05": {
    "state": "built",
    "evidence": [
-    "vr360:Ảnh 2",
-    "vr360:Ảnh 3",
     "drone:2026-05",
-    "sat:esri-2025-10"
+    "sat:esri-2025-10",
+    "traced:vr360:Ảnh 2",
+    "vr360:Ảnh 2",
+    "vr360:Ảnh 3"
    ],
-   "note": "10/2025: xưởng mái lớn đã lợp ở phần Đông Bắc lô (Ảnh 2) và móng, khung xưởng ở góc Đông Nam (Ảnh 3, vệ tinh 10/2025); 05/2026 drone thấy xưởng hoàn thiện cạnh kênh; phần Tây lô vẫn trống. Khá chắc, ranh xưởng trên lô cần vẽ lại (map.png không có khối mái)."
+   "note": "10/2025: xưởng mái lớn đã lợp ở phần Đông Bắc lô (Ảnh 2) và móng, khung xưởng ở góc Đông Nam (Ảnh 3, vệ tinh 10/2025); 05/2026 drone thấy xưởng hoàn thiện cạnh kênh; phần Tây lô vẫn trống. Khá chắc, ranh xưởng trên lô cần vẽ lại (map.png không có khối mái).",
+   "traced": [
+    {
+     "type": "building",
+     "h": 12,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e9ecef",
+     "roofColor": "#e3e6ea",
+     "name": "Nhà xưởng lớn phía Bắc",
+     "source": "vr360:Ảnh 2",
+     "ring": [
+      [
+       106.808187,
+       20.987427
+      ],
+      [
+       106.807398,
+       20.986443
+      ],
+      [
+       106.805671,
+       20.987736
+      ],
+      [
+       106.806344,
+       20.988807
+      ],
+      [
+       106.808187,
+       20.987427
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 12,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e9ecef",
+     "roofColor": "#e3e6ea",
+     "name": "Nhà xưởng lớn phía Nam",
+     "source": "vr360:Ảnh 2",
+     "ring": [
+      [
+       106.807071,
+       20.986197
+      ],
+      [
+       106.806551,
+       20.985563
+      ],
+      [
+       106.80505,
+       20.986749
+      ],
+      [
+       106.805488,
+       20.987446
+      ],
+      [
+       106.807071,
+       20.986197
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 8,
+     "levels": 2,
+     "roof": "flat",
+     "color": "#d8dadc",
+     "roofColor": "#9a9ea2",
+     "name": "Dãy nhà phụ, hành lang giữa hai xưởng (đang hoàn thiện)",
+     "source": "vr360:Ảnh 2",
+     "ring": [
+      [
+       106.80734,
+       20.986414
+      ],
+      [
+       106.807148,
+       20.986233
+      ],
+      [
+       106.805513,
+       20.987485
+      ],
+      [
+       106.805653,
+       20.987707
+      ],
+      [
+       106.80734,
+       20.986414
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Hai xưởng lớn mái tôn trắng song song (lợp xong 10/2025), dải nhà phụ/hành lang giữa hai xưởng, khối xây dở bọc lưới xanh ở góc Bắc; vẽ từ mặt ngang Ảnh 2 chiếu xuống mặt đất theo căn Ảnh 2 (rms 0,9 m) ở cao độ mái 12 m, xa tâm ảnh 150–350 m nên sai số vị trí ước 5–10 m; chiều cao ước; phần Tây và Nam lô trống; tin cậy trung bình."
   },
   "CN-XL-06": {
    "state": "built",
@@ -3671,10 +5085,106 @@
    "state": "built",
    "kind": "matnuoc",
    "evidence": [
-    "vr360:Ảnh 1",
-    "sat:esri-2025-10"
+    "sat:esri-2025-10",
+    "traced:vr360:Ảnh 1",
+    "vr360:Ảnh 1"
    ],
-   "note": "Hồ nước thô của Trạm xử lý nước số 1 (HT-02), có tháp lấy nước."
+   "note": "Ranh lô là dải đất hình chữ L dọc bờ Đông và Nam hồ nước thô của Trạm xử lý nước số 1; lòng hồ (~12.800 m²) nằm ngoài mọi lô quy hoạch. Trên dải: trạm bơm nước thô và bể hút.",
+   "traced": [
+    {
+     "type": "tank_rect",
+     "h": 3,
+     "water": "brown",
+     "name": "Bể hút nước thô",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.817122,
+       20.979406
+      ],
+      [
+       106.816948,
+       20.979178
+      ],
+      [
+       106.81685,
+       20.979251
+      ],
+      [
+       106.817032,
+       20.979468
+      ],
+      [
+       106.817122,
+       20.979406
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 6,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e6e8e6",
+     "roofColor": "#1f9c8a",
+     "name": "Trạm bơm nước thô",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.817122,
+       20.979406
+      ],
+      [
+       106.817209,
+       20.979332
+      ],
+      [
+       106.817022,
+       20.979124
+      ],
+      [
+       106.816948,
+       20.979178
+      ],
+      [
+       106.817122,
+       20.979406
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 3,
+     "levels": 1,
+     "color": "#eeeeee",
+     "roofColor": "#e3e3e3",
+     "name": "Nhà phụ trạm bơm",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.816825,
+       20.979196
+      ],
+      [
+       106.81689,
+       20.979221
+      ],
+      [
+       106.816912,
+       20.97916
+      ],
+      [
+       106.816845,
+       20.979133
+      ],
+      [
+       106.816825,
+       20.979196
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Ranh CX-14 trong CSDL chỉ là dải hẹp chữ L dọc bờ Đông, Nam hồ nước thô, không chứa lòng hồ (hồ ~12.800 m² nằm ngoài mọi lô); trong dải chỉ vẽ trạm bơm nước thô mái xanh và bể hút; vẽ từ mặt d Ảnh 1 (rms 1,75 m); chiều cao ước; cần xem lại ranh CX-14."
   },
   "HT-01": {
    "state": "built",
@@ -4175,13 +5685,604 @@
   "HT-02": {
    "state": "built",
    "evidence": [
-    "vr360:Ảnh 1",
-    "sat:esri-2025-10",
-    "leaflet:2026-p16",
     "hatang:Trạm xử lý nước cấp",
-    "qd1500"
+    "leaflet:2026-p16",
+    "qd1500",
+    "sat:esri-2025-10",
+    "traced:vr360:Ảnh 1",
+    "vr360:Ảnh 1"
    ],
-   "note": "Trạm xử lý nước (cấp) số 1: cụm bể lọc, bể lắng, nhà bơm, nhà điều hành; hồ nước thô nằm ngay phía Bắc trên lô CX-14; chắc chắn."
+   "note": "Trạm xử lý nước (cấp) số 1: cụm bể lọc, bể lắng, nhà bơm, nhà điều hành; hồ nước thô nằm ngay phía Bắc trên lô CX-14; chắc chắn.",
+   "traced": [
+    {
+     "type": "building",
+     "h": 6.75,
+     "levels": 1,
+     "roof": "flat",
+     "color": "#cfd2cc",
+     "roofColor": "#8a7a5c",
+     "name": "Cụm bể xử lý GĐ3 (T01.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815902,
+       20.979252
+      ],
+      [
+       106.816188,
+       20.979173
+      ],
+      [
+       106.816028,
+       20.978777
+      ],
+      [
+       106.815797,
+       20.978818
+      ],
+      [
+       106.815902,
+       20.979252
+      ]
+     ]
+    },
+    {
+     "type": "tank_rect",
+     "h": 0.9,
+     "water": "green",
+     "name": "Hồ chứa nước rửa lọc (T02.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.816206,
+       20.979298
+      ],
+      [
+       106.816225,
+       20.979287
+      ],
+      [
+       106.816183,
+       20.979207
+      ],
+      [
+       106.815896,
+       20.979307
+      ],
+      [
+       106.815913,
+       20.979394
+      ],
+      [
+       106.816206,
+       20.979298
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 1.0,
+     "levels": 1,
+     "roof": "flat",
+     "color": "#bfc3c5",
+     "roofColor": "#b7bbbd",
+     "name": "Sàn đặt thiết bị cụm bể thép (S01.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.81586,
+       20.97949
+      ],
+      [
+       106.815928,
+       20.979453
+      ],
+      [
+       106.815852,
+       20.979332
+      ],
+      [
+       106.815681,
+       20.979386
+      ],
+      [
+       106.815709,
+       20.979543
+      ],
+      [
+       106.81586,
+       20.97949
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 5,
+     "levels": 1,
+     "roof": "flat",
+     "color": "#2fa07e",
+     "roofColor": "#6f7d78",
+     "name": "Cụm bể thép khung xanh (trên sàn S01.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815731,
+       20.979517
+      ],
+      [
+       106.815907,
+       20.979456
+      ],
+      [
+       106.815841,
+       20.979348
+      ],
+      [
+       106.815698,
+       20.979394
+      ],
+      [
+       106.815731,
+       20.979517
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 7.5,
+     "levels": 1,
+     "roof": "flat",
+     "color": "#e6e8e6",
+     "roofColor": "#1f9c8a",
+     "name": "Trạm bơm cấp II (N04.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.81605,
+       20.97889
+      ],
+      [
+       106.816188,
+       20.978859
+      ],
+      [
+       106.816133,
+       20.978705
+      ],
+      [
+       106.816034,
+       20.978731
+      ],
+      [
+       106.81605,
+       20.97889
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 7,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e6e8e6",
+     "roofColor": "#3fa6a0",
+     "name": "Nhà hoá chất GĐ3 (N05.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.816347,
+       20.979219
+      ],
+      [
+       106.81639,
+       20.979196
+      ],
+      [
+       106.816368,
+       20.979137
+      ],
+      [
+       106.816235,
+       20.979188
+      ],
+      [
+       106.816254,
+       20.979258
+      ],
+      [
+       106.816347,
+       20.979219
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 6.18,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e6e8e6",
+     "roofColor": "#3fa6a0",
+     "name": "Nhà ép bùn GĐ3 (N06.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.81607,
+       20.978666
+      ],
+      [
+       106.816031,
+       20.978561
+      ],
+      [
+       106.815987,
+       20.978509
+      ],
+      [
+       106.815938,
+       20.97852
+      ],
+      [
+       106.815982,
+       20.97869
+      ],
+      [
+       106.81607,
+       20.978666
+      ]
+     ]
+    },
+    {
+     "type": "tank_rect",
+     "h": 2.4,
+     "water": "grey",
+     "name": "Dãy bể bùn hở (có thể gồm Bể nén bùn T05.3)",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.816122,
+       20.979147
+      ],
+      [
+       106.816301,
+       20.979098
+      ],
+      [
+       106.816202,
+       20.978898
+      ],
+      [
+       106.816097,
+       20.978923
+      ],
+      [
+       106.816122,
+       20.979147
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 5,
+     "levels": 1,
+     "roof": "flat",
+     "color": "#cfd2cc",
+     "roofColor": "#8a6a48",
+     "name": "Cụm bể lắng, lọc GĐ2",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815593,
+       20.979384
+      ],
+      [
+       106.815883,
+       20.979291
+      ],
+      [
+       106.815731,
+       20.978911
+      ],
+      [
+       106.815456,
+       20.978967
+      ],
+      [
+       106.815593,
+       20.979384
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 5,
+     "levels": 1,
+     "roof": "flat",
+     "color": "#cfd2cc",
+     "roofColor": "#bdb8ac",
+     "name": "Cụm bể lắng, lọc GĐ1",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815346,
+       20.979517
+      ],
+      [
+       106.815577,
+       20.97943
+      ],
+      [
+       106.815401,
+       20.979003
+      ],
+      [
+       106.815147,
+       20.979101
+      ],
+      [
+       106.815346,
+       20.979517
+      ]
+     ]
+    },
+    {
+     "type": "tank_rect",
+     "h": 1.5,
+     "water": "green",
+     "name": "Bể chứa hở GĐ1",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.81534,
+       20.979779
+      ],
+      [
+       106.815397,
+       20.979747
+      ],
+      [
+       106.815346,
+       20.979615
+      ],
+      [
+       106.815081,
+       20.979708
+      ],
+      [
+       106.815161,
+       20.979872
+      ],
+      [
+       106.81534,
+       20.979779
+      ]
+     ]
+    },
+    {
+     "type": "tank_rect",
+     "h": 3,
+     "water": "grey",
+     "name": "Bể kỹ thuật nhỏ GĐ1",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815354,
+       20.979651
+      ],
+      [
+       106.81545,
+       20.97962
+      ],
+      [
+       106.815417,
+       20.979543
+      ],
+      [
+       106.815332,
+       20.979574
+      ],
+      [
+       106.815354,
+       20.979651
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 6,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e6e8e6",
+     "roofColor": "#3a8f9a",
+     "name": "Nhà bơm, nhà hoá chất GĐ1",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815164,
+       20.979055
+      ],
+      [
+       106.815368,
+       20.978988
+      ],
+      [
+       106.815335,
+       20.978909
+      ],
+      [
+       106.815153,
+       20.978964
+      ],
+      [
+       106.815164,
+       20.979055
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 6,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e6e8e6",
+     "roofColor": "#a9b5bb",
+     "name": "Nhà kỹ thuật GĐ2",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815533,
+       20.978892
+      ],
+      [
+       106.815681,
+       20.978847
+      ],
+      [
+       106.815648,
+       20.978754
+      ],
+      [
+       106.815513,
+       20.9788
+      ],
+      [
+       106.815533,
+       20.978892
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 6,
+     "levels": 1,
+     "roof": "gabled",
+     "color": "#e6e8e6",
+     "roofColor": "#a9b5bb",
+     "name": "Nhà bơm, điều hành GĐ2",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815711,
+       20.978813
+      ],
+      [
+       106.815968,
+       20.978736
+      ],
+      [
+       106.815929,
+       20.978638
+      ],
+      [
+       106.815696,
+       20.978715
+      ],
+      [
+       106.815711,
+       20.978813
+      ]
+     ]
+    },
+    {
+     "type": "building",
+     "h": 4,
+     "levels": 1,
+     "color": "#e6e8e6",
+     "roofColor": "#3a8f9a",
+     "name": "Nhà phụ",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815431,
+       20.978902
+      ],
+      [
+       106.815524,
+       20.978875
+      ],
+      [
+       106.815502,
+       20.97883
+      ],
+      [
+       106.815417,
+       20.978857
+      ],
+      [
+       106.815431,
+       20.978902
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#c9c7c2",
+     "name": "Đường nội bộ giữa các cụm bể",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815577,
+       20.97943
+      ],
+      [
+       106.815681,
+       20.979386
+      ],
+      [
+       106.815456,
+       20.978967
+      ],
+      [
+       106.815368,
+       20.978988
+      ],
+      [
+       106.815401,
+       20.979003
+      ],
+      [
+       106.815577,
+       20.97943
+      ]
+     ]
+    },
+    {
+     "type": "paved",
+     "color": "#c9c7c2",
+     "name": "Sân bê tông phía Nam",
+     "source": "vr360:Ảnh 1",
+     "ring": [
+      [
+       106.815797,
+       20.978818
+      ],
+      [
+       106.815698,
+       20.978715
+      ],
+      [
+       106.815626,
+       20.978648
+      ],
+      [
+       106.815536,
+       20.978685
+      ],
+      [
+       106.815346,
+       20.978818
+      ],
+      [
+       106.815368,
+       20.978909
+      ],
+      [
+       106.815797,
+       20.978818
+      ]
+     ]
+    }
+   ],
+   "tracedNote": "Trạm xử lý nước cấp số 1: 3 cụm bể lọc/lắng (GĐ1 bên Tây, GĐ2 giữa, GĐ3 bên Đông theo GPXD), 2 bể hở nước xanh, cụm bể thép khung xanh trên sàn, các nhà bơm/hoá chất/ép bùn mái xanh, nhà điều hành; vẽ từ mặt d Ảnh 1 (căn rms 1,75 m, 0,39 m/px); hạng mục GĐ3 dùng chiều cao GPXD, gán hạng mục theo vị trí/diện tích nên nhà hoá chất, nhà ép bùn gán theo vị trí/diện tích chưa chắc; Bể nén bùn T05.3 (88 m²) không tách được, vẽ chung dãy bể bùn hở 370 m²; GĐ1–2 chiều cao ước."
   },
   "HT-06": {
    "state": "built",
