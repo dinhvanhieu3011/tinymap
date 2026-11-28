@@ -295,3 +295,7 @@ li.idle .nm { color: var(--muted); }
 .saban-tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; }
 .saban-tag--built { background: #1f6f43; color: #e9fff2; }
 .saban-tag--demo { background: #e8e6df; color: #3a3a3a; }
+.sk-now { display: flex; flex-direction: column; gap: 3px; padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
+.sk-now__row { padding-left: 0; font-weight: 600; }
+.sk-now__op { width: 100%; }
+.sk-now small { color: var(--muted); font-size: 11px; }

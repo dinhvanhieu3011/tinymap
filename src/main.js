@@ -27,6 +27,8 @@ import { sabanLots } from './sabandata.js';
 import { buildLots } from './scene/models/index.js';
 import { mountSaban } from './saban.js';
 import skVR from './assets/songkhoai-vr360.json';
+import skPhotoUrl from './assets/songkhoai-vr360-anh.webp'; // ảnh hiện trạng ghép từ mặt nhìn xuống ảnh 360 (scripts/vr_mosaic.py --web)
+import skPhotoMeta from './assets/songkhoai-vr360-anh.json';
 import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
 import cam2 from './assets/cam/cam2.jpg';
 import cam3 from './assets/cam/cam3.jpg';
@@ -256,7 +258,10 @@ async function replacePlan(rec) {
 const UNSAVED = 'Đã nhập nhưng không lưu được: dữ liệu sẽ mất khi tải lại trang';
 const presetOf = async id => PRESETS[id]?.(await planRec(id));
 luStore('readonly', s => s.get('landuse')).then(async v => v && loadLanduse(v.files, v, v.preset && await presetOf(v.preset))).catch(console.warn);
-const skLayers = mountSongKhoai(map2d.map, skConfig, $('paneMap'));
+const skLayers = mountSongKhoai(map2d.map, { ...skConfig, photo: {
+  url: skPhotoUrl, meta: skPhotoMeta,
+  lots: { type: 'FeatureCollection', features: skSites.lots.features.map(f => ({ ...f, properties: { key: f.properties.kyhieu, built: skLo.lots[f.properties.kyhieu]?.state === 'built' } })) },
+} }, $('paneMap'));
 $('btnSongKhoai').addEventListener('click', () => {
   const on = !skLayers.isOpen();
   if (on) skLayers.open(); else skLayers.close();

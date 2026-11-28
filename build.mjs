@@ -12,7 +12,7 @@ async function bundle() {
     entryPoints: ['src/main.js'],
     bundle: true, format: 'iife', minify: !serve, sourcemap: false, write: false, outdir: 'dist',
     target: ['es2020'], legalComments: 'none', logLevel: 'warning',
-    loader: { '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.zip': 'binary' },
+    loader: { '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.webp': 'dataurl', '.zip': 'binary' },
     // Khoá Goong mặc định lấy từ biến môi trường lúc build (không lưu trong mã nguồn): GOONG_KEY=... npm run build
     define: { __GOONG_KEY__: JSON.stringify(process.env.GOONG_KEY || '') },
   });

@@ -77,7 +77,44 @@ export function mountSongKhoai(map, cfg, host) {
     list.appendChild(det);
     groupEls.push({ det, count, ids: g.layers.filter(id => inputs.has(id)) });
   }
-  panel.append(head, tools, list);
+  // ---- Ảnh hiện trạng: mặt nhìn xuống các ảnh 360 tour VR đã ghép (src/assets/songkhoai-vr360-anh.*),
+  // đặt đúng toạ độ, cùng ranh lô quy hoạch (viền xanh lá = đã xây) để đối chiếu hiện trạng với quy hoạch.
+  const photo = cfg.photo, now = document.createElement('div');
+  let photoLayer = null, lotLayer = null, photoOn = !!photo;
+  if (photo) {
+    now.className = 'sk-now';
+    const row = document.createElement('label');
+    row.className = 'sk-layer sk-now__row';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = photoOn;
+    const name = document.createElement('span');
+    name.textContent = 'Ảnh hiện trạng VR360 (10/2025) + ranh lô';
+    row.append(cb, name);
+    const op = document.createElement('input');
+    op.type = 'range'; op.min = '20'; op.max = '100'; op.value = '90'; op.className = 'sk-now__op';
+    op.setAttribute('aria-label', 'Độ đậm ảnh hiện trạng');
+    const hint = document.createElement('small');
+    hint.textContent = `Ghép ${Object.keys(photo.meta.photos).length} ảnh 360, ${photo.meta.res_m} m/điểm ảnh; chỉ phủ quanh các điểm chụp.`;
+    now.append(row, op, hint);
+    cb.addEventListener('change', () => { photoOn = cb.checked; showPhoto(); });
+    op.addEventListener('input', () => photoLayer?.setOpacity(op.value / 100));
+  }
+  function showPhoto() {
+    if (!photo) return;
+    if (!photoLayer) {
+      const [x0, y0, x1, y1] = photo.meta.bbox_lonlat;
+      photoLayer = L.imageOverlay(photo.url, [[y0, x0], [y1, x1]], { opacity: 0.9, zIndex: 150 });
+      lotLayer = L.geoJSON(photo.lots, {
+        style: f => ({ color: f.properties.built ? '#22c55e' : '#38bdf8', weight: f.properties.built ? 2.5 : 1.2, fill: false }),
+        // mã lô đi qua textContent của Leaflet tooltip (chuỗi thuần, không HTML)
+        onEachFeature: (f, l) => l.bindTooltip(document.createTextNode(f.properties.key), { sticky: true }),
+      });
+    }
+    const want = opened && photoOn;
+    for (const lay of [photoLayer, lotLayer]) (want ? lay.addTo(map) : map.removeLayer(lay));
+  }
+
+  panel.append(head, now, tools, list);
 
   function wmsFor(id) {
     let lay = wmsLayers.get(id);
@@ -117,6 +154,7 @@ export function mountSongKhoai(map, cfg, host) {
     opened = true;
     panel.hidden = false;
     for (const id of on) wmsFor(id).addTo(map);
+    showPhoto();
     if (!fitted) {
       const [x0, y0, x1, y1] = cfg.plan.extent;
       map.fitBounds(L.latLngBounds([[y0, x0], [y1, x1]]), { padding: [20, 20] });
@@ -129,6 +167,7 @@ export function mountSongKhoai(map, cfg, host) {
     opened = false;
     panel.hidden = true;
     for (const lay of wmsLayers.values()) map.removeLayer(lay);
+    showPhoto();
   }
 
   refresh();

@@ -37,6 +37,8 @@ def main():
     ap.add_argument("--out", default=r"D:\tmp\lo\vr_mosaic.jpg")
     ap.add_argument("--traced", action="store_true")
     ap.add_argument("--lots", action="store_true")
+    ap.add_argument("--web", action="store_true",
+                    help="ảnh sạch (không viền/chữ), nền trong suốt, WebP -> src/assets/songkhoai-vr360-anh.webp + .json")
     a = ap.parse_args()
     T = json.loads(TIE.read_text())
     imgs, fits = {}, {}
@@ -74,6 +76,17 @@ def main():
         ix, iy = px[ok].astype(int), py[ok].astype(int)
         out[ok] = imgs[n][iy, ix]
         best[ok] = d[ok]
+    if a.web:  # lớp ảnh cho bản đồ 2D: ngoài vùng ảnh trong suốt, không vẽ gì thêm
+        alpha = np.where(best < RMAX, 255, 0).astype(np.uint8)
+        web = Image.fromarray(np.dstack([out, alpha]), "RGBA")
+        dst = ROOT / "src/assets/songkhoai-vr360-anh.webp"
+        web.save(dst, "WEBP", quality=72, method=6)
+        meta = {"bbox_lonlat": [lon0 + X0 / KX, lat0 + Y0 / KY, lon0 + X1 / KX, lat0 + Y1 / KY], "res_m": a.res,
+                "size": [W, H], "source": "Mặt nhìn xuống 9 ảnh 360 tour VR (10/2025), căn bằng điểm mốc",
+                "photos": {n: round(f[3], 2) for n, f in fits.items()}}
+        dst.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"ghi {dst} ({dst.stat().st_size // 1024} KB)")
+        return
     img = Image.fromarray(out)
     dr = ImageDraw.Draw(img)
 
