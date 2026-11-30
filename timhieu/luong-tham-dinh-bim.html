@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luồng thẩm định BIM trên nền quy hoạch KCN</title>
+<style>
+  :root {
+    --ink: #1d2530; --muted: #5b6673; --line: #d9dee5; --bg: #f6f7f9; --card: #fff;
+    --blue: #1f5fa8; --blue-bg: #e8f0fa; --green: #1d7a46; --green-bg: #e6f4ec;
+    --amber: #9a5b00; --amber-bg: #fdf1dc; --red: #b3261e; --red-bg: #fbe9e7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; line-height: 1.3; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 0 0 12px; display: flex; gap: 12px; align-items: center; }
+  h3 { font-size: 17px; margin: 20px 0 8px; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--muted); font-size: 17px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 24px; margin: 20px 0; }
+  .num { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--blue); color: #fff;
+         display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { background: #eef1f5; font-weight: 600; }
+  .yes { color: var(--green); font-weight: 600; }
+  .no { color: var(--muted); }
+  .maybe { color: var(--amber); font-weight: 600; }
+  .note { border-left: 4px solid var(--amber); background: var(--amber-bg); padding: 10px 14px; border-radius: 4px; margin: 12px 0; }
+  .key { border-left: 4px solid var(--blue); background: var(--blue-bg); padding: 10px 14px; border-radius: 4px; margin: 12px 0; }
+  ul, ol { margin: 0 0 12px; padding-left: 22px; }
+  li { margin: 4px 0; }
+  code { background: #eef1f5; padding: 1px 5px; border-radius: 4px; font-size: 14px; }
+
+  /* Sơ đồ luồng */
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 20px 0 8px; }
+  .step { position: relative; padding: 14px 12px; margin-right: 22px; background: var(--blue-bg);
+          border: 1px solid #c3d5ec; border-radius: 8px; font-size: 14px; }
+  .step:last-child { margin-right: 0; }
+  .step:not(:last-child)::after { content: ""; position: absolute; right: -18px; top: 50%; margin-top: -7px;
+          border: 7px solid transparent; border-left: 10px solid var(--blue); }
+  .step b { display: block; font-size: 15px; margin-bottom: 4px; }
+  .step small { color: var(--muted); }
+
+  .inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 12px 0; }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fbfcfd; font-size: 15px; }
+  .box b { display: block; margin-bottom: 4px; }
+  .arrow-down { text-align: center; color: var(--blue); font-size: 22px; line-height: 1; margin: 4px 0; }
+  .engine { border: 2px solid var(--blue); border-radius: 8px; padding: 12px 14px; text-align: center; background: var(--blue-bg); }
+
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: 13px; font-weight: 600; }
+  .ok { background: var(--green-bg); color: var(--green); }
+  .fail { background: var(--red-bg); color: var(--red); }
+  .na { background: var(--amber-bg); color: var(--amber); }
+
+  .users { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  footer { color: var(--muted); font-size: 14px; margin-top: 28px; }
+
+  @media (max-width: 760px) {
+    .flow, .inputs, .users { grid-template-columns: 1fr; }
+    .step { margin: 0 0 22px; }
+    .step:not(:last-child)::after { right: auto; left: 50%; top: auto; bottom: -20px; margin: 0 0 0 -7px;
+          border: 7px solid transparent; border-top: 10px solid var(--blue); }
+  }
+  @media print { body { background: #fff; } section { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Thẩm định BIM trên nền quy hoạch khu công nghiệp</h1>
+<p class="lead">Ý tưởng: công trình phải có BIM từ bước lập báo cáo kỹ thuật. Sở Xây dựng là nơi thẩm định. Ta đã có dữ liệu quy hoạch từng lô, nên có thể làm một công cụ tự đối chiếu tệp BIM với quy hoạch và quy chuẩn, có AI hỗ trợ. Kèm một trang web để người không chuyên cũng xem được mô hình.</p>
+
+<div class="flow" aria-label="Sơ đồ luồng 4 bước">
+  <div class="step"><b>1. Công trình nào phải có BIM?</b><small>Xác định từ cấp công trình, ngay khi lập BCNCKT / BC KTKT</small></div>
+  <div class="step"><b>2. Ai duyệt, duyệt thế nào?</b><small>Sở Xây dựng thẩm định; BIM là công cụ hỗ trợ</small></div>
+  <div class="step"><b>3. Công cụ thẩm định</b><small>Quy hoạch + quy chuẩn BIM + tệp IFC, cho ra báo cáo đạt / chưa đạt</small></div>
+  <div class="step"><b>4. Web xem BIM</b><small>Người dùng phổ thông xem 3D trên trình duyệt</small></div>
+</div>
+
+<!-- ============ BƯỚC 1 ============ -->
+<section>
+  <h2><span class="num">1</span>Công trình nào phải có BIM</h2>
+  <p>Có phải làm BIM hay không phụ thuộc vào <b>cấp công trình</b>. Công trình <b>xây mới từ cấp II trở lên</b> thì bắt buộc. Việc này được xác định ngay từ khi lập <b>báo cáo nghiên cứu khả thi (BCNCKT)</b> hoặc <b>báo cáo kinh tế – kỹ thuật (BC KTKT)</b>. Hồ sơ BIM được nộp cùng báo cáo này.</p>
+
+  <table>
+    <thead><tr><th>Công trình</th><th>Tiêu chí quyết định</th><th>Cấp</th><th>Bắt buộc BIM?</th></tr></thead>
+    <tbody>
+      <tr><td>Chung cư 20 tầng, cao khoảng 65 m, xây mới</td><td>Số tầng, chiều cao</td><td>II</td><td class="yes">Có</td></tr>
+      <tr><td>Tòa văn phòng 30 tầng</td><td>Trên 24 tầng</td><td>I</td><td class="yes">Có</td></tr>
+      <tr><td>Nhà xưởng KCN 1 tầng, khung thép nhịp 54 m</td><td>Nhịp từ 50 m trở lên</td><td>II</td><td class="yes">Có, dù chỉ 1 tầng</td></tr>
+      <tr><td>Nhà xưởng KCN 1 tầng, nhịp 30 m</td><td>Không tiêu chí nào đạt cấp II</td><td>III hoặc IV</td><td class="no">Không, chỉ khuyến khích</td></tr>
+      <tr><td>Tòa nhà có 3 tầng hầm, sâu khoảng 10 m</td><td>Độ sâu ngầm</td><td>II</td><td class="yes">Có</td></tr>
+      <tr><td>Trạm xử lý nước thải tập trung KCN, 12.000 m³/ngày đêm</td><td>Công suất</td><td>II</td><td class="yes">Có</td></tr>
+      <tr><td>Nhà máy nước 5.000 m³/ngày đêm</td><td>Dưới ngưỡng</td><td>III</td><td class="no">Không</td></tr>
+      <tr><td>Đường trục chính KCN, 60 km/h</td><td>Tốc độ thiết kế</td><td>II</td><td class="maybe">Thuộc diện, nhưng là công trình theo tuyến nên người quyết định đầu tư có thể quyết định không áp dụng</td></tr>
+      <tr><td>Cải tạo, mở rộng nhà xưởng cũ</td><td>Không phải xây mới</td><td>–</td><td class="no">Không bắt buộc</td></tr>
+      <tr><td>Nhà ở riêng lẻ 5 tầng</td><td>Dưới ngưỡng</td><td>III</td><td class="no">Không</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note"><b>Cần đối chiếu trước khi dùng chính thức.</b> Bảng trên lấy từ ghi chú tìm hiểu (<code>congtrinhyc bim.png</code>). Hướng dẫn BIM 1986/QĐ-BXD không ghi các ngưỡng này; nó chỉ dẫn sang khoản 1 Điều 8 Nghị định 217/2026/NĐ-CP. Ngưỡng phân cấp nằm ở văn bản về phân cấp công trình. Cần đọc hai văn bản đó để chốt ngưỡng.</div>
+
+  <h3>BIM nằm ở đâu trong thứ tự quy hoạch KCN</h3>
+  <table>
+    <thead><tr><th>Cấp</th><th>Nội dung</th><th>Ai phê duyệt (thường gặp)</th></tr></thead>
+    <tbody>
+      <tr><td>Quy hoạch tỉnh</td><td>Phương án phát triển KCN: vị trí, quy mô, danh mục KCN</td><td>Thủ tướng</td></tr>
+      <tr><td>Quy hoạch chung / phân khu 1/2000</td><td>Phân khu chức năng, mạng đường chính, chỉ tiêu sử dụng đất, hạ tầng khung</td><td>UBND tỉnh hoặc Ban quản lý KCN (theo phân cấp)</td></tr>
+      <tr><td><b>Quy hoạch chi tiết 1/500</b></td><td><b>Chia lô, chỉ giới, mật độ, hệ số sử dụng đất, tầng cao cho từng lô</b></td><td>Ban quản lý KCN hoặc UBND theo phân cấp</td></tr>
+      <tr><td>Dự án hạ tầng KCN</td><td>Đường, cấp thoát nước, xử lý nước thải, điện… <b>(có BIM nếu thuộc diện)</b></td><td>Thẩm định theo Luật Xây dựng</td></tr>
+      <tr><td>Dự án thứ cấp</td><td>Nhà máy, kho xưởng của nhà đầu tư thuê đất <b>(có BIM nếu thuộc diện)</b></td><td>Thẩm định hoặc cấp phép</td></tr>
+    </tbody>
+  </table>
+  <div class="key">Quy hoạch chi tiết 1/500 đã quy định chỉ tiêu cho từng lô. Công trình BIM xây trên lô phải tuân theo các chỉ tiêu đó. Đây là cơ sở để <b>tự động đối chiếu</b>.</div>
+</section>
+
+<!-- ============ BƯỚC 2 ============ -->
+<section>
+  <h2><span class="num">2</span>Ai duyệt, duyệt thế nào</h2>
+  <p>Hồ sơ BIM nộp cùng BCNCKT / BC KTKT cho <b>cơ quan chuyên môn về xây dựng</b>, ở đây là <b>Sở Xây dựng</b>. Ban quản lý KCN cũng có thể là nơi thẩm định nếu được phân cấp; điểm này cần xác minh theo từng tỉnh.</p>
+
+  <p>Hướng dẫn 1986/QĐ-BXD (mục 3.9) gợi ý cán bộ thẩm định làm theo 5 bước:</p>
+  <ol>
+    <li><b>Đọc Kế hoạch thực hiện BIM (BEP):</b> quy tắc đặt tên, cách chia mô hình, danh mục tệp, hệ tọa độ VN-2000, quy định màu.</li>
+    <li><b>Xem báo cáo thẩm tra BIM</b> (nếu có) để lưu ý các lỗi mô hình ảnh hưởng tới thiết kế.</li>
+    <li><b>Kiểm tra sơ bộ hồ sơ nộp:</b> đủ số tệp theo BEP, đúng tên, đúng định dạng.</li>
+    <li><b>Ghép các mô hình thành phần</b> thành mô hình tổng thể, kiểm tra tọa độ có khớp nhau không.</li>
+    <li><b>Dùng mô hình để kiểm tra thiết kế:</b> vị trí, hình khối, kích thước, sự phù hợp với quy hoạch, quy chuẩn, xung đột.</li>
+  </ol>
+
+  <p>Có ba cách kiểm tra:</p>
+  <table>
+    <thead><tr><th>Cách</th><th>Làm thế nào</th><th>Dùng cho</th></tr></thead>
+    <tbody>
+      <tr><td>Thủ công</td><td>Cán bộ mở mô hình, đo, cắt mặt cắt, xem thuộc tính</td><td>Kiến trúc, màu sắc, tổ chức không gian</td></tr>
+      <tr><td>Bán tự động</td><td>Phần mềm báo vi phạm theo quy tắc, cán bộ đánh giá lại</td><td>Chiều cao tầng, diện tích, khoảng lùi, thông thủy, độ dốc…</td></tr>
+      <tr><td>Tự động</td><td>Bộ quy tắc số hóa, xuất báo cáo đạt / không đạt</td><td>Các thông số có ngưỡng rõ ràng, ví dụ chiều cao ≤ 25 m, lối thoát ≥ 1,2 m</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note"><b>Nguyên tắc bắt buộc:</b> kết quả tự động hay bán tự động <b>chỉ để hỗ trợ</b>. Cán bộ có thẩm quyền vẫn là người kết luận. Việc dùng BIM cũng <b>không được tạo thêm thủ tục</b> ngoài quy định (mục 3.6, 3.9).</div>
+</section>
+
+<!-- ============ BƯỚC 3 ============ -->
+<section>
+  <h2><span class="num">3</span>Công cụ thẩm định tệp BIM</h2>
+  <p>Ghi chú của hướng dẫn: "hệ thống kiểm tra tự động thường được xây riêng cho ngành". Phần mềm nước ngoài không có sẵn QCVN, cũng không có quy hoạch chi tiết của từng KCN. Đây là chỗ có thể làm công cụ riêng.</p>
+
+  <h3>Ba nguồn đầu vào</h3>
+  <div class="inputs">
+    <div class="box"><b>① Quy hoạch chi tiết (đã có)</b>Ranh từng lô và chỉ tiêu. Ví dụ KCN Phú Hà có 49 lô, mỗi lô có <code>kyhieu</code>, <code>tangcao</code>, <code>matdoxd</code>, <code>hesosdd</code>, <code>dientich</code>.</div>
+    <div class="box"><b>② Quy chuẩn BIM + QCVN</b>Yêu cầu hồ sơ theo mục 3.6: định dạng IFC, tọa độ VN-2000, tên tệp, mỗi đối tượng có ID, loại, vật liệu, kích thước. Thêm các ngưỡng QCVN viết thành tệp cấu hình.</div>
+    <div class="box"><b>③ Tệp BIM của dự án</b>Tệp IFC do chủ đầu tư nộp, kèm BEP.</div>
+  </div>
+  <div class="arrow-down">▼</div>
+  <div class="engine"><b>Bộ kiểm tra</b>: đọc IFC, lấy hình chiếu bằng, chiều cao, số tầng, diện tích sàn, thuộc tính; rồi so với lô quy hoạch và bộ quy tắc</div>
+  <div class="arrow-down">▼</div>
+  <div class="engine" style="background:#fff">Báo cáo đạt / chưa đạt, kèm <b>vị trí lỗi trên mô hình 3D</b></div>
+
+  <h3>Ví dụ minh họa: nhà xưởng nhịp 54 m trên lô CN-14</h3>
+  <p>Lô CN-14 trong quy hoạch Phú Hà: diện tích 7,09 ha, mật độ xây dựng 60%, tầng cao 1–5, hệ số sử dụng đất 1,5–2,0. Số liệu công trình dưới đây là <b>giả định</b> để minh họa báo cáo.</p>
+  <table>
+    <thead><tr><th>Nhóm</th><th>Kiểm tra</th><th>Kết quả</th><th>Chi tiết</th></tr></thead>
+    <tbody>
+      <tr><td>Hồ sơ</td><td>Định dạng IFC, tên tệp đúng quy tắc BEP</td><td><span class="pill ok">Đạt</span></td><td></td></tr>
+      <tr><td>Hồ sơ</td><td>Tọa độ VN-2000, công trình nằm đúng chỗ trên bản đồ</td><td><span class="pill ok">Đạt</span></td><td>Có khai báo vị trí thật trong tệp</td></tr>
+      <tr><td>Hồ sơ</td><td>Mỗi đối tượng có ID, loại, vật liệu, kích thước</td><td><span class="pill fail">Chưa đạt</span></td><td>12 cột thép thiếu vật liệu, bấm để bay tới</td></tr>
+      <tr><td>Quy hoạch</td><td>Công trình nằm trong ranh lô</td><td><span class="pill ok">Đạt</span></td><td></td></tr>
+      <tr><td>Quy hoạch</td><td>Mật độ xây dựng ≤ 60%</td><td><span class="pill ok">Đạt</span></td><td>40.000 m² / 70.900 m² = 56,4%</td></tr>
+      <tr><td>Quy hoạch</td><td>Tầng cao trong khoảng 1–5</td><td><span class="pill ok">Đạt</span></td><td>2 tầng (có tầng lửng)</td></tr>
+      <tr><td>Quy hoạch</td><td>Hệ số sử dụng đất ≤ 2,0</td><td><span class="pill ok">Đạt</span></td><td>48.000 m² sàn / 70.900 m² = 0,68</td></tr>
+      <tr><td>Quy hoạch</td><td>Khoảng lùi so với chỉ giới</td><td><span class="pill na">Thiếu dữ liệu</span></td><td>Quy hoạch chưa có chỉ giới, cần bổ sung</td></tr>
+      <tr><td>Phân loại</td><td>Nhịp 54 m, cấp II, thuộc diện bắt buộc BIM</td><td><span class="pill ok">Đúng diện</span></td><td>Ngưỡng cần đối chiếu NĐ 217/2026</td></tr>
+    </tbody>
+  </table>
+
+  <h3>AI hỗ trợ ở đâu</h3>
+  <ul>
+    <li><b>Tìm thông tin thiếu hoặc sai</b> trong thuộc tính đối tượng, gợi ý cách sửa (mục 4.3.2 b, c).</li>
+    <li><b>Tóm tắt báo cáo</b> cho cán bộ: những lỗi nặng nhất, nằm ở đâu.</li>
+    <li><b>Hỏi đáp trên mô hình</b>, ví dụ "tổng diện tích sàn tầng 2 là bao nhiêu?", "có phòng nào thiếu lối thoát?".</li>
+    <li><b>Đọc thuyết minh</b>, đối chiếu số liệu trong thuyết minh với số liệu trong mô hình.</li>
+  </ul>
+  <div class="note">AI có thể trả lời nghe hợp lý nhưng sai. Vì vậy AI <b>không đưa ra kết luận đạt / không đạt</b>: phần đó do bộ quy tắc tính và cán bộ quyết định. Nên tham khảo TCVN 14199 về đánh giá rủi ro AI (mục 4.3.3).</div>
+
+  <h3>Một công cụ, hai người dùng</h3>
+  <p>Chủ đầu tư và Sở Xây dựng dùng <b>cùng một bộ quy tắc</b>. Chủ đầu tư tự kiểm tra trước khi nộp. Khi đó cán bộ thẩm định nhận hồ sơ đã sạch lỗi hình thức và chỉ tập trung vào phần chuyên môn.</p>
+</section>
+
+<!-- ============ BƯỚC 4 ============ -->
+<section>
+  <h2><span class="num">4</span>Web xem BIM cho người dùng phổ thông</h2>
+  <p>Hướng dẫn yêu cầu mô hình có thể "khai thác thống nhất, không phụ thuộc phần mềm chuyên dụng" (mục 3.3.9). Người xem chỉ cần trình duyệt, không cần Revit hay AutoCAD.</p>
+  <div class="users">
+    <div class="box"><b>Chủ đầu tư / tư vấn</b>Tải tệp IFC lên, xem báo cáo tự kiểm tra, bấm vào lỗi để thấy vị trí trên mô hình.</div>
+    <div class="box"><b>Cán bộ Sở Xây dựng</b>Chồng mô hình lên quy hoạch và ảnh vệ tinh; đo, cắt mặt cắt, ghim ghi chú, xuất biên bản.</div>
+    <div class="box"><b>Lãnh đạo, nhà đầu tư, người dân</b>Bản đồ 3D toàn KCN: lô trống, lô đã cho thuê, công trình theo trạng thái (đề xuất, thẩm định, thi công, hoàn công). Mỗi người chỉ xem phần được phép.</div>
+  </div>
+  <div class="key"><b>Đã có sẵn trong tinymap:</b> bản đồ 2D, cảnh 3D trên trình duyệt, đọc quy hoạch Shapefile (kể cả VN-2000), chỉ tiêu từng lô của Phú Hà, màn hình twin KCN. <b>Còn thiếu:</b> đọc tệp IFC và bộ quy tắc kiểm tra.</div>
+</section>
+
+<!-- ============ RỦI RO ============ -->
+<section>
+  <h2>Những điểm khó cần biết trước</h2>
+  <table>
+    <thead><tr><th>Vấn đề</th><th>Vì sao khó</th><th>Hướng xử lý</th></tr></thead>
+    <tbody>
+      <tr><td>Định vị tệp IFC</td><td>Nhiều tệp không khai báo vị trí thật, nên không kiểm được "nằm trong ranh lô"</td><td>Kiểm tra khai báo tọa độ ngay ở bước hồ sơ; thiếu thì báo chưa đạt</td></tr>
+      <tr><td>Hệ số sử dụng đất</td><td>Cần cộng diện tích sàn từng tầng, khó hơn lấy hình chiếu bằng</td><td>Bản đầu chỉ kiểm ranh lô, mật độ, tầng cao; hệ số sử dụng đất làm sau</td></tr>
+      <tr><td>Chỉ giới, khoảng lùi</td><td>Dữ liệu quy hoạch hiện có chưa có các đường này</td><td>Bổ sung lớp chỉ giới vào quy hoạch</td></tr>
+      <tr><td>Ngưỡng bắt buộc BIM</td><td>Chưa đối chiếu với văn bản gốc</td><td>Đọc NĐ 217/2026 và văn bản phân cấp công trình</td></tr>
+      <tr><td>Bảo mật hồ sơ</td><td>Hồ sơ thiết kế là dữ liệu của chủ đầu tư</td><td>Chế độ tự kiểm tra xử lý ngay trên máy người dùng, không gửi tệp đi</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============ LỘ TRÌNH ============ -->
+<section>
+  <h2>Lộ trình</h2>
+  <table>
+    <thead><tr><th>Giai đoạn</th><th>Làm gì</th><th>Ai dùng được</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td>Đọc IFC trên trình duyệt; kiểm hồ sơ, ranh lô, mật độ, tầng cao; xuất báo cáo</td><td>Chủ đầu tư tự kiểm tra</td></tr>
+      <tr><td><b>2</b></td><td>Đặt mô hình vào cảnh 3D KCN, tô màu công trình theo trạng thái</td><td>Người xem phổ thông</td></tr>
+      <tr><td><b>3</b></td><td>Thêm hệ số sử dụng đất, khoảng lùi, quy tắc QCVN; ghi chú, biên bản; AI hỗ trợ</td><td>Cán bộ Sở Xây dựng</td></tr>
+      <tr><td><b>4</b></td><td>Nhận mô hình hoàn công, quản lý tài sản, bảo trì</td><td>Đơn vị vận hành KCN</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>Căn cứ: Hướng dẫn chung áp dụng BIM kèm Quyết định 1986/QĐ-BXD (mục 3.6, 3.3.9, 3.9, 4.3); dữ liệu quy hoạch KCN Phú Hà trong tinymap; ghi chú tìm hiểu trong thư mục <code>timhieu/</code>. Các con số ở ví dụ CN-14 là giả định để minh họa.</footer>
+
+</main>
+</body>
+</html>

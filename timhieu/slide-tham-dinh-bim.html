@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thẩm định BIM trên nền quy hoạch KCN</title>
+<style>
+  :root {
+    --ink: #e9eef5; --muted: #93a1b3; --bg: #0f1722; --panel: #172233; --line: #2a3a52;
+    --blue: #4a9eff; --green: #3ecf8e; --amber: #f5b14c; --red: #ff6b6b; --violet: #b18cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif; overflow: hidden; }
+  .slide { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: center;
+    padding: 4vh 6vw 9vh; }
+  .slide.on { display: flex; animation: in .35s ease; }
+  @keyframes in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .slide.on { animation: none; } }
+  .tag { color: var(--blue); font-weight: 700; letter-spacing: .08em; font-size: clamp(12px, 1.2vw, 16px); text-transform: uppercase; }
+  h1 { font-size: clamp(30px, 4.4vw, 64px); line-height: 1.15; margin: .2em 0 .3em; }
+  h2 { font-size: clamp(24px, 3vw, 44px); margin: .2em 0 .8em; }
+  .sub { color: var(--muted); font-size: clamp(15px, 1.5vw, 22px); }
+  .small { color: var(--muted); font-size: clamp(11px, 1vw, 14px); }
+  .row { display: flex; gap: 1.6vw; align-items: stretch; justify-content: center; flex-wrap: wrap; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.6vh 1.2vw;
+    display: flex; flex-direction: column; align-items: center; gap: .8vh; text-align: center; font-size: clamp(13px, 1.25vw, 18px); }
+  .card svg { width: clamp(36px, 4.5vw, 68px); height: clamp(36px, 4.5vw, 68px); }
+  .arrow { align-self: center; color: var(--blue); font-size: clamp(22px, 3vw, 44px); }
+  .yes { border-color: var(--green); } .yes .mark { color: var(--green); }
+  .no { opacity: .7; border-style: dashed; } .no .mark { color: var(--muted); }
+  .maybe { border-color: var(--amber); border-style: dashed; } .maybe .mark { color: var(--amber); }
+  .mark { font-weight: 800; font-size: clamp(14px, 1.4vw, 20px); }
+  .big { font-size: clamp(40px, 6vw, 92px); font-weight: 800; line-height: 1; }
+  .hl { color: var(--blue); } .ok { color: var(--green); } .warn { color: var(--amber); } .bad { color: var(--red); } .ai { color: var(--violet); }
+  .pill { display: inline-block; padding: .15em .7em; border-radius: 99px; font-weight: 700; font-size: .85em; }
+  .p-ok { background: #1d4a37; color: var(--green); } .p-bad { background: #4d2226; color: var(--red); }
+  .p-na { background: #4a3a1d; color: var(--amber); } .p-ai { background: #34285a; color: var(--violet); }
+  .foot-note { margin: 3vh 0 0; }
+
+  /* Thanh điều khiển */
+  nav { position: fixed; left: 0; right: 0; bottom: 0; height: 6vh; min-height: 40px; display: flex; align-items: center;
+    justify-content: center; gap: 10px; background: linear-gradient(transparent, rgba(0,0,0,.35)); z-index: 5; }
+  nav button { background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 4px 12px; cursor: pointer; font-size: 16px; }
+  nav button:hover { border-color: var(--blue); }
+  .dots { display: flex; gap: 8px; }
+  .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); cursor: pointer; }
+  .dots i.on { background: var(--blue); }
+  @media print {
+    html, body { overflow: visible; height: auto; }
+    .slide { display: flex !important; position: relative; height: 100vh; page-break-after: always; animation: none; }
+    nav { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Bộ biểu tượng dùng lại -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-tower" viewBox="0 0 48 48"><rect x="14" y="4" width="20" height="40" rx="2" fill="none" stroke="currentColor" stroke-width="3"/><path d="M19 10h3M26 10h3M19 17h3M26 17h3M19 24h3M26 24h3M19 31h3M26 31h3" stroke="currentColor" stroke-width="3"/><path d="M8 44h32" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-factory" viewBox="0 0 48 48"><path d="M4 42V22l10 6v-6l10 6v-6l10 6V8h8v34z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M10 36h4M20 36h4M30 36h4" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-basement" viewBox="0 0 48 48"><rect x="12" y="6" width="24" height="16" fill="none" stroke="currentColor" stroke-width="3"/><path d="M4 22h40" stroke="currentColor" stroke-width="3"/><rect x="12" y="24" width="24" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="4 3"/></symbol>
+    <symbol id="i-water" viewBox="0 0 48 48"><path d="M24 6c8 11 13 18 13 24a13 13 0 0 1-26 0c0-6 5-13 13-24z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M17 31a7 7 0 0 0 7 7" stroke="currentColor" stroke-width="3" fill="none"/></symbol>
+    <symbol id="i-road" viewBox="0 0 48 48"><path d="M16 4L8 44M32 4l8 40" stroke="currentColor" stroke-width="3"/><path d="M24 8v6M24 20v6M24 32v6" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-house" viewBox="0 0 48 48"><path d="M6 22L24 7l18 15M11 19v23h26V19" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><rect x="20" y="30" width="8" height="12" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 48 48"><path d="M30 6a10 10 0 0 0-9 14L6 35l7 7 15-15a10 10 0 0 0 14-9l-6 6-7-2-2-7z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 48 48"><path d="M10 4h20l10 10v30H10z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M30 4v10h10" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-gov" viewBox="0 0 48 48"><path d="M4 16L24 5l20 11z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M9 20v16M19 20v16M29 20v16M39 20v16M4 42h40" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 48 48"><circle cx="24" cy="15" r="8" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 44c2-10 9-15 16-15s14 5 16 15" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-map" viewBox="0 0 48 48"><path d="M4 10l13-5 14 5 13-5v33l-13 5-14-5-13 5z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M17 5v33M31 10v33" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-rule" viewBox="0 0 48 48"><rect x="8" y="4" width="32" height="40" rx="3" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 15l3 3 6-6M15 28l3 3 6-6M28 15h6M28 28h6" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 48 48"><path d="M24 4l18 10v20L24 44 6 34V14z M6 14l18 10 18-10 M24 24v20" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ai" viewBox="0 0 48 48"><rect x="10" y="10" width="28" height="28" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M17 4v6M24 4v6M31 4v6M17 38v6M24 38v6M31 38v6M4 17h6M4 24h6M4 31h6M38 17h6M38 24h6M38 31h6" stroke="currentColor" stroke-width="3"/><text x="24" y="29" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" font-family="Arial">AI</text></symbol>
+    <symbol id="i-check" viewBox="0 0 48 48"><circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 24l6 6 12-12" fill="none" stroke="currentColor" stroke-width="3.5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 48 48"><path d="M3 24s8-14 21-14 21 14 21 14-8 14-21 14S3 24 3 24z" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 48 48"><circle cx="20" cy="20" r="13" fill="none" stroke="currentColor" stroke-width="3"/><path d="M30 30l13 13" stroke="currentColor" stroke-width="4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 48 48"><path d="M8 10h4M8 24h4M8 38h4M18 10h22M18 24h22M18 38h14" stroke="currentColor" stroke-width="3.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 48 48"><path d="M6 8h36v24H20l-10 8v-8H6z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M14 18h20M14 24h12" stroke="currentColor" stroke-width="3"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 48 48"><rect x="4" y="8" width="16" height="32" rx="2" fill="none" stroke="currentColor" stroke-width="3"/><rect x="28" y="8" width="16" height="32" rx="2" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 16h8M8 22h8M32 16h8M32 22h8M20 30h8" stroke="currentColor" stroke-width="3"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============ SLIDE 0: Tổng quan ============ -->
+<section class="slide on" data-title="Tổng quan">
+  <div class="tag">Ý tưởng sản phẩm</div>
+  <h1>Thẩm định BIM trên nền<br><span class="hl">quy hoạch khu công nghiệp</span></h1>
+  <div class="row" style="margin-top:5vh">
+    <div class="card" style="width:16vw"><svg class="hl"><use href="#i-factory"/></svg><b>1. Công trình nào<br>phải có BIM?</b></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:16vw"><svg class="hl"><use href="#i-gov"/></svg><b>2. Ai duyệt,<br>duyệt thế nào?</b></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:16vw;border-color:var(--violet)"><svg class="ai"><use href="#i-ai"/></svg><b>3. Công cụ thẩm định<br><span class="ai">có AI hỗ trợ</span></b></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:16vw"><svg class="hl"><use href="#i-eye"/></svg><b>4. Web xem BIM<br>cho mọi người</b></div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 1: Công trình nào phải có BIM ============ -->
+<section class="slide" data-title="Bước 1">
+  <div class="tag">Bước 1 · Từ lúc lập BCNCKT / BC KTKT</div>
+  <h2>Công trình nào phải có BIM?</h2>
+  <div class="row" style="align-items:center;gap:3vw">
+    <div style="text-align:center">
+      <div class="big">Xây mới</div>
+      <div class="big hl" style="margin:.2em 0">+ Cấp II↑</div>
+      <div class="sub">= bắt buộc BIM</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:1vw;flex:1;max-width:62vw">
+      <div class="card yes"><svg><use href="#i-tower"/></svg>Chung cư 20 tầng<span class="mark">✓ Cấp II</span></div>
+      <div class="card yes"><svg><use href="#i-tower"/></svg>Văn phòng 30 tầng<span class="mark">✓ Cấp I</span></div>
+      <div class="card yes"><svg><use href="#i-factory"/></svg>Xưởng nhịp 54 m<span class="mark">✓ Cấp II</span></div>
+      <div class="card yes"><svg><use href="#i-basement"/></svg>3 tầng hầm, sâu 10 m<span class="mark">✓ Cấp II</span></div>
+      <div class="card yes"><svg><use href="#i-water"/></svg>XLNT 12.000 m³/ngđ<span class="mark">✓ Cấp II</span></div>
+      <div class="card maybe"><svg><use href="#i-road"/></svg>Đường trục 60 km/h<span class="mark">? Theo tuyến</span></div>
+      <div class="card no"><svg><use href="#i-factory"/></svg>Xưởng nhịp 30 m<span class="mark">Cấp III</span><span class="small">không bắt buộc · khuyến khích</span></div>
+      <div class="card no"><svg><use href="#i-water"/></svg>Nhà máy nước 5.000 m³<span class="mark">Cấp III</span><span class="small">không bắt buộc · khuyến khích</span></div>
+      <div class="card no"><svg><use href="#i-wrench"/></svg>Cải tạo xưởng cũ<span class="mark">Không xây mới</span><span class="small">không bắt buộc · khuyến khích</span></div>
+      <div class="card no"><svg><use href="#i-house"/></svg>Nhà riêng lẻ 5 tầng<span class="mark">Cấp III</span><span class="small">không bắt buộc · khuyến khích</span></div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:3vh">
+    <div class="card" style="flex-direction:row;gap:1.2vw;text-align:left;border-color:var(--amber);max-width:80vw">
+      <svg class="warn"><use href="#i-factory"/></svg>
+      <div><b class="warn">Đa số xưởng thứ cấp trong KCN không bắt buộc BIM</b><br>
+      <span class="small">Công cụ cần nhận thêm hồ sơ đơn giản (tổng mặt bằng DWG/DXF, ranh công trình + số tầng) vẫn kiểm được ranh lô, mật độ, tầng cao. Hoặc doanh nghiệp hạ tầng yêu cầu BIM trong hợp đồng thuê đất.</span></div>
+    </div>
+  </div>
+  <p class="small foot-note">Ngưỡng lấy từ ghi chú tìm hiểu, cần đối chiếu khoản 1 Điều 8 NĐ 217/2026/NĐ-CP và văn bản phân cấp công trình.</p>
+</section>
+
+<!-- ============ SLIDE 2: Ai duyệt ============ -->
+<section class="slide" data-title="Bước 2">
+  <div class="tag">Bước 2</div>
+  <h2>Ai duyệt? Duyệt thế nào?</h2>
+  <div class="row" style="align-items:center">
+    <div class="card" style="width:16vw"><svg class="hl"><use href="#i-user"/></svg><b>Chủ đầu tư</b><span class="small">BCNCKT + tệp BIM (IFC) + BEP</span></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:20vw;border-color:var(--blue);border-width:2px"><svg class="hl"><use href="#i-gov"/></svg><b style="font-size:1.3em">Sở Xây dựng</b><span class="small">cơ quan chuyên môn về xây dựng<br>(hoặc BQL KCN nếu được phân cấp)</span></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:16vw"><svg class="ok"><use href="#i-check"/></svg><b>Kết quả thẩm định</b><span class="small">cán bộ kết luận</span></div>
+  </div>
+
+  <div class="row" style="margin-top:5vh;gap:1vw">
+    <div class="card" style="width:13vw"><span class="big hl" style="font-size:2.2em">1</span>Đọc BEP</div>
+    <div class="card" style="width:13vw"><span class="big hl" style="font-size:2.2em">2</span>Xem báo cáo thẩm tra</div>
+    <div class="card" style="width:13vw"><span class="big hl" style="font-size:2.2em">3</span>Đủ tệp, đúng tên, đúng định dạng</div>
+    <div class="card" style="width:13vw"><span class="big hl" style="font-size:2.2em">4</span>Ghép mô hình, khớp tọa độ</div>
+    <div class="card" style="width:13vw;border-color:var(--violet)"><span class="big ai" style="font-size:2.2em">5</span>So với quy hoạch, quy chuẩn</div>
+  </div>
+  <div class="row" style="margin-top:3vh;gap:3vw" >
+    <span class="pill p-na">Thủ công</span><span class="arrow" style="font-size:1.2em">→</span>
+    <span class="pill p-ai">Bán tự động</span><span class="arrow" style="font-size:1.2em">→</span>
+    <span class="pill p-ok">Tự động</span>
+  </div>
+  <p class="small foot-note">5 bước theo mục 3.9 Hướng dẫn 1986/QĐ-BXD. Kết quả phần mềm chỉ hỗ trợ; không tạo thêm thủ tục.</p>
+</section>
+
+<!-- ============ SLIDE 3: Công cụ thẩm định — luồng ============ -->
+<section class="slide" data-title="Bước 3a">
+  <div class="tag">Bước 3 · Công cụ thẩm định</div>
+  <h2>Ba nguồn vào, <span class="hl">một báo cáo</span> ra</h2>
+  <div class="row" style="align-items:center;gap:2vw">
+    <div style="display:flex;flex-direction:column;gap:1.5vh;width:22vw">
+      <div class="card" style="flex-direction:row;text-align:left;gap:1vw"><svg class="ok"><use href="#i-map"/></svg><div><b>Quy hoạch 1/500</b><br><span class="small">ranh lô, mật độ, tầng cao, HSSDĐ · <span class="ok">đã có</span></span></div></div>
+      <div class="card" style="flex-direction:row;text-align:left;gap:1vw"><svg class="warn"><use href="#i-rule"/></svg><div><b>Quy chuẩn BIM + QCVN</b><br><span class="small">IFC, VN-2000, ID, vật liệu, ngưỡng</span></div></div>
+      <div class="card" style="flex-direction:row;text-align:left;gap:1vw"><svg class="hl"><use href="#i-file"/></svg><div><b>Tệp BIM (IFC)</b><br><span class="small">chủ đầu tư nộp</span></div></div>
+    </div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:24vw;border:2px solid var(--violet);padding:3vh 1.5vw">
+      <svg class="ai" style="width:6vw;height:6vw"><use href="#i-ai"/></svg>
+      <b style="font-size:1.3em">Bộ kiểm tra</b>
+      <span class="small">quy tắc tính ra đạt / chưa đạt<br><span class="ai">AI đọc, tìm, giải thích</span></span>
+    </div>
+    <div class="arrow">➜</div>
+    <!-- Hình lô + công trình -->
+    <div class="card" style="width:22vw">
+      <svg viewBox="0 0 200 150" style="width:100%;height:auto">
+        <polygon points="20,20 180,12 188,135 14,140" fill="#1d4a37" fill-opacity=".35" stroke="#3ecf8e" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="28" y="34" fill="#3ecf8e" font-size="11" font-family="Arial">CN-14 · MĐXD ≤ 60%</text>
+        <rect x="45" y="50" width="100" height="62" fill="#4a9eff" fill-opacity=".5" stroke="#4a9eff" stroke-width="2"/>
+        <rect x="140" y="88" width="34" height="38" fill="#ff6b6b" fill-opacity=".45" stroke="#ff6b6b" stroke-width="2"/>
+        <circle cx="170" cy="122" r="11" fill="none" stroke="#ff6b6b" stroke-width="2"/>
+      </svg>
+      <span class="small"><span class="hl">■</span> công trình &nbsp; <span class="bad">■</span> phần lấn ranh</span>
+    </div>
+  </div>
+  <p class="small foot-note">Chủ đầu tư và Sở dùng <b>cùng bộ quy tắc</b>: tự kiểm trước khi nộp, Sở thấy cùng kết quả.</p>
+</section>
+
+<!-- ============ SLIDE 4: AI + báo cáo ============ -->
+<section class="slide" data-title="Bước 3b">
+  <div class="tag">Bước 3 · AI hỗ trợ ở đâu</div>
+  <h2>Quy tắc <span class="hl">chấm</span>, AI <span class="ai">giúp đọc</span>, cán bộ <span class="ok">quyết</span></h2>
+  <div class="row" style="gap:2vw;align-items:flex-start">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1vw;width:40vw">
+      <div class="card" style="border-color:var(--violet)"><svg class="ai"><use href="#i-search"/></svg><b>Tìm thiếu sót</b><span class="small">đối tượng thiếu ID, vật liệu, kích thước</span></div>
+      <div class="card" style="border-color:var(--violet)"><svg class="ai"><use href="#i-list"/></svg><b>Tóm tắt lỗi</b><span class="small">lỗi nặng nhất, nằm ở đâu</span></div>
+      <div class="card" style="border-color:var(--violet)"><svg class="ai"><use href="#i-chat"/></svg><b>Hỏi đáp mô hình</b><span class="small">"Tổng diện tích sàn tầng 2?"</span></div>
+      <div class="card" style="border-color:var(--violet)"><svg class="ai"><use href="#i-compare"/></svg><b>So thuyết minh</b><span class="small">số trong thuyết minh với số trong mô hình</span></div>
+    </div>
+    <div class="card" style="width:30vw;align-items:stretch;text-align:left;gap:1.2vh">
+      <b style="text-align:center">Báo cáo mẫu · Lô CN-14</b>
+      <div>Định dạng IFC, tên tệp <span class="pill p-ok" style="float:right">Đạt</span></div>
+      <div>Tọa độ VN-2000 <span class="pill p-ok" style="float:right">Đạt</span></div>
+      <div>Lấn ranh góc Đông Nam <span class="pill p-bad" style="float:right">Chưa đạt</span></div>
+      <div>Mật độ 56% ≤ 60% <span class="pill p-ok" style="float:right">Đạt</span></div>
+      <div>Tầng cao 2 / 1–5 <span class="pill p-ok" style="float:right">Đạt</span></div>
+      <div>12 cột thiếu vật liệu <span class="pill p-bad" style="float:right">Chưa đạt</span></div>
+      <div>Khoảng lùi <span class="pill p-na" style="float:right">Thiếu dữ liệu</span></div>
+      <div class="small ai" style="border-top:1px solid var(--line);padding-top:1vh">AI: "Có 2 lỗi. Nặng nhất: nhà phụ lấn ranh góc Đông Nam. Bấm để xem trên mô hình."</div>
+    </div>
+  </div>
+  <p class="small foot-note">AI không chấm đạt / không đạt, vì có thể trả lời sai mà nghe hợp lý (mục 4.3, TCVN 14199). Số liệu lô CN-14 là thật; số liệu công trình là giả định.</p>
+</section>
+
+<!-- ============ SLIDE 5: Web xem BIM ============ -->
+<section class="slide" data-title="Bước 4">
+  <div class="tag">Bước 4 · Chỉ cần trình duyệt</div>
+  <h2>Web xem BIM cho <span class="hl">mọi người</span></h2>
+  <div class="row" style="gap:2vw;align-items:center">
+    <!-- Hình KCN 3D đơn giản -->
+    <svg viewBox="0 0 320 200" style="width:36vw;height:auto" aria-label="Minh họa bản đồ 3D KCN">
+      <polygon points="160,20 310,95 160,170 10,95" fill="#172233" stroke="#2a3a52" stroke-width="2"/>
+      <g stroke="#0f1722" stroke-width="1.5">
+        <polygon points="100,70 140,90 100,110 60,90" fill="#3ecf8e"/>
+        <polygon points="60,90 100,110 100,124 60,104" fill="#2a9c6c"/><polygon points="100,110 140,90 140,104 100,124" fill="#33b57d"/>
+        <polygon points="180,50 220,70 180,90 140,70" fill="#4a9eff"/>
+        <polygon points="140,70 180,90 180,112 140,92" fill="#3577c2"/><polygon points="180,90 220,70 220,92 180,112" fill="#3f8ae0"/>
+        <polygon points="220,90 260,110 220,130 180,110" fill="#f5b14c"/>
+        <polygon points="180,110 220,130 220,138 180,118" fill="#c48a39"/><polygon points="220,130 260,110 260,118 220,138" fill="#dd9e44"/>
+        <polygon points="140,120 180,140 140,160 100,140" fill="none" stroke="#93a1b3" stroke-dasharray="4 3"/>
+      </g>
+    </svg>
+    <div style="display:flex;flex-direction:column;gap:1vh;font-size:clamp(13px,1.3vw,18px)">
+      <div><span class="ok">■</span> Đang hoạt động</div>
+      <div><span class="hl">■</span> Đang thẩm định</div>
+      <div><span class="warn">■</span> Đang thi công</div>
+      <div><span class="small">▢</span> Lô trống</div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:4vh">
+    <div class="card" style="width:20vw"><svg class="hl"><use href="#i-user"/></svg><b>Chủ đầu tư</b><span class="small">tải IFC, tự kiểm, bấm lỗi để bay tới</span></div>
+    <div class="card" style="width:20vw"><svg class="hl"><use href="#i-gov"/></svg><b>Cán bộ Sở</b><span class="small">chồng lên quy hoạch, đo, cắt, ghi chú</span></div>
+    <div class="card" style="width:20vw"><svg class="hl"><use href="#i-eye"/></svg><b>Lãnh đạo, người dân</b><span class="small">xem trạng thái lô, công trình</span></div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 6: Lộ trình ============ -->
+<section class="slide" data-title="Lộ trình">
+  <div class="tag">Lộ trình</div>
+  <h2>Đi từng bước</h2>
+  <div class="row" style="align-items:stretch">
+    <div class="card" style="width:16vw;border-color:var(--blue);border-width:2px"><span class="big hl">1</span><b>Đọc IFC, tự kiểm</b><span class="small">ranh lô · mật độ · tầng cao · báo cáo</span></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:16vw"><span class="big hl">2</span><b>Cảnh 3D KCN</b><span class="small">đặt mô hình, tô màu trạng thái</span></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:16vw;border-color:var(--violet)"><span class="big ai">3</span><b>Cho cán bộ Sở</b><span class="small">HSSDĐ · khoảng lùi · QCVN · <span class="ai">AI</span> · biên bản</span></div>
+    <div class="arrow">➜</div>
+    <div class="card" style="width:16vw"><span class="big hl">4</span><b>Vận hành</b><span class="small">hoàn công · tài sản · bảo trì</span></div>
+  </div>
+  <div class="row" style="margin-top:5vh;gap:2vw">
+    <div class="card" style="width:30vw;flex-direction:row;gap:1vw;text-align:left"><svg class="ok"><use href="#i-check"/></svg><div><b class="ok">Tinymap đã có</b><br><span class="small">bản đồ, cảnh 3D, quy hoạch Phú Hà có chỉ tiêu từng lô, đọc VN-2000</span></div></div>
+    <div class="card" style="width:30vw;flex-direction:row;gap:1vw;text-align:left"><svg class="warn"><use href="#i-cube"/></svg><div><b class="warn">Còn thiếu</b><br><span class="small">đọc IFC, bộ quy tắc, lớp chỉ giới, chốt ngưỡng theo NĐ 217/2026</span></div></div>
+  </div>
+</section>
+
+<nav>
+  <button id="prev" aria-label="Trang trước">◀</button>
+  <div class="dots" id="dots"></div>
+  <button id="next" aria-label="Trang sau">▶</button>
+</nav>
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  const dots = document.getElementById('dots');
+  let cur = 0;
+  slides.forEach((s, i) => {
+    const d = document.createElement('i');
+    d.title = s.dataset.title || String(i + 1);
+    d.onclick = () => go(i);
+    dots.appendChild(d);
+  });
+  function go(i) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, k) => s.classList.toggle('on', k === cur));
+    [...dots.children].forEach((d, k) => d.classList.toggle('on', k === cur));
+    history.replaceState(null, '', '#' + (cur + 1));
+  }
+  document.getElementById('prev').onclick = () => go(cur - 1);
+  document.getElementById('next').onclick = () => go(cur + 1);
+  addEventListener('keydown', e => {
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(cur + 1); }
+    if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(cur - 1); }
+    if (e.key === 'Home') go(0);
+    if (e.key === 'End') go(slides.length - 1);
+  });
+  go((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>
