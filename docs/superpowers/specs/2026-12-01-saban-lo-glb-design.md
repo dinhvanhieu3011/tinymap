@@ -188,6 +188,10 @@ Placement {
 ```
 
 Toạ độ lưu kinh/vĩ độ; trình duyệt đổi sang mét cục bộ theo `goc` (dùng `makeProjection` có sẵn).
+Người dùng xuất GLB từ Blender theo **UTM 48N (EPSG:32648)**: công cụ nhập có hàm `utm48ToLonLat(E, N)` / ngược lại
+(công thức Krüger/Snyder, không thêm thư viện). Gốc UTM (686712, 2319686) = lat 20,9682935, lng 106,7959381.
+**Góc xoay lưu theo quy ước của spec** (độ, theo chiều kim đồng hồ từ hướng Bắc); khi nhập từ glTF (quay quanh Y,
+dương = ngược chiều kim đồng hồ nhìn từ trên, 0 = trục +X Đông) quy đổi: `xoayBac = (90 − yawGltf) mod 360`.
 Hiển thị VN2000 theo `crs`; thiếu thì mặc định VN2000 KTT 107°45' múi 3° (ghi "giả định", sửa trong `du-an.json`).
 
 ### 5.5 API
@@ -237,6 +241,12 @@ Hiển thị VN2000 theo `crs`; thiếu thì mặc định VN2000 KTT 107°45' m
      **giữ nguyên tên node và `extras`**, không gộp mesh khác node (trang chi tiết dựa vào đó);
   3. đo bbox; ảnh xem trước do trình duyệt chụp sau khi nhập rồi gửi lên (máy chủ không có WebGL).
 - Tên mặc định = tên file; loại đoán từ tên (`cay`, `den`…), còn lại `cong-trinh`.
+- **Thư viện khởi đầu:** 10 mẫu người dùng đã dựng trong thư mục `models/` (Blender, node có tên, `extras` giàu thuộc tính):
+  `factory_template_S/M/L/XL`, `factory_tamagawa`, `amata_operations_office`, `football_pitch_7aside`,
+  `raw_water_intake_pump_station`, `water_supply_plant`, `substation_110kv(_02)`, `wastewater_treatment_plant(_02)`.
+  **Không dùng** `kcn_song_khoai_full.glb` và `kcn_song_khoai_masterplan.glb` (người dùng loại). Nạp bằng script
+  `scripts/saban/seed-models.mjs` (đợt 2) gọi cùng đường nhập như `POST /api/mo-hinh`. Gốc của mẫu: góc tây-nam lô,
+  mặt tiền hướng nam, đơn vị mét, Y lên — mẫu xưởng có `extras.lot_size_m` (S/M/L/XL) để gợi ý mẫu hợp lô.
 - Đơn vị: coi là mét, Y lên. bbox > 2 km hoặc < 0,1 m → cảnh báo nghi sai đơn vị, cho chọn hệ số 0,001 / 0,01 / 1 (lưu vào Asset).
 - Thay file: giữ id, mọi chỗ đặt dùng file mới. Xoá: hỏi lại nếu đang đặt ở N chỗ.
 
