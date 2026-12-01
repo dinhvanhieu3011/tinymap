@@ -4,9 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sa bàn KCN</title>
+<meta name="description" content="Sa bàn số khu công nghiệp theo lô quy hoạch.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <!--STYLES-->
 </head>
 <body>
+<div class="sb" id="app">
+  <header class="sb-top">
+    <div class="sb-brand">
+      <svg class="sb-brand__logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21 7.5v9L12 21.5 3 16.5v-9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 12 21 7.5M12 12 3 7.5M12 12v9.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <b>Sa bàn</b>
+      <span class="sb-brand__sub" id="ten-du-an">Đang tải…</span>
+    </div>
+    <div class="sb-top__actions">
+      <button class="sb-btn" id="btn-panel" type="button" aria-controls="panel" aria-expanded="true">Danh sách lô</button>
+      <button class="sb-btn" id="btn-home" type="button" title="Về toàn cảnh">Toàn cảnh</button>
+    </div>
+  </header>
+  <main class="sb-main">
+    <aside class="sb-panel" id="panel" aria-label="Bảng lô"></aside>
+    <div class="sb-stage" id="stage">
+      <div class="sb-status" id="status" role="status">
+        <div class="sb-status__card">
+          <div class="sb-spin" aria-hidden="true"></div>
+          <p class="sb-status__msg" id="status-msg">Đang tải sa bàn…</p>
+          <button class="sb-btn sb-btn--primary" id="btn-retry" type="button" hidden>Thử lại</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
 <!--SCRIPT-->
 </body>
 </html>
