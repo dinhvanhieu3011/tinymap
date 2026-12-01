@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundlePage, escapeInlineScript, inlinePage, PAGES } from '../build.mjs';
 
@@ -44,7 +46,28 @@ test('escapeInlineScript thoát </script (mọi kiểu hoa/thường)', () => {
   assert.ok(!/<\/script/i.test(out));
 });
 
-test('node build.mjs ghi đủ 3 trang', () => {
-  execFileSync('node', [BUILD], { cwd: ROOT, stdio: 'pipe' });
-  for (const n of ['index', 'saban', 'chitiet']) assert.ok(existsSync(`${ROOT}dist/${n}.html`), n);
+// Không bao giờ ghi vào ./dist của bản checkout (có thể đang chứa bản build nhúng GOONG_KEY): build vào thư mục tạm.
+const distStamp = () => Object.fromEntries(['index', 'saban', 'chitiet'].map(n => {
+  const f = path.join(ROOT, 'dist', `${n}.html`);
+  return [n, existsSync(f) ? statSync(f).mtimeMs : null];
+}));
+
+test('node build.mjs --out <tạm> ghi đủ 3 trang, không đụng ./dist', () => {
+  const before = distStamp();
+  const out = mkdtempSync(path.join(os.tmpdir(), 'tinymap-build-'));
+  try {
+    execFileSync(process.execPath, [BUILD, '--out', out], { cwd: out, stdio: 'pipe' });
+    for (const n of ['index', 'saban', 'chitiet']) assert.ok(existsSync(path.join(out, `${n}.html`)), n);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+  assert.deepEqual(distStamp(), before);
+});
+
+test('TINYMAP_OUT chọn thư mục ra', () => {
+  const before = distStamp();
+  const out = mkdtempSync(path.join(os.tmpdir(), 'tinymap-build-'));
+  try {
+    execFileSync(process.execPath, [BUILD], { cwd: ROOT, stdio: 'pipe', env: { ...process.env, TINYMAP_OUT: out } });
+    assert.ok(existsSync(path.join(out, 'saban.html')));
+  } finally { rmSync(out, { recursive: true, force: true }); }
+  assert.deepEqual(distStamp(), before);
 });

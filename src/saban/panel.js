@@ -1,5 +1,5 @@
 // Bảng lô: ô tìm + công tắc "Chỉ lô xây dựng" + danh sách + thẻ chi tiết. Chữ từ dữ liệu chỉ đi qua textContent.
-import { filterLots, fmtHa } from './lots.js';
+import { defaultChiXayDung, filterLots, fmtHa } from './lots.js';
 
 function h(tag, cls, text) {
   const el = document.createElement(tag);
@@ -20,7 +20,8 @@ const num = v => (blank(v) ? '—' : typeof v === 'number' ? fmtNum.format(v) : 
  */
 export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null } = {}) {
   const byId = new Map(lots.map(l => [l.id, l]));
-  const state = { tim: '', chiXayDung: true, selected: null };
+  // dự án chưa khai loXayDung → tắt lọc mặc định, để danh sách không trống
+  const state = { tim: '', chiXayDung: defaultChiXayDung(loXayDung), selected: null };
 
   el.replaceChildren();
   const tools = h('div', 'lp-tools');
@@ -31,7 +32,7 @@ export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null } =
   const toggle = h('label', 'lp-toggle');
   const chk = h('input');
   chk.type = 'checkbox';
-  chk.checked = true;
+  chk.checked = state.chiXayDung;
   chk.className = 'lp-only';
   toggle.append(chk, h('span', null, 'Chỉ lô xây dựng'));
   tools.append(search, toggle);

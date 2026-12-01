@@ -183,9 +183,22 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
   return server;
 }
 
+/** PORT từ biến môi trường: trống → 8080; số nguyên 0–65535 (0 = để hệ điều hành chọn); sai → null. */
+export function parsePort(v) {
+  if (v == null || String(v).trim() === '') return 8080;
+  const s = String(v).trim();
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return n <= 65535 ? n : null;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dev = process.argv.includes('--dev');
-  const port = Number(process.env.PORT || 8080);
+  const port = parsePort(process.env.PORT);
+  if (port == null) {
+    console.error(`lỗi: PORT không hợp lệ: ${JSON.stringify(process.env.PORT)} (cần số nguyên 0–65535; 0 = cổng bất kỳ)`);
+    process.exit(1);
+  }
   const host = process.env.HOST || '127.0.0.1';
   const dataRoot = process.env.SABAN_DATA || 'data';
   const server = createServer({ dataRoot, distRoot: 'dist', dev });

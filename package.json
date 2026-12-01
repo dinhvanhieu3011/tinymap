@@ -19,6 +19,9 @@
   },
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "devDependencies": {
     "esbuild": "0.25.0",
     "pg": "^8.23.1",

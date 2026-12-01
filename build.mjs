@@ -1,10 +1,14 @@
-// Đóng gói mỗi trang thành MỘT file dist/<tên>.html (JS + CSS nhúng sẵn).
-//   node build.mjs           -> build index, saban, chitiet
-//   node build.mjs --serve   -> chạy thử tại http://localhost:5173 (/, /saban.html, /chitiet.html)
+// Đóng gói mỗi trang thành MỘT file <out>/<tên>.html (JS + CSS nhúng sẵn).
+//   node build.mjs              -> build index, saban, chitiet vào dist/
+//   node build.mjs --out <dir>  -> vào thư mục khác (hoặc biến môi trường TINYMAP_OUT)
+//   node build.mjs --serve      -> chạy thử tại http://localhost:5173 (/, /saban.html, /chitiet.html)
 import * as esbuild from 'esbuild';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import http from 'node:http';
-import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export const PAGES = { index: 'src/main.js', saban: 'src/saban/main.js', chitiet: 'src/chitiet/main.js' };
 
@@ -22,7 +26,7 @@ export function inlinePage(tpl, css, js) {
 export async function bundlePage(name, { dev = false } = {}) {
   if (!Object.hasOwn(PAGES, name)) throw new Error(`Trang không tồn tại: ${name}`);
   const res = await esbuild.build({
-    entryPoints: [PAGES[name]],
+    entryPoints: [path.join(HERE, PAGES[name])], absWorkingDir: HERE,
     bundle: true, format: 'iife', minify: !dev, sourcemap: false, write: false, outdir: 'dist',
     target: ['es2020'], legalComments: 'none', logLevel: 'warning',
     loader: { '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.zip': 'binary' },
@@ -31,7 +35,7 @@ export async function bundlePage(name, { dev = false } = {}) {
   });
   const js = res.outputFiles.find(f => f.path.endsWith('.js')).text;
   const css = res.outputFiles.find(f => f.path.endsWith('.css'))?.text || '';
-  const tpl = await readFile(`${name}.html`, 'utf8');
+  const tpl = await readFile(path.join(HERE, `${name}.html`), 'utf8');
   return inlinePage(tpl, css, js);
 }
 
@@ -48,11 +52,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } catch (e) { res.writeHead(500); res.end(String(e)); }
     }).listen(5173, () => console.log('Tiny Map: http://localhost:5173'));
   } else {
-    await mkdir('dist', { recursive: true });
+    const i = process.argv.indexOf('--out');
+    if (i >= 0 && !process.argv[i + 1]) { console.error('lỗi: --out cần một thư mục'); process.exit(1); }
+    const out = (i >= 0 ? process.argv[i + 1] : process.env.TINYMAP_OUT) || 'dist';
+    await mkdir(out, { recursive: true });
     for (const name of Object.keys(PAGES)) {
       const html = await bundlePage(name);
-      await writeFile(`dist/${name}.html`, html);
-      console.log(`dist/${name}.html  ${(html.length / 1024).toFixed(0)} KB`);
+      const file = path.join(out, `${name}.html`);
+      await writeFile(file, html);
+      console.log(`${file}  ${(html.length / 1024).toFixed(0)} KB`);
     }
   }
 }

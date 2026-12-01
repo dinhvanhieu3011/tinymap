@@ -92,6 +92,11 @@ export function filterLots(lots, { chiXayDung = false, tim = '', loXayDung = [] 
     .sort((a, b) => coll.compare(String(a.ma ?? ''), String(b.ma ?? '')));
 }
 
+/** Mặc định công tắc "Chỉ lô xây dựng": chỉ bật khi dự án có danh sách loXayDung (không thì danh sách sẽ trống). */
+export function defaultChiXayDung(loXayDung) {
+  return Array.isArray(loXayDung) && loXayDung.length > 0;
+}
+
 const fmt2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** m² → '1,82 ha' (vi-VN, 2 chữ số thập phân); thiếu số → '—'. */

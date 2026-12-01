@@ -244,3 +244,22 @@ test('yêu cầu HTTP hỏng (rác thô) không làm sập máy chủ', async ()
     assert.equal((await t.json('/api/du-an')).status, 200);
   } finally { await t.close(); }
 });
+
+test('parsePort: trống → 8080; 0 = cổng bất kỳ; rác / ngoài khoảng → null', async () => {
+  const { parsePort } = await import('../server/index.mjs');
+  assert.equal(parsePort(undefined), 8080);
+  assert.equal(parsePort(''), 8080);
+  assert.equal(parsePort('0'), 0);
+  assert.equal(parsePort('3000'), 3000);
+  assert.equal(parsePort('65535'), 65535);
+  for (const v of ['abc', '80x', '-1', '1.5', '65536', '1e3']) assert.equal(parsePort(v), null, v);
+});
+
+test('PORT rác → thoát 1, một dòng lỗi, không stack', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const srv = fileURLToPath(new URL('../server/index.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [srv], { env: { ...process.env, PORT: 'abc' }, encoding: 'utf8', timeout: 20000 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /PORT không hợp lệ/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+});

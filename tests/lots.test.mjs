@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { makeProjection } from '../src/geo.js';
-import { lotToLocal, lotAt, filterLots, fmtHa } from '../src/saban/lots.js';
+import { makeEllipsoidProjection } from '../src/saban/proj.js';
+import { lotToLocal, lotAt, filterLots, fmtHa, defaultChiXayDung } from '../src/saban/lots.js';
 
 const DIR = fileURLToPath(new URL('./fixtures/saban/du-an/mau/', import.meta.url));
 const duAn = JSON.parse(fs.readFileSync(DIR + 'du-an.json', 'utf8'));
 const lots = JSON.parse(fs.readFileSync(DIR + 'lo.json', 'utf8')).lo;
-const proj = makeProjection(duAn.goc.lat, duAn.goc.lon);
+const proj = makeEllipsoidProjection(duAn.goc.lat, duAn.goc.lon);
 const local = lots.map(l => lotToLocal(l, proj));
 const at = (lon, lat) => { const [x, y] = proj.toXY(lon, lat); return lotAt(x, y, local); };
 
@@ -81,4 +81,14 @@ test('fmtHa', () => {
   assert.equal(fmtHa(1234567), '123,46 ha');
   assert.equal(fmtHa(null), '—');
   assert.equal(fmtHa(NaN), '—');
+});
+
+test('defaultChiXayDung: chỉ bật khi dự án có loXayDung', () => {
+  assert.equal(defaultChiXayDung(duAn.loXayDung), true);
+  assert.equal(defaultChiXayDung([]), false);
+  assert.equal(defaultChiXayDung(undefined), false);
+  assert.equal(defaultChiXayDung(null), false);
+  // lọc bật với loXayDung rỗng sẽ cho danh sách trống — lý do mặc định tắt
+  assert.equal(filterLots(lots, { chiXayDung: true, loXayDung: [] }).length, 0);
+  assert.equal(filterLots(lots, { chiXayDung: defaultChiXayDung([]), loXayDung: [] }).length, 3);
 });
