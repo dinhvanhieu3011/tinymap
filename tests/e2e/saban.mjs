@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../../server/index.mjs';
-import { makeProjection } from '../../src/geo.js';
+import { makeEllipsoidProjection } from '../../src/saban/proj.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUT = path.join(ROOT, 'tests/out');
@@ -110,7 +110,7 @@ try {
     // hướng Bắc/Nam trên fixture (chạy ở mọi bản checkout): phần 2 của CN-02 không đối xứng qua tâm các lô
     {
       const duAn = JSON.parse(await fs.readFile(path.join(ROOT, 'tests/fixtures/saban/du-an/mau/du-an.json'), 'utf8'));
-      const pj = makeProjection(duAn.goc.lat, duAn.goc.lon);
+      const pj = makeEllipsoidProjection(duAn.goc.lat, duAn.goc.lon);
       const c = pj.toXY((106.8118 + 106.8125) / 2, 20.9744);
       const yMid = (pj.toXY(106.81, 20.974)[1] + pj.toXY(106.81, 20.976)[1]) / 2; // tâm khung bao các lô theo Bắc–Nam
       await checkOrientation(page, 'mau CN-02 phần 2', 'lo-0002', c, 2 * yMid - c[1]);

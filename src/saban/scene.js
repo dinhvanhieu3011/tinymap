@@ -1,10 +1,11 @@
 // Dựng cảnh sa bàn trên Stage: nền khu (ranh), đường, mặt nước, lô phẳng tô màu theo loại đất, viền, nhãn mã lô.
-// Toạ độ cục bộ quanh duAn.goc: x Đông, y Bắc (m) → three.js (x, cao, −y).
+// Toạ độ cục bộ quanh duAn.goc (phép chiếu ellipsoid WGS84, src/saban/proj.js): x Đông, y Bắc (m) → three.js (x, cao, −y).
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { makeProjection, ensureCCW, cleanRing, ringArea } from '../geo.js';
+import { ensureCCW, cleanRing, ringArea } from '../geo.js';
+import { makeEllipsoidProjection } from './proj.js';
 import { makeMask, roadMaterial, waterMaterial } from '../scene/materials.js';
 import { buildGround, buildRoads, buildWater } from '../scene/builders.js';
 import { roadsFromLines } from '../landuse.js';
@@ -100,7 +101,7 @@ function release(stage, res) {
 
 function construct(stage, canh, res) {
   const { duAn, nen = {}, lo: lots = [] } = canh;
-  const proj = makeProjection(duAn.goc.lat, duAn.goc.lon);
+  const proj = makeEllipsoidProjection(duAn.goc.lat, duAn.goc.lon);
   const group = res.group;
   group.name = 'Sa bàn';
   stage.model.add(group);
