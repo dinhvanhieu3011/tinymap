@@ -1,0 +1,302 @@
+# Sa bàn số KCN theo lô + thư viện GLB — thiết kế MVP
+
+Ngày: 2026-12-01 · Nhánh: `feat/kcn-twin` · Trạng thái: đã duyệt
+
+## 1. Mục đích
+
+Sa bàn số KCN (trước mắt: Amata Sông Khoai) đang dựng nhà bằng khối đùn tự sinh / khoanh từ ảnh, không quản lý
+được theo lô, không xem được chi tiết công trình. Cấu trúc lại thành **một hệ thống riêng, tách khỏi nền tảng
+quy hoạch hiện có** (ASP.NET + GeoServer + PostGIS `kcnsongkhoai`), ở mức **MVP**:
+
+- **Lô đất là đơn vị quản lý.** Ranh lô, đường, mặt nước chép từ các lớp quy hoạch (PostGIS `geogis` hoặc SHP).
+- **Mọi công trình, cây, đèn… là file GLB người dùng tự nhập**, quản lý trong một thư viện. Không tự sinh.
+- Mỗi lô có một hoặc nhiều công trình; một công trình có thể nằm trên nhiều lô.
+- Bấm công trình → thẻ tóm tắt → **trang xem chi tiết riêng** kiểu Revit: cây thành phần, thuộc tính, cô lập/ẩn.
+- Sửa được lô: **ghép, chia**; lô đổi thì công trình bên trong phải đặt lại.
+
+BIM (Revit/IFC) cho nhà chưa có; trang chi tiết đọc cây node của GLB, sau này thay bằng bộ xem IFC.
+
+## 2. Mục tiêu / không làm / tránh
+
+**Mục tiêu MVP**
+- Công cụ nhập: chép lớp lô/đường/nước/ranh từ PostGIS `kcnsongkhoai` (hoặc SHP/GeoJSON) thành dự án trong hệ mới.
+- Máy chủ Node một tiến trình: phục vụ trang web + API + file GLB; dữ liệu lưu file JSON, GLB lưu thư mục đĩa.
+- Sa bàn: nền + lô từ dữ liệu đã nhập; bảng lô.
+- Thư viện GLB: nhập (tối ưu trên máy chủ), đặt tên, phân loại, ảnh xem trước, thay file, xoá.
+- Đặt GLB lên sa bàn theo lớp Công trình / Cây / Đèn / Khác, từng cái một: kéo thả, tay nắm, nhập số.
+- Lô ↔ công trình suy từ vị trí đặt.
+- Ghép / chia / khôi phục lô gốc; công trình bị ảnh hưởng vào "chờ đặt lại".
+- Trang chi tiết công trình.
+
+**Không làm trong MVP** (để sau, dữ liệu đã chừa chỗ)
+- Đăng nhập, phân quyền; nhiều người sửa cùng lúc có đồng bộ trực tiếp.
+- CSDL thật (PostgreSQL) — JSON trên đĩa đủ cho ~300 lô, vài nghìn công trình; lớp lưu trữ tách riêng để thay sau.
+- Đồng bộ lại khi quy hoạch gốc đổi (lô đã lưu `nguon_bang` + `nguon_gid` để làm sau).
+- Hoàn tác/làm lại (Ctrl+Z). Thay bằng: hỏi lại trước thao tác lớn + nhật ký + khôi phục lô gốc.
+- Nạp GLB theo khoảng cách camera (LOD). MVP nạp hết bản đã tối ưu; đo, nếu chậm thì làm ở bước sau.
+- Màn tạo dự án / nạp SHP trong giao diện (MVP nhập bằng công cụ dòng lệnh).
+- Đọc IFC/Revit; sinh nhà/cây/đèn tự động; xuất CityJSON; Docker.
+
+**Tránh (làm đúng kỹ thuật vẫn coi là hỏng)**
+- Hệ mới cần hệ cũ (ASP.NET/GeoServer/PostGIS) mới chạy được.
+- Ghi bất cứ thứ gì vào CSDL `kcnsongkhoai`. Công cụ nhập chỉ đọc.
+- Mật khẩu CSDL nằm trong repo hay bản build.
+- Làm vỡ luồng hiện có "vẽ khu → dựng 3D từ OSM" (`index.html` / `src/main.js`).
+- Mất dữ liệu: GLB đã nhập, vị trí đặt, lô đã sửa — không có cảnh báo, không có đường khôi phục.
+- Sửa lô làm mất lô gốc.
+- Gắn chiều cao/thông số đoán vào như số thật.
+
+## 3. Ràng buộc
+
+- Giao diện: three.js 0.186, esbuild (`build.mjs`), chạy trên trình duyệt.
+- Máy chủ: Node ≥ 20 (đã dùng cho build). Ít phụ thuộc nhất có thể.
+- Lớp nguồn Sông Khoai: PostGIS 3.0 / PostgreSQL 9.6 trên máy chủ của người dùng, EPSG:4326 (bảng ở mục 5.3).
+- GLB không mang toạ độ địa lý; người dùng đặt sau.
+- Triển khai: một lệnh `npm start` trên một máy; mở trình duyệt vào cổng đó.
+
+## 4. Các hướng đã cân nhắc
+
+**Giao diện**
+
+| Hướng | Đánh đổi |
+|---|---|
+| **1. Trang sa bàn riêng, dùng lại phần dựng cảnh** ✅ | Tốn công tách `world.js`; code gọn, luồng OSM không bị đụng |
+| 2. Thêm chế độ vào app hiện có | Nhanh đầu, rối dần; bộ `src/twin/` trước làm kiểu này và đã bị bỏ |
+| 3. Như 1 + bộ xem BIM có sẵn (That Open / xeokit) | Thế mạnh cho IFC, chưa có IFC → chưa đáng |
+
+**Dữ liệu**
+
+| Hướng | Đánh đổi |
+|---|---|
+| **A. Hệ riêng, chép lớp quy hoạch một lần (đồng bộ lại khi cần)** ✅ | Độc lập hoàn toàn; dữ liệu không tự cập nhật |
+| B. Hệ riêng đọc thẳng `geogis` (fdw/dblink) | Luôn mới, nhưng hệ cũ dừng là hệ mới hỏng — không thật tách |
+| C. Schema `twin` trong `kcnsongkhoai`, API trong backend ASP.NET | Tận dụng sẵn có, nhưng dính chặt hệ cũ |
+
+**Người dùng chọn giao diện 1 + dữ liệu A**, lưu JSON + thư mục đĩa, không đăng nhập, triển khai đơn giản nhất.
+
+## 5. Thiết kế
+
+### 5.1 Tổng thể
+
+```
+Trình duyệt                              Máy chủ Node (server/index.mjs, 1 tiến trình)
+ saban.html  ──GET /api/du-an/:id/canh──▶  API ──▶ data/du-an/<id>/*.json   (đọc/ghi)
+ chitiet.html ─GET /files/mo-hinh/…glb─▶  tĩnh ─▶ data/mo-hinh/<sha>.glb   (cache lâu)
+             ──POST /api/… (lệnh sửa)──▶  API ──▶ ghi JSON (nguyên tử) + nhat-ky.jsonl
+                                           tĩnh ─▶ dist/*.html
+
+scripts/saban/import.mjs  ──chỉ đọc──▶ PostGIS kcnsongkhoai / file SHP  ──▶ data/du-an/<id>/
+```
+
+Thư mục `data/` là toàn bộ trạng thái hệ thống: sao lưu = chép thư mục; chuyển máy = chép thư mục. `data/` nằm ngoài git.
+
+### 5.2 Cấu trúc code
+
+```
+index.html  + src/main.js            luồng OSM cũ — giữ nguyên hành vi
+saban.html  + src/saban/main.js      sa bàn KCN
+chitiet.html + src/chitiet/main.js   xem chi tiết 1 công trình: chitiet.html?du-an=<id>&ct=<id>
+
+src/scene/stage.js    MỚI: lõi tách từ World — renderer, camera, controls, ánh sáng, ngày/đêm, vòng lặp, raycast
+src/scene/world.js    World của luồng OSM, dựng trên stage.js
+src/scene/*           dùng chung (đã có): materials, basemap, sun, builders (đường, nước, nền)
+src/saban/
+  api.js              gọi API máy chủ
+  lots.js             hình học lô: ghép, chia, diện tích, lô ↔ công trình (thuần, test được)
+  scene.js            dựng nền/lô + nạp GLB đã đặt vào stage
+  placement.js        kéo thả, TransformControls, nhập số, lớp
+  ui/                 bảng lô, thư viện, thẻ công trình, chờ đặt lại
+src/chitiet/viewer.js cây node, thuộc tính, cô lập/ẩn/tách lớp
+
+server/
+  index.mjs           http (node:http, không framework), định tuyến, phục vụ tĩnh
+  store.mjs           đọc/ghi JSON: ghi nguyên tử (tệp tạm + rename), hàng đợi ghi theo dự án, nhật ký
+  models.mjs          nhận GLB, tối ưu (gltf-transform), băm, ảnh xem trước
+scripts/saban/import.mjs  nhập lớp từ PostGIS (pg) hoặc SHP/GeoJSON
+```
+
+`build.mjs` đóng 3 trang vào `dist/`. `npm start` = build + chạy `server/index.mjs` (cổng mặc định 8080, đổi bằng `PORT`).
+`npm run dev` giữ như cũ cho luồng OSM; thêm chế độ dev cho máy chủ (build lại khi sửa) do người làm chọn.
+
+Tách `stage.js` là refactor: luồng OSM phải chạy như cũ (so ảnh chụp trước/sau trên cùng một khu).
+
+### 5.3 Nhập lớp quy hoạch (`scripts/saban/import.mjs`)
+
+Chạy: `PGURL=postgres://… node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json`
+hoặc `--shp <thư mục/zip>` thay cho `PGURL`. Thông tin kết nối **chỉ** lấy từ biến môi trường. Phiên kết nối đặt
+`default_transaction_read_only = on`.
+
+Cấu hình (có trong repo, không chứa mật khẩu) ánh xạ bảng → vai trò. Cho Sông Khoai (đã khảo sát 2026-12-01):
+
+| Vai trò | Bảng `geogis.` | Ghi chú |
+|---|---|---|
+| **Lô** | `qhpk_kcn_amata_qhchucnangsudungdat_a` (293) | `kyhieu`, `chucnang`, `phanloai`, `phanlop`, `matdoxd`, `tangcao`, `hesosdd`. 185 có mã; 107 cây xanh chuyên dụng không mã. `dientich` lẫn ha/m² → tính lại từ hình. 1 hình tự cắt → `ST_MakeValid` khi đọc |
+| Ranh | `qhpk_kcnsongkhoai1_ranhgioiquyhoach` | |
+| Tim đường | `qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l` (25) | không có cột bề rộng |
+| Mép lòng đường | `qhpk_kcnsongkhoai_qhgt_longduong_l` (132) | |
+| Bề rộng đường | `qhpk_kcnsongkhoai_qhgt_matcatngang_l` | nhãn `thongso` ("45 m"…) → gán tim đường gần nhất |
+| Mặt nước | `qhpk_cbkt_matnuoc_84` (142) | |
+
+Đầu ra: `data/du-an/<id>/` (mục 5.4). Mọi đa giác lớp Lô đều là lô; đa giác không mã được gán mã theo `phanlop`
+(vd. `CXCD-001`), sửa được trong app. Nhập lại vào dự án đã có → từ chối (MVP chưa đồng bộ), trừ khi `--ghi-de`
+(hỏi lại, sao lưu thư mục cũ thành `<id>.bak-<ngày>`).
+
+Cách dựng mặt đường (từ mép lòng đường hay tim đường + bề rộng) người làm chọn sau khi xem dữ liệu.
+
+### 5.4 Dữ liệu trên đĩa
+
+```
+data/
+  du-an/<id>/
+    du-an.json         { id, ten, crs, goc:{lon,lat}, nguon:{loai:'postgis'|'shp', bang:{...}, ngayNhap} }
+    nen.json           { ranh, duong, longDuong, nuoc }  — GeoJSON WGS84, chỉ đọc
+    lo-goc.json        Lot[] lúc nhập — không bao giờ sửa
+    lo.json            { rev, lo: Lot[] }        — lô hiện hành
+    cong-trinh.json    { rev, ct: Placement[] }
+    nhat-ky.jsonl      mỗi dòng một lệnh đã áp: { t, lenh, du_lieu, truoc }   (đủ để lần lại tay)
+  mo-hinh/
+    thu-vien.json      { rev, mh: Asset[] }      — thư viện dùng chung mọi dự án
+    <sha256>.glb       bản đã tối ưu (tên theo băm → cache "immutable")
+    <sha256>.png       ảnh xem trước
+    goc/<sha256>.glb   bản gốc (giữ lại, để tối ưu lại khi đổi cách nén)
+```
+
+```js
+Lot {
+  id,                       // ổn định, do hệ sinh
+  ma,                       // mã hiển thị (CN-M-04), sửa được
+  geom,                     // GeoJSON Polygon/MultiPolygon WGS84
+  chiTieu: { dienTichM2, matDo, tangCao, hsSdd, loaiDat, phanLop },
+  nguon: 'nhap' | 'ghep' | 'chia',
+  tu: [lotId],              // lô cha khi ghép/chia
+  nguonBang, nguonGid,      // truy về bảng gốc (lô 'nhap')
+}
+Asset {
+  id, ten, loai,            // loai: 'cong-trinh' | 'cay' | 'den' | 'khac'
+  file, anh,                // '<sha>.glb', '<sha>.png'
+  bbox: {x,y,z},            // mét
+  dungLuong: { goc, toiUu },
+  ngayNhap, ghiChu,
+}
+Placement {
+  id, moHinh,               // assetId
+  ten, trangThai: 'da-dat' | 'cho-dat',
+  lon, lat, z, xoay, tiLe,  // xoay: độ, theo chiều kim đồng hồ từ hướng Bắc
+  lo: [lotId],              // tính ở trình duyệt khi đặt/dời (mục 5.6), máy chủ lưu nguyên
+  thuocTinh: {},            // ghi thêm tự do (tên DN, chiều cao + nguồn…)
+}
+```
+
+Toạ độ lưu kinh/vĩ độ; trình duyệt đổi sang mét cục bộ theo `goc` (dùng `makeProjection` có sẵn).
+Hiển thị VN2000 theo `crs`; thiếu thì mặc định VN2000 KTT 107°45' múi 3° (ghi "giả định", sửa trong `du-an.json`).
+
+### 5.5 API
+
+| Phương thức | Đường dẫn | Việc |
+|---|---|---|
+| GET | `/api/du-an` | danh sách dự án |
+| GET | `/api/du-an/:id/canh` | một gói: du-an + nen + lo + cong-trinh + thư viện (toàn KCN ~ vài MB) |
+| GET | `/api/du-an/:id/lo-goc` | lô gốc (cho khôi phục) |
+| POST | `/api/mo-hinh` | thân = byte GLB, `?ten=&loai=` → tối ưu, lưu, trả Asset |
+| PATCH | `/api/mo-hinh/:id` | đổi tên/loại/ghi chú |
+| PUT | `/api/mo-hinh/:id/file` | thay file (giữ id) |
+| DELETE | `/api/mo-hinh/:id` | xoá; 409 nếu đang được đặt, kèm số chỗ, trừ khi `?ca-cho-dat=1` |
+| POST | `/api/du-an/:id/cong-trinh` | đặt mới |
+| PATCH | `/api/du-an/:id/cong-trinh/:ct` | dời/xoay/sửa |
+| DELETE | `/api/du-an/:id/cong-trinh/:ct` | xoá |
+| POST | `/api/du-an/:id/lo/doi` | **một lệnh nguyên tử** cho ghép/chia/khôi phục: `{ xoa:[lotId], them:[Lot], choDat:[ctId], rev }` |
+| PATCH | `/api/du-an/:id/lo/:lo` | sửa mã/chỉ tiêu |
+| GET | `/files/mo-hinh/<sha>.(glb\|png)` | tĩnh, `Cache-Control: immutable` |
+
+- Hình học ghép/chia tính ở trình duyệt (`lots.js`, cần để xem trước); máy chủ chỉ kiểm tra hợp lệ cơ bản và áp nguyên tử.
+- Mỗi lệnh ghi kèm `rev`; `rev` cũ hơn bản trên đĩa → 409, trình duyệt tải lại và báo "có người vừa sửa". Đủ cho
+  vài người dùng cùng lúc không đăng nhập; không có đồng bộ trực tiếp.
+- Giới hạn tải lên: 200 MB/file (đổi bằng biến môi trường).
+
+### 5.6 Sa bàn, lớp, đặt công trình
+
+- Nạp: một lần `GET /canh`, dựng nền (builders có sẵn) + lô (mảng phẳng màu theo loại đất — bảng màu chép một lần từ `cms.land_type.color_hex` vào cấu hình nhập, viền, nhãn mã) + GLB đã đặt.
+- **Lớp:** Lô / Công trình / Cây / Đèn / Khác — bật/tắt, khoá. Cùng asset ở lớp Cây/Đèn vẽ bằng `InstancedMesh`.
+- **Đặt từng cái một:** kéo thẻ thư viện thả xuống sa bàn (đáy chạm đất, tâm bbox tại điểm thả). Giữ mẫu đang chọn →
+  mỗi lần bấm thêm một cái (Esc thoát). Ctrl+D nhân bản cái đang chọn.
+- Chọn → `TransformControls`: dời, xoay trục đứng, nâng hạ. Phím `G` dời, `R` xoay, `Del` xoá (hỏi lại), `Esc` bỏ chọn.
+- Bảng số: VN2000 X/Y, cao độ, góc xoay, tỉ lệ. Tuỳ chọn xoay song song cạnh lô gần nhất.
+- **Lô ↔ công trình:** lô giao với đáy (bbox xoay) của GLB, bỏ phần giao < 5% diện tích đáy. Ngoài mọi lô → "Ngoài lô".
+- **Bảng lô** (bấm vùng lô): mã, loại đất, diện tích (tính từ hình), chỉ tiêu; mật độ thực = tổng đáy lớp Công trình / diện tích lô
+  (ghi "ước tính theo khối bao"), quá chỉ tiêu thì cảnh báo, không chặn; danh sách công trình; mục "Chờ đặt lại";
+  nút Ghép / Chia / Khôi phục gốc. Mặc định lọc lô xây dựng (CN, DV, HTKT); bỏ lọc để thấy tất cả.
+- **Thẻ công trình** (bấm công trình): tên, ảnh, lô, loại, file, thuộc tính. Nút **Xem chi tiết** (tab mới) và **Sửa vị trí**.
+
+### 5.7 Thư viện GLB
+
+- Bảng bên: lưới thẻ có ảnh, tên, loại, dung lượng (gốc → tối ưu), số chỗ đang đặt. Lọc theo loại, tìm theo tên.
+- Nhập: kéo thả/chọn nhiều `.glb`. Máy chủ:
+  1. lưu bản gốc `goc/<sha>.glb`;
+  2. tối ưu bằng `@gltf-transform` (Node): bỏ node rỗng, gộp vật liệu/texture trùng, hàn đỉnh, nén lưới **meshopt**;
+     texture thu ≤ 2048 px sang WebP nếu cài được `sharp`, không thì bỏ bước này;
+     **giữ nguyên tên node và `extras`**, không gộp mesh khác node (trang chi tiết dựa vào đó);
+  3. đo bbox; ảnh xem trước do trình duyệt chụp sau khi nhập rồi gửi lên (máy chủ không có WebGL).
+- Tên mặc định = tên file; loại đoán từ tên (`cay`, `den`…), còn lại `cong-trinh`.
+- Đơn vị: coi là mét, Y lên. bbox > 2 km hoặc < 0,1 m → cảnh báo nghi sai đơn vị, cho chọn hệ số 0,001 / 0,01 / 1 (lưu vào Asset).
+- Thay file: giữ id, mọi chỗ đặt dùng file mới. Xoá: hỏi lại nếu đang đặt ở N chỗ.
+
+### 5.8 Ghép / chia / khôi phục lô
+
+- **Ghép:** chọn ≥ 2 lô liền kề (Shift+bấm) → xem trước → Ghép. Hình = hợp; mã mặc định `<mã đầu>+<đuôi lô sau>`
+  (vd. `CN-M-04+05`), sửa được; chỉ tiêu theo lô đầu, sửa được. Không liền kề → từ chối, nêu lý do. Khác loại đất → cảnh báo.
+- **Chia:** chọn 1 lô → vẽ đường cắt → xem trước → Chia; mã `<mã>A`, `<mã>B`…, chỉ tiêu kế thừa.
+- **Công trình:** mọi Placement thuộc các lô bị đổi → `cho-dat` (giữ vị trí cũ để "Đặt lại tại chỗ cũ" một nút), ẩn khỏi sa bàn,
+  hiện trong "Chờ đặt lại" của lô mới.
+- **Khôi phục gốc:** một lô (về các lô gốc qua `tu`) hoặc toàn bộ; công trình liên quan về "chờ đặt lại".
+- Mọi thao tác trên đi qua một lệnh `POST /lo/doi`, hỏi lại trước khi gửi.
+- Hình học: thư viện boolean đa giác nhẹ (vd. `polygon-clipping`) trong `lots.js`.
+
+### 5.9 Trang chi tiết
+
+`chitiet.html?du-an=<id>&ct=<placementId>` — tải Placement + Asset qua API, GLB qua `/files`.
+
+```
+┌───────────────┬──────────────────────────────┬──────────────────┐
+│ Cây thành phần│                              │ Thuộc tính       │
+│ ▾ Xưởng A     │      (mô hình 3D, xoay/zoom; │ Tên: Mái tôn     │
+│   ▾ Kết cấu   │       thành phần chọn        │ Loại node: Mesh  │
+│     ▸ Cột     │       sáng lên)              │ Vật liệu: ...    │
+│   ▸ Mái       │                              │ Kích thước: ...  │
+│   ▸ Tường     │                              │ extras: {...}    │
+├───────────────┴──────────────────────────────┴──────────────────┤
+│ [Cô lập] [Ẩn] [Hiện tất cả] [Tách lớp ↕] [Khung dây] [Chụp ảnh] │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+- Cây = cây node GLB (node không tên → `Mesh #n`); bấm cây ↔ bấm mô hình đồng bộ.
+- Thuộc tính: tên, loại node, vật liệu, số tam giác, kích thước, toàn bộ `extras`.
+- Phía trên: tên công trình, lô, thuộc tính Placement.
+
+## 6. Thứ tự làm (mỗi đợt một kế hoạch)
+
+1. **Nền:** tách `stage.js`, build 3 trang, máy chủ (tĩnh + API đọc), `store.mjs`, công cụ nhập Sông Khoai, `saban.html` hiện nền + lô + bảng lô.
+2. **Thư viện + đặt:** tải lên + tối ưu, thư viện, lớp, đặt/dời/xoay/xoá, lô ↔ công trình, thẻ công trình.
+3. **Trang chi tiết.**
+4. **Ghép / chia / khôi phục.**
+
+Trước đợt 1: chốt mốc so sánh cho luồng OSM (working tree hiện có nhiều thay đổi chưa commit — hỏi người dùng có commit làm mốc không).
+
+## 7. Để người làm tự quyết
+
+- Bố cục, màu, chữ giao diện (theo `styles.css` hiện có).
+- Chia file cụ thể, tên hàm; định tuyến máy chủ.
+- Cách dựng mặt đường từ dữ liệu.
+- Thư viện zip/hình học/ảnh; ngưỡng hiệu năng.
+- Cách test: đơn vị cho `lots.js`, `store.mjs`, API; e2e Playwright cho luồng chính. Đặt trong `tests/` (`tools/` và `test/` đang bị `.gitignore`).
+
+## 8. Các quyết định do Claude đề xuất (người dùng chưa xác nhận riêng)
+
+- Giữ luồng OSM cũ, sa bàn là trang riêng.
+- Máy chủ `node:http` không framework; một gói `/canh` cho cả KCN.
+- Thư viện GLB dùng chung mọi dự án; giữ bản gốc để tối ưu lại.
+- Toạ độ công trình lưu kinh/vĩ độ; VN2000 mặc định KTT 107°45' khi thiếu `crs`.
+- Mọi đa giác lớp Lô là lô; đa giác không mã gán mã tự động; diện tích tính lại từ hình.
+- Lô ↔ công trình theo giao khối bao đáy, ngưỡng 5%; gỡ **toàn bộ** công trình của lô bị đổi.
+- Xung đột ghi: so `rev`, 409 → tải lại.
+- MVP bỏ: hoàn tác, LOD, đồng bộ lại, màn nạp SHP trong giao diện, Docker.
+- Ảnh xem trước chụp ở trình duyệt.
