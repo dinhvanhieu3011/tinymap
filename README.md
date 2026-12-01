@@ -19,12 +19,45 @@ npm run build    # xuất dist/index.html (một file duy nhất, ~1,7 MB)
 Kiểm thử:
 
 ```bash
-npm test         # kiểm thử lõi (node --test "test/*.test.mjs")
+npm test         # kiểm thử lõi (node --test "tests/**/*.test.mjs")
 ```
 
 Đưa lên mạng: chép `dist/index.html` lên GitHub Pages, Netlify, Cloudflare Pages hay bất kỳ hosting tĩnh nào.
 
-## Sa bàn số KCN Sông Khoai
+## Sa bàn KCN theo lô (hệ riêng)
+
+Hệ riêng, tách khỏi nền tảng quy hoạch: lô lấy từ Shapefile hoặc PostGIS, **nhập một lần** vào thư mục `data/`, sau đó trang chỉ đọc từ đó, không hỏi lại cơ sở dữ liệu. Công trình GLB gắn vào lô sẽ có ở đợt sau. Khác app OSM (`dist/index.html`, mở bằng file được), sa bàn cần máy chủ Node.
+
+**Nhập lô** (chạy một lần cho mỗi dự án; cần `npm install`):
+
+```bash
+# Từ PostGIS. PGURL là chuỗi kết nối: dùng tài khoản CHỈ ĐỌC, không ghi vào file hay lệnh đem chia sẻ.
+PGURL='postgres://…' node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json
+
+# Hoặc từ thư mục Shapefile (.shp + .dbf + .prj, hoặc .geojson / .zip; tên file theo "tepShp" trong cấu hình)
+node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json --shp <thư mục>
+```
+
+- `--du-an`: mã dự án (a-z, 0-9, gạch ngang). Kết quả nằm ở `data/du-an/<mã>/`.
+- Lớp `lo` và `ranh` là bắt buộc; thiếu một trong hai thì lệnh dừng.
+- Nhập lại dự án đã có sẽ bị từ chối. Thêm `--ghi-de` để thay: thư mục cũ được đổi tên thành `<mã>.bak-<ngày-giờ>`. Ghi qua thư mục tạm nên lỗi giữa chừng không làm hỏng dự án cũ.
+
+**Chạy**:
+
+```bash
+npm start          # đóng gói rồi mở máy chủ: http://127.0.0.1:8080/saban.html?du-an=songkhoai
+npm run saban:dev  # chỉ mở máy chủ, đóng gói lại mỗi lần tải trang
+```
+
+- Biến môi trường: `PORT` (mặc định 8080), `HOST` (mặc định `127.0.0.1`, chỉ máy này truy cập; đặt `0.0.0.0` để mở cho cả mạng, hiện chưa có đăng nhập), `SABAN_DATA` (thư mục dữ liệu, mặc định `data`; dùng cho cả máy chủ và lệnh nhập).
+- **Không mở `dist/saban.html` bằng `file://`**: trang gọi API (`/api/du-an/…`) nên phải mở qua máy chủ. Địa chỉ `/` tự chuyển sang `saban.html`.
+- **Sao lưu** = chép cả thư mục `data/` (git bỏ qua thư mục này).
+
+**Hiện làm được**: hiện nền và các lô của dự án; bấm lô trên cảnh hoặc trong danh sách để xem thẻ lô; ô **Tìm mã lô**; công tắc **Chỉ lô xây dựng**.
+
+**Chưa có**: đặt công trình GLB lên lô, thư viện GLB, ghép/chia lô, trang chi tiết lô (đợt 2–4); đăng nhập. API hiện chỉ đọc.
+
+## Sa bàn số KCN Sông Khoai (bản demo trong app OSM)
 
 Mở trang là tự dựng cụm GĐ1 phía tây KCN Sông Khoai (Quảng Yên, Quảng Ninh). Nút **KCN Sông Khoai** ở thanh trên dựng lại. Thêm `?noauto` vào địa chỉ để mở trang trống.
 
@@ -126,8 +159,15 @@ src/
   landuse.js              đọc Shapefile quy hoạch, phân loại đất, dựng theo loại đất
   sources/goong.js        tìm địa chỉ, tên phường qua Goong (khi có khoá)
   scene/                  three.js: vật liệu, dựng hình, xe, mặt trời, cảnh
+  scene/stage.js          khung cảnh dùng chung (renderer, camera, đèn, nền) cho app OSM và sa bàn
+  saban/                  trang sa bàn KCN theo lô (nền, lô, bảng lô, gọi API)
+  chitiet/                trang chi tiết lô (hiện mới là trang tạm, làm ở đợt sau)
   assets/songkhoai.json   dữ liệu KCN Sông Khoai (lô, đường, công trình hiện trạng)
-test/                     kiểm thử lõi (*.test.mjs)
+tests/                    kiểm thử lõi (*.test.mjs); tests/e2e/ kiểm thử trình duyệt (Playwright, chạy tay)
+server/                   máy chủ Node cho sa bàn: trang tĩnh, API đọc dự án, file mô hình
+scripts/saban/            công cụ nhập lớp quy hoạch (PostGIS/Shapefile) vào data/
+data/                     dữ liệu sa bàn khi chạy (git bỏ qua; sao lưu = chép thư mục này)
+models/                   GLB mẫu do người dùng làm (chưa được nạp, để đợt 2)
 tools/songkhoai/          script Python tạo dữ liệu Sông Khoai từ DWG + ảnh vệ tinh
 ```
 
