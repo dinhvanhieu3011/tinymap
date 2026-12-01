@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { bundlePage, escapeInlineScript, PAGES } from '../build.mjs';
+import { bundlePage, escapeInlineScript, inlinePage, PAGES } from '../build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BUILD = fileURLToPath(new URL('../build.mjs', import.meta.url));
@@ -27,8 +27,15 @@ test('bundlePage tên lạ bị từ chối', async () => {
 test('mỗi trang chỉ có đúng một </script (thẻ đóng thật)', async () => {
   for (const name of Object.keys(PAGES)) {
     const html = await bundlePage(name);
-    assert.equal(html.match(/<\/script/gi).length, 1, name);
+    assert.equal((html.match(/<\/script/gi) || []).length, 1, name);
   }
+});
+
+test('inlinePage (đường dẫn thật của bundlePage) thoát </script trong JS', () => {
+  const html = inlinePage('<head><!--STYLES--></head><body><!--SCRIPT--></body>', 'b{}', 'var s = "a</script>b";');
+  assert.equal((html.match(/<\/script/gi) || []).length, 1);
+  assert.ok(html.includes('a<\\/script>b'));
+  assert.ok(html.includes('<style>') && !html.includes('<!--'));
 });
 
 test('escapeInlineScript thoát </script (mọi kiểu hoa/thường)', () => {
