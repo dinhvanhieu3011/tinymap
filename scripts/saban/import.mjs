@@ -4,6 +4,7 @@
 //   node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json --shp <thư mục>
 // Thêm --ghi-de để thay dự án đã có (thư mục cũ đổi tên thành <id>.bak-<YYYYMMDD-HHmmss>).
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -16,9 +17,21 @@ const pad = (n) => String(n).padStart(2, '0');
 function stamp(d = new Date()) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
+/** Xoá thư mục tạm `.<id>.tmp-<pid>` sót lại từ lần nhập bị ngắt (chỉ đúng id này, mọi pid). */
+async function xoaTamCu(duAnDir, id) {
+  let names;
+  try { names = await fs.readdir(duAnDir); } catch { return; }
+  const prefix = `.${id}.tmp-`;
+  for (const n of names) {
+    if (n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length))) {
+      await fs.rm(path.join(duAnDir, n), { recursive: true, force: true });
+    }
+  }
+}
+
 const ngay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-/** deps.createStore: để thử lỗi ghi giữa chừng. */
+/** deps.createStore: để thử lỗi ghi giữa chừng; deps.rename: để thử lỗi đổi tên (mặc định fs.rename). */
 export async function chay(argv, env = process.env, out = console, deps = {}) {
   let v;
   try {
@@ -48,32 +61,42 @@ export async function chay(argv, env = process.env, out = console, deps = {}) {
 
   const warn = (m) => out.warn(`cảnh báo: ${m}`);
   const loai = v.shp ? 'shp' : 'postgis';
-  const layers = v.shp ? await loadFromShp(v.shp, cfg, { warn }) : await loadFromPg(cfg, env, { warn });
+  const tep = {};
+  const layers = v.shp ? await loadFromShp(v.shp, cfg, { warn, tep }) : await loadFromPg(cfg, env, { warn });
   for (const r of REQUIRED) if (!layers[r]?.length) throw new Loi(`lớp bắt buộc "${r}" trống hoặc thiếu`);
 
   const stats = {};
-  const files = buildProject({ id, ten: cfg.ten, layers, cfg, now: ngay(), loai, stats, warn });
+  const files = buildProject({ id, ten: cfg.ten, layers, cfg, now: ngay(), loai, tep, stats, warn });
+  const rename = deps.rename ?? fs.rename;
 
-  // Mọi thứ đã đọc và dựng xong trong bộ nhớ. Ghi cả bốn file vào thư mục tạm cùng cấp (id không bắt đầu bằng '.',
-  // nên listProjects bỏ qua); chỉ khi ghi đủ mới đổi tên: cũ → .bak, tạm → <id>. Lỗi → xoá thư mục tạm, dự án cũ nguyên vẹn.
+  // Mọi thứ đã đọc và dựng xong trong bộ nhớ. Ghi cả bốn file vào thư mục tạm cùng cấp (tên bắt đầu bằng '.',
+  // nên listProjects bỏ qua); chỉ khi ghi đủ mới đổi tên: cũ → .bak, tạm → <id>. Lỗi → xoá thư mục tạm, trả bản cũ về.
+  const duAnDir = path.resolve(root, 'du-an');
+  await xoaTamCu(duAnDir, id);
   const tmpName = `.${id}.tmp-${process.pid}`;
-  const tmpDir = path.resolve(root, 'du-an', tmpName);
+  const tmpDir = path.join(duAnDir, tmpName);
   let bak = null;
+  let mat = null; // bản cũ nằm ở .bak mà không trả về được
   try {
-    await fs.rm(tmpDir, { recursive: true, force: true });
     for (const [name, value] of Object.entries(files)) await store.writeJson(path.join('du-an', tmpName, name), value);
     if (coSan) {
       bak = `${dir}.bak-${stamp()}`;
-      await fs.rename(dir, bak);
+      await rename(dir, bak);
     }
     try {
-      await fs.rename(tmpDir, dir);
+      await rename(tmpDir, dir);
     } catch (e) {
-      if (bak) { await fs.rename(bak, dir).catch(() => {}); bak = null; } // trả bản cũ về chỗ cũ
+      if (bak) { // trả bản cũ về chỗ cũ; chỉ coi là "giữ nguyên" khi trả được thật
+        try { await rename(bak, dir); bak = null; } catch (e2) { mat = { bak, loi: e2 }; }
+      }
       throw e;
     }
   } catch (e) {
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    if (mat) {
+      throw new Loi(`ghi dự án "${id}" thất bại: ${e.message}. KHÔNG trả được bản cũ về (${mat.loi.message}): `
+        + `dự án cũ đang nằm ở ${mat.bak} — đổi tên thư mục đó về ${dir} để khôi phục.`);
+    }
     throw new Loi(`ghi dự án "${id}" thất bại: ${e.message}. Dự án cũ (nếu có) giữ nguyên.`);
   }
 
@@ -84,7 +107,18 @@ export async function chay(argv, env = process.env, out = console, deps = {}) {
   out.log(`  ${stats.nuoc} mặt nước`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** Có phải file đang chạy trực tiếp (node import.mjs)? So realpath hai phía (junction/symlink), không phân biệt hoa/thường trên Windows. */
+function laMain() {
+  if (!process.argv[1]) return false;
+  const norm = (p) => {
+    let r;
+    try { r = realpathSync(p); } catch { r = path.resolve(p); }
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return norm(process.argv[1]) === norm(fileURLToPath(import.meta.url));
+}
+
+if (laMain()) {
   chay(process.argv.slice(2)).catch((e) => {
     // Lỗi dự kiến: chỉ thông điệp, không stack (trừ khi SABAN_DEBUG). Luôn che PGURL/mật khẩu.
     const msg = process.env.SABAN_DEBUG ? (e.stack || e.message) : e.message;

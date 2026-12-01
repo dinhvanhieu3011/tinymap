@@ -3,9 +3,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import getShapefile, { parseShp, parseDbf, combine } from 'shpjs';
-import { lonLatRingAreaM2, makeProjection, distToSegment } from '../../src/geo.js';
+import { distToSegment } from '../../src/geo.js';
+import { makeEllipsoidProjection, lonLatPolygonAreaM2 } from '../../src/saban/proj.js';
+import { ID_RE } from '../../server/store.mjs';
 
-export const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export { ID_RE };
 const NAME_RE = /^[A-Za-z0-9_]+$/;
 const ROLES = ['lo', 'ranh', 'timDuong', 'matCat', 'nuoc', 'longDuong'];
 const REQUIRED = ['lo', 'ranh'];
@@ -39,13 +41,9 @@ function polygonsOf(geom) {
   return [];
 }
 
-/** Diện tích m² của Polygon/MultiPolygon: vành ngoài trừ các lỗ, cộng mọi phần. */
+/** Diện tích m² của Polygon/MultiPolygon: vành ngoài trừ các lỗ, cộng mọi phần (bán kính cục bộ ellipsoid WGS84). */
 export function polygonAreaM2(geom) {
-  let total = 0;
-  for (const rings of polygonsOf(geom)) {
-    rings.forEach((r, i) => { total += (i === 0 ? 1 : -1) * lonLatRingAreaM2(r); });
-  }
-  return total;
+  return lonLatPolygonAreaM2(geom);
 }
 
 function toPolygonGeom(geom) {
@@ -57,8 +55,12 @@ function toPolygonGeom(geom) {
 // ---------------- lô ----------------
 /**
  * Feature → Lot[]. cfg: { cot, tienTo, nguonBang, warn?, stats? }.
- * gid: cột `cot.gid` nếu có, không thì số thứ tự 1-based trong đầu vào (ổn định giữa các lần nhập cùng nguồn).
- * Mã trống → `<tiền tố>-<001..>` đánh theo gid tăng dần trong từng tiền tố.
+ * Khoá lô: cột `cot.gid` nếu có giá trị, không thì số thứ tự hàng 1-based trong đầu vào.
+ *   → id lô `lo-<khoá>`: theo gid với PostGIS, theo SỐ HÀNG với shapefile (DBF không có gid) — ổn định giữa các lần
+ *     nhập cùng một nguồn, nhưng đổi nguồn (shp ↔ PostGIS) thì id khác.
+ * Truy nguồn: nguonBang = bảng PostGIS hoặc tên file đã đọc; nguonGid = gid thật (null nếu nguồn không có cột gid);
+ * nguonHang = số hàng 1-based trong đầu vào (luôn có).
+ * Mã trống → `<tiền tố>-<001..>` đánh theo khoá tăng dần trong từng tiền tố.
  */
 export function toLots(features, cfg = {}) {
   const cot = cfg.cot || {};
@@ -68,16 +70,17 @@ export function toLots(features, cfg = {}) {
     const geom = toPolygonGeom(f.geometry);
     const p = f.properties || {};
     const gidRaw = prop(p, cot.gid ?? 'gid');
-    const gid = str(gidRaw) !== '' ? (num(gidRaw) ?? str(gidRaw)) : i + 1;
-    if (!geom) { warn(`bỏ lô gid=${gid}: không có đa giác`); return; }
-    rows.push({ gid, p, geom });
+    const coGid = str(gidRaw) !== '';
+    const gid = coGid ? (num(gidRaw) ?? str(gidRaw)) : i + 1;
+    if (!geom) { warn(`bỏ lô ${coGid ? 'gid' : 'hàng'}=${gid}: không có đa giác`); return; }
+    rows.push({ gid, coGid, hang: i + 1, p, geom });
   });
   rows.sort((a, b) => (typeof a.gid === 'number' && typeof b.gid === 'number' ? a.gid - b.gid : String(a.gid).localeCompare(String(b.gid))));
 
   const counter = {};
   const seen = new Set();
   let coMa = 0, tuSinh = 0;
-  const lots = rows.map(({ gid, p, geom }) => {
+  const lots = rows.map(({ gid, coGid, hang, p, geom }) => {
     let ma = str(prop(p, cot.ma));
     const phanLop = str(prop(p, cot.phanLop));
     if (ma) coMa++;
@@ -108,7 +111,8 @@ export function toLots(features, cfg = {}) {
       nguon: 'nhap',
       tu: [],
       nguonBang: cfg.nguonBang ?? null,
-      nguonGid: gid,
+      nguonGid: coGid ? gid : null,
+      nguonHang: hang,
     };
   });
   if (cfg.stats) { cfg.stats.coMa = coMa; cfg.stats.tuSinhMa = tuSinh; }
@@ -158,7 +162,7 @@ export function assignRoadWidths(centerlines, labels, maxDistM = 80) {
   if (!allPts.length) return out;
   const lon0 = allPts.reduce((s, p) => s + p[0], 0) / allPts.length;
   const lat0 = allPts.reduce((s, p) => s + p[1], 0) / allPts.length;
-  const pr = makeProjection(lat0, lon0);
+  const pr = makeEllipsoidProjection(lat0, lon0);
   const proj = out.map(f => lineCoords(f.geometry).map(l => l.map(c => pr.toXY(c[0], c[1]))));
 
   for (const lb of labels) {
@@ -208,11 +212,14 @@ const fc = (features) => ({ type: 'FeatureCollection', features });
 /**
  * layers: { lo, ranh, timDuong, matCat, nuoc, longDuong } — mỗi vai trò là mảng Feature (WGS84).
  * loai: 'postgis' | 'shp' (chọn bộ cột `cot` / `cotShp`). stats (tuỳ chọn) được điền số liệu tóm tắt.
+ * tep: với shp — { vai trò: tên file đã đọc } (loadFromShp điền); ghi vào nguồn thay cho tên bảng PostGIS.
  */
-export function buildProject({ id, ten, layers, cfg, now, loai = 'shp', stats = {}, warn }) {
+export function buildProject({ id, ten, layers, cfg, now, loai = 'shp', tep = {}, stats = {}, warn }) {
   const L = Object.fromEntries(ROLES.map(r => [r, layers[r] || []]));
-  const cot = loai === 'shp' ? (cfg.cotShp || cfg.cot) : cfg.cot;
-  const lo = toLots(L.lo, { cot, tienTo: cfg.tienTo, nguonBang: cfg.bang?.lo ?? null, warn, stats });
+  const shp = loai === 'shp';
+  const cot = shp ? (cfg.cotShp || cfg.cot) : cfg.cot;
+  const nguonBang = shp ? (tep.lo ?? null) : (cfg.bang?.lo ?? null);
+  const lo = toLots(L.lo, { cot, tienTo: cfg.tienTo, nguonBang, warn, stats });
   const ranh = ranhGeom(L.ranh);
   if (!lo.length) throw new Error('không có lô nào để nhập');
   if (!ranh) throw new Error('lớp ranh không có đa giác');
@@ -231,7 +238,7 @@ export function buildProject({ id, ten, layers, cfg, now, loai = 'shp', stats = 
       goc: { lon, lat },
       mauLoaiDat: cfg.mauLoaiDat || {},
       loXayDung: cfg.loXayDung || [],
-      nguon: { loai, bang: cfg.bang, ngayNhap: now },
+      nguon: shp ? { loai, tep: { ...tep }, ngayNhap: now } : { loai, bang: cfg.bang, ngayNhap: now },
     },
     'nen.json': { ranh, duong: fc(duong), longDuong: L.longDuong, nuoc: fc(L.nuoc) },
     'lo-goc.json': lo,
@@ -360,9 +367,9 @@ async function readFeatures(dir, files, base, warn = () => {}) {
   const get = (ext) => files.get(`${base}.${ext}`.toLowerCase());
   const read = (name) => fs.readFile(path.join(dir, name));
   const gj = get('geojson') || get('json');
-  if (gj) return featuresOf(JSON.parse(await read(gj, 'utf8').then(b => b.toString('utf8'))));
+  if (gj) return { file: gj, feats: featuresOf(JSON.parse((await read(gj)).toString('utf8'))) };
   const zip = get('zip');
-  if (zip) return featuresOf(await getShapefile(toAB(await read(zip))));
+  if (zip) return { file: zip, feats: featuresOf(await getShapefile(toAB(await read(zip)))) };
   const shp = get('shp'), dbf = get('dbf');
   if (shp) {
     const prjName = get('prj'), cpgName = get('cpg');
@@ -373,25 +380,31 @@ async function readFeatures(dir, files, base, warn = () => {}) {
       if (!inLonLat(geoms)) throw new Error(`${base}.shp không có .prj và toạ độ ngoài khoảng kinh/vĩ độ → cần .prj`);
       warn(`${base}.shp không có .prj → giả định WGS84`);
     }
-    if (!dbf) return featuresOf(combine([geoms, geoms.map(() => ({}))]));
-    return featuresOf(combine([geoms, parseDbf(toAB(await read(dbf)), cpg)]));
+    if (!dbf) return { file: shp, feats: featuresOf(combine([geoms, geoms.map(() => ({}))])) };
+    return { file: shp, feats: featuresOf(combine([geoms, parseDbf(toAB(await read(dbf)), cpg)])) };
   }
   return null;
 }
 
-/** Đọc các lớp từ một thư mục: `<tên>.geojson` | `.zip` | `.shp`(+`.dbf`,`.prj`,`.cpg`). Thiếu lớp phụ → cảnh báo + []. */
-export async function loadFromShp(dir, cfg = {}, { warn = () => {} } = {}) {
+/**
+ * Đọc các lớp từ một thư mục: `<tên>.geojson` | `.zip` | `.shp`(+`.dbf`,`.prj`,`.cpg`). Thiếu lớp phụ → cảnh báo + [].
+ * opts.tep (tuỳ chọn): object được điền { vai trò: tên file thật đã đọc } — để ghi nguồn.
+ */
+export async function loadFromShp(dir, cfg = {}, { warn = () => {}, tep = {} } = {}) {
   let names;
   try { names = await fs.readdir(dir); } catch { throw new Error(`không đọc được thư mục --shp: ${dir}`); }
   const files = new Map(names.map(n => [n.toLowerCase(), n]));
   const layers = {};
   for (const role of ROLES) {
     const base = (cfg.tepShp?.[role] ?? role);
-    const feats = await readFeatures(dir, files, String(base).toLowerCase(), warn);
-    if (feats == null) {
+    const got = await readFeatures(dir, files, String(base).toLowerCase(), warn);
+    if (got == null) {
       warn(`không thấy lớp "${role}" (${base}.*) trong ${dir} → bỏ qua`);
       layers[role] = [];
-    } else layers[role] = feats;
+    } else {
+      layers[role] = got.feats;
+      tep[role] = got.file;
+    }
   }
   return layers;
 }

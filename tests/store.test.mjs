@@ -145,3 +145,31 @@ test('thư mục du-an chưa có → listProjects trả []', async () => {
     assert.deepEqual(await createStore(dir).listProjects(), []);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('du-an.json thiếu goc số → CORRUPT nêu du-an.json', async () => {
+  const dir = await tmpCopy();
+  try {
+    const f = path.join(dir, 'du-an/mau/du-an.json');
+    const goc = JSON.parse(await fs.readFile(f, 'utf8'));
+    for (const bad of [{ ...goc, goc: undefined }, { ...goc, goc: { lon: '106', lat: 20 } }, { ...goc, loXayDung: 'x' }, [1]]) {
+      await fs.writeFile(f, JSON.stringify(bad));
+      await assert.rejects(createStore(dir).readCanh('mau'), (e) => e.code === 'CORRUPT' && e.file === 'du-an.json', JSON.stringify(bad).slice(0, 60));
+    }
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('nen.json sai cấu trúc → CORRUPT nêu nen.json; ranh hình học trần / mảng rỗng vẫn nhận', async () => {
+  const dir = await tmpCopy();
+  try {
+    const f = path.join(dir, 'du-an/mau/nen.json');
+    const nen = JSON.parse(await fs.readFile(f, 'utf8'));
+    for (const bad of [[], 'x', { ...nen, duong: 5 }, { ...nen, nuoc: { features: [] } }, { ...nen, nuoc: { type: 'FeatureCollection', features: 1 } }]) {
+      await fs.writeFile(f, JSON.stringify(bad));
+      await assert.rejects(createStore(dir).readCanh('mau'), (e) => e.code === 'CORRUPT' && e.file === 'nen.json', JSON.stringify(bad).slice(0, 60));
+    }
+    await fs.writeFile(f, JSON.stringify({ ranh: nen.ranh, duong: [], longDuong: [], nuoc: { type: 'FeatureCollection', features: [] } }));
+    assert.equal((await createStore(dir).readCanh('mau')).nen.ranh.type, 'Polygon');
+    await fs.writeFile(f, JSON.stringify({ ranh: nen.ranh }));
+    await createStore(dir).readCanh('mau');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

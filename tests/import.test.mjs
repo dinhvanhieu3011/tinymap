@@ -10,7 +10,9 @@ import {
   buildQueries, loadFromPg, loadFromShp, redact, redactError,
 } from '../scripts/saban/lib.mjs';
 import { chay } from '../scripts/saban/import.mjs';
-import { createStore } from '../server/store.mjs';
+import { createStore, ID_RE as STORE_ID_RE } from '../server/store.mjs';
+import { ID_RE as LIB_ID_RE } from '../scripts/saban/lib.mjs';
+import { makeEllipsoidProjection } from '../src/saban/proj.js';
 
 const tmpDirs = [];
 function mkTmp(p) {
@@ -26,8 +28,9 @@ const SHP_REAL = path.join(ROOT, 'tools/out/shp-quyhoach');
 
 // ---- dựng tay: hình chữ nhật w×h mét, góc dưới-trái cách (LON, LAT) (x0, y0) mét ----
 const LAT = 20.975, LON = 106.81;
-const DLAT = 1 / 111319.49; // 1 m theo vĩ độ
-const DLON = DLAT / Math.cos(LAT * Math.PI / 180);
+const PJ = makeEllipsoidProjection(LAT, LON);
+const DLAT = 1 / PJ.ky; // 1 m theo vĩ độ (ellipsoid WGS84)
+const DLON = 1 / PJ.kx;
 function sq(x0, y0, w, h) {
   const p = (x, y) => [LON + x * DLON, LAT + y * DLAT];
   return [p(x0, y0), p(x0 + w, y0), p(x0 + w, y0 + h), p(x0, y0 + h), p(x0, y0)];
@@ -79,6 +82,7 @@ test('toLots: cùng kyhieu → id khác, cùng ma; cột dientich bị bỏ qua;
   assert.deepEqual(lots[0].tu, []);
   assert.equal(lots[0].nguonBang, 'bang_lo');
   assert.equal(lots[0].nguonGid, 1);
+  assert.equal(lots[0].nguonHang, 1);
 });
 
 test('toLots: không mã → CXCD-001.. theo gid tăng dần, gọi lại cùng kết quả', () => {
@@ -133,7 +137,9 @@ test('toLots: tra cột không phân biệt hoa/thường; thiếu gid → số 
   assert.equal(lots[0].ma, 'HT-01');
   assert.equal(lots[0].chiTieu.matDo, null);
   assert.equal(lots[1].ma, 'LO-001');
-  assert.equal(lots[0].nguonGid, 1);
+  // không có cột gid (shapefile): id theo số hàng, nguonGid null, nguonHang là số hàng
+  assert.equal(lots[0].nguonGid, null);
+  assert.deepEqual(lots.map(l => l.nguonHang), [1, 2]);
 });
 
 test('toLots: GeometryCollection giữ phần đa giác; không có đa giác → bỏ + cảnh báo', () => {
@@ -205,7 +211,8 @@ test('buildProject: 4 file đúng hình dạng fixture mẫu', () => {
   assert.equal(da.crs, null);
   assert.deepEqual(da.mauLoaiDat, CFG.mauLoaiDat);
   assert.deepEqual(da.loXayDung, CFG.loXayDung);
-  assert.deepEqual(da.nguon, { loai: 'shp', bang: CFG.bang, ngayNhap: '2026-12-01' });
+  assert.deepEqual(da.nguon, { loai: 'shp', tep: {}, ngayNhap: '2026-12-01' });
+  assert.equal(out['lo.json'].lo[0].nguonBang, null); // không có tên file → null, KHÔNG lấy tên bảng PG
   near(da.goc.lon, LON + 100 * DLON, 0.00001);
   near(da.goc.lat, LAT + 100 * DLAT, 0.00001);
   const nen = out['nen.json'];
@@ -219,6 +226,28 @@ test('buildProject: 4 file đúng hình dạng fixture mẫu', () => {
   assert.deepEqual(out['lo-goc.json'], out['lo.json'].lo);
   assert.equal(out['lo.json'].lo[1].ma, 'CXCD-001');
   assert.deepEqual(stats, { lo: 2, coMa: 1, tuSinhMa: 1, duongCoBeRong: 1, nuoc: 1 });
+});
+
+test('buildProject: nguồn shp ghi tên file thật, không có tên bảng PG; postgis giữ bang', () => {
+  const L = layersMau();
+  for (const f of L.lo) delete f.properties.gid; // shapefile không có cột gid
+  const tep = { lo: 'lo_x.geojson', ranh: 'ranh.geojson' };
+  const shp = buildProject({ id: 'thu', layers: L, cfg: CFG, now: '2026-12-01', loai: 'shp', tep });
+  assert.deepEqual(shp['du-an.json'].nguon, { loai: 'shp', tep, ngayNhap: '2026-12-01' });
+  assert.ok(!JSON.stringify(shp['du-an.json'].nguon).includes('bang_lo'));
+  const l0 = shp['lo.json'].lo[0];
+  assert.equal(l0.id, 'lo-1');
+  assert.equal(l0.nguonBang, 'lo_x.geojson');
+  assert.equal(l0.nguonGid, null);
+  assert.equal(l0.nguonHang, 1);
+  const pg = buildProject({ id: 'thu', layers: layersMau(), cfg: CFG, now: '2026-12-01', loai: 'postgis' });
+  assert.deepEqual(pg['du-an.json'].nguon, { loai: 'postgis', bang: CFG.bang, ngayNhap: '2026-12-01' });
+  assert.equal(pg['lo.json'].lo[0].nguonBang, 'bang_lo');
+  assert.equal(pg['lo.json'].lo[0].nguonGid, 1);
+});
+
+test('ID_RE dùng chung giữa store và công cụ nhập', () => {
+  assert.equal(LIB_ID_RE, STORE_ID_RE);
 });
 
 // ---- PostGIS (không cần CSDL) ----
@@ -271,7 +300,9 @@ test('loadFromPg: câu đầu SET default_transaction_read_only = on, PGURL ch�
 // ---- shapefile thật (nếu có) ----
 const coShp = fs.existsSync(path.join(SHP_REAL, 'lo_quy_hoach.shp'));
 test('loadFromShp: đọc shapefile thật, thuộc tính không bị rỗng', { skip: !coShp }, async () => {
-  const layers = await loadFromShp(SHP_REAL, { tepShp: { lo: 'lo_quy_hoach', ranh: 'ranh_gioi' } }, { warn: () => {} });
+  const tep = {};
+  const layers = await loadFromShp(SHP_REAL, { tepShp: { lo: 'lo_quy_hoach', ranh: 'ranh_gioi' } }, { warn: () => {}, tep });
+  assert.deepEqual(tep, { lo: 'lo_quy_hoach.shp', ranh: 'ranh_gioi.shp' });
   assert.equal(layers.lo.length, 293);
   assert.equal(layers.ranh.length, 4);
   assert.ok(layers.lo.some(f => String(f.properties.MA_LO ?? '').trim() === 'HT-01'));
@@ -324,6 +355,20 @@ test('CLI: lần hai không --ghi-de → thoát 1, thư mục không đổi; --g
   const names = fs.readdirSync(path.join(data, 'du-an'));
   assert.ok(names.some(n => /^thu\.bak-\d{8}-\d{6}$/.test(n)), names.join());
   assert.ok(names.includes('thu'));
+  const da = JSON.parse(fs.readFileSync(path.join(dir, 'du-an.json'), 'utf8'));
+  assert.deepEqual(da.nguon.tep, { lo: 'lo_x.geojson', ranh: 'ranh.geojson', nuoc: 'nuoc.geojson' });
+  assert.equal(da.nguon.bang, undefined);
+});
+
+test('CLI: chạy qua đường dẫn tương đối / chữ hoa khác vẫn nhận là main', () => {
+  const { shp, cfg, data } = setup();
+  // Windows: đổi hoa thư mục (không đổi đuôi .mjs — node phân biệt hoa/thường đuôi file)
+  const rel = path.relative(process.cwd(), CLI);
+  const arg = process.platform === 'win32' ? path.join(path.dirname(rel).toUpperCase(), path.basename(rel)) : rel;
+  const r = spawnSync(process.execPath, [arg, '--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp],
+    { env: { ...process.env, SABAN_DATA: data, PGURL: '' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /2 lô/);
 });
 
 test('CLI: thiếu PGURL và --shp → thoát 1, không tạo gì; id sai → thoát 1', () => {
@@ -477,4 +522,57 @@ test('listProjects bỏ qua thư mục tạm bắt đầu bằng "."', async () 
   fs.mkdirSync(path.join(data, 'du-an', '.thu.tmp-1'));
   fs.writeFileSync(path.join(data, 'du-an', '.thu.tmp-1', 'du-an.json'), '{"ten":"x"}');
   assert.deepEqual((await createStore(data).listProjects()).map(p => p.id), ['thu']);
+});
+
+// ---- đổi tên thất bại khi --ghi-de ----
+function failingRename(failTmpToDir, failRestore) {
+  return async (from, to) => {
+    const b = path.basename(from);
+    if (failTmpToDir && b.startsWith('.') && b.includes('.tmp-')) throw new Error('EPERM giả: tmp → dir');
+    if (failRestore && /\.bak-\d{8}-\d{6}$/.test(b)) throw new Error('EPERM giả: bak → dir');
+    return fs.promises.rename(from, to);
+  };
+}
+
+test('--ghi-de: tmp → dir lỗi, trả bản cũ được → dự án cũ nguyên, báo "giữ nguyên", không còn tmp/.bak', async () => {
+  const { cfg, data, shp } = setup();
+  const args = ['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp];
+  await chay(args, { SABAN_DATA: data }, quiet);
+  const dir = path.join(data, 'du-an', 'thu');
+  const before = listTree(dir);
+  await assert.rejects(
+    () => chay([...args, '--ghi-de'], { SABAN_DATA: data }, quiet, { rename: failingRename(true, false) }),
+    (e) => /thất bại/.test(e.message) && /giữ nguyên/.test(e.message) && !/\.bak-/.test(e.message),
+  );
+  assert.deepEqual(listTree(dir), before);
+  assert.deepEqual(fs.readdirSync(path.join(data, 'du-an')), ['thu']);
+});
+
+test('--ghi-de: tmp → dir lỗi VÀ trả bản cũ lỗi → báo đường dẫn .bak, .bak còn trên đĩa, không còn tmp', async () => {
+  const { cfg, data, shp } = setup();
+  const args = ['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp];
+  await chay(args, { SABAN_DATA: data }, quiet);
+  const before = listTree(path.join(data, 'du-an', 'thu'));
+  let err;
+  await chay([...args, '--ghi-de'], { SABAN_DATA: data }, quiet, { rename: failingRename(true, true) }).catch(e => { err = e; });
+  assert.ok(err, 'phải lỗi');
+  const m = err.message.match(/(\S+\.bak-\d{8}-\d{6})/);
+  assert.ok(m, err.message);
+  assert.doesNotMatch(err.message, /giữ nguyên/);
+  assert.ok(fs.existsSync(m[1]), `thư mục ${m[1]} phải còn`);
+  assert.deepEqual(listTree(m[1]), before);
+  const names = fs.readdirSync(path.join(data, 'du-an'));
+  assert.ok(!names.some(n => n.includes('.tmp-')), names.join());
+  assert.equal(names.length, 1); // chỉ còn .bak
+});
+
+test('nhập xoá thư mục tạm sót lại của CÙNG id (mọi pid), không đụng id khác', async () => {
+  const { cfg, data, shp } = setup();
+  const du = path.join(data, 'du-an');
+  for (const n of ['.thu.tmp-99999', '.thu.tmp-1', '.thu-2.tmp-5', '.khac.tmp-7', '.thu.tmp-x']) {
+    fs.mkdirSync(path.join(du, n), { recursive: true });
+    fs.writeFileSync(path.join(du, n, 'a.json'), '{}');
+  }
+  await chay(['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp], { SABAN_DATA: data }, quiet);
+  assert.deepEqual(fs.readdirSync(du).sort(), ['.khac.tmp-7', '.thu-2.tmp-5', '.thu.tmp-x', 'thu']);
 });

@@ -2,7 +2,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** Mẫu id dự án (dùng chung với công cụ nhập). */
+export const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export class StoreError extends Error {
   constructor(code, message, extra = {}) {
@@ -14,6 +15,31 @@ export class StoreError extends Error {
 }
 
 let tmpSeq = 0;
+
+const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v);
+const corrupt = (file, why) => new StoreError('CORRUPT', `${file} sai cấu trúc: ${why}`, { file });
+
+/** du-an.json: object, goc.lon/goc.lat là số hữu hạn (trang chiếu mọi thứ quanh goc). */
+function checkDuAn(d) {
+  if (!isObj(d)) throw corrupt('du-an.json', 'không phải object');
+  if (!isObj(d.goc) || !Number.isFinite(d.goc.lon) || !Number.isFinite(d.goc.lat)) throw corrupt('du-an.json', 'goc.lon/goc.lat phải là số');
+  for (const k of ['mauLoaiDat']) if (d[k] != null && !isObj(d[k])) throw corrupt('du-an.json', `${k} phải là object`);
+  if (d.loXayDung != null && !Array.isArray(d.loXayDung)) throw corrupt('du-an.json', 'loXayDung phải là mảng');
+}
+
+/**
+ * nen.json: object; mỗi lớp (ranh, duong, longDuong, nuoc) nếu có phải là mảng hoặc GeoJSON có `type`
+ * (FeatureCollection / Feature / hình học trần) — đúng những gì src/saban/scene.js nhận.
+ */
+function checkNen(n) {
+  if (!isObj(n)) throw corrupt('nen.json', 'không phải object');
+  for (const k of ['ranh', 'duong', 'longDuong', 'nuoc']) {
+    const v = n[k];
+    if (v == null || Array.isArray(v)) continue;
+    if (!isObj(v) || typeof v.type !== 'string') throw corrupt('nen.json', `${k} phải là mảng hoặc GeoJSON`);
+    if (v.type === 'FeatureCollection' && !Array.isArray(v.features)) throw corrupt('nen.json', `${k}.features phải là mảng`);
+  }
+}
 
 export function createStore(root) {
   const base = path.resolve(root);
@@ -86,6 +112,8 @@ export function createStore(root) {
       readJsonFile(path.join(base, 'mo-hinh', 'thu-vien.json'), 'thu-vien.json', { optional: true }),
     ]);
     if (!lo || !Array.isArray(lo.lo)) throw new StoreError('CORRUPT', 'lo.json sai cấu trúc', { file: 'lo.json' });
+    checkDuAn(duAn);
+    checkNen(nen);
     return { duAn, nen, lo: lo.lo, congTrinh: ct?.ct ?? [], thuVien: tv?.mh ?? [] };
   }
 
