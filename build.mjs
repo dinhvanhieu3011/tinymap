@@ -8,6 +8,9 @@ import { pathToFileURL } from 'node:url';
 
 export const PAGES = { index: 'src/main.js', saban: 'src/saban/main.js', chitiet: 'src/chitiet/main.js' };
 
+// Thoát `</script` để mã nhúng không đóng sớm thẻ <script> (esbuild thường đã thoát, đây là lớp phòng thủ).
+export const escapeInlineScript = js => js.replace(/<\/script/gi, '<\\/script');
+
 export async function bundlePage(name, { dev = false } = {}) {
   if (!Object.hasOwn(PAGES, name)) throw new Error(`Trang không tồn tại: ${name}`);
   const res = await esbuild.build({
@@ -21,13 +24,13 @@ export async function bundlePage(name, { dev = false } = {}) {
   const js = res.outputFiles.find(f => f.path.endsWith('.js')).text;
   const css = res.outputFiles.find(f => f.path.endsWith('.css'))?.text || '';
   const tpl = await readFile(`${name}.html`, 'utf8');
-  const safeJs = js.replace(/<\/script/gi, '<\/script');
+  const safeJs = js.replace(/<\/script/gi, '</script');
   return tpl
     .replace('<!--STYLES-->', () => `<style>\n${css}\n</style>`)
     .replace('<!--SCRIPT-->', () => `<script>\n${safeJs}\n</script>`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes('--serve')) {
     http.createServer(async (req, res) => {
       try {
