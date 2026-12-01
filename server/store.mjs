@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export class StoreError extends Error {
   constructor(code, message, extra = {}) {
@@ -44,12 +44,14 @@ export function createStore(root) {
   async function projectDir(id) {
     checkId(id);
     const dir = path.join(base, 'du-an', id);
+    let st;
     try {
-      const st = await fs.stat(dir);
-      if (!st.isDirectory()) throw new Error('not dir');
-    } catch {
-      throw new StoreError('NOT_FOUND', `không có dự án ${id}`);
+      st = await fs.stat(dir);
+    } catch (e) {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') throw new StoreError('NOT_FOUND', `không có dự án ${id}`);
+      throw e;
     }
+    if (!st.isDirectory()) throw new StoreError('NOT_FOUND', `không có dự án ${id}`);
     return dir;
   }
 
@@ -57,8 +59,9 @@ export function createStore(root) {
     let names;
     try {
       names = await fs.readdir(path.join(base, 'du-an'), { withFileTypes: true });
-    } catch {
-      return [];
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
     }
     const out = [];
     for (const d of names) {
@@ -66,7 +69,9 @@ export function createStore(root) {
       try {
         const j = await readJsonFile(path.join(base, 'du-an', d.name, 'du-an.json'), 'du-an.json');
         if (j && typeof j === 'object') out.push({ id: d.name, ten: j.ten ?? d.name });
-      } catch { /* thư mục hỏng: bỏ qua */ }
+      } catch (e) {
+        if (!(e instanceof StoreError)) throw e; // thư mục hỏng: bỏ qua
+      }
     }
     return out.sort((a, b) => a.id.localeCompare(b.id));
   }

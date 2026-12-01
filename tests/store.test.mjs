@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStore } from '../server/store.mjs';
+import { createStore, StoreError } from '../server/store.mjs';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/saban', import.meta.url));
 
@@ -37,7 +37,7 @@ test('readLoGoc trả 3 lô', async () => {
 
 test('id sai mẫu → BAD_ID', async () => {
   const s = createStore(FIXTURE);
-  for (const id of ['../x', 'a/b', '', '.', 'A B']) {
+  for (const id of ['../x', 'a/b', '', '.', 'A B', 'a_b']) {
     await assert.rejects(s.readCanh(id), { name: 'StoreError', code: 'BAD_ID' });
   }
 });
@@ -94,7 +94,7 @@ test('20 writeJson song song cùng file: JSON hợp lệ, không còn .tmp-*', a
     const rel = 'du-an/mau/ghi.json';
     await Promise.all(Array.from({ length: 20 }, (_, i) => s.writeJson(rel, { i })));
     const v = JSON.parse(await fs.readFile(path.join(dir, rel), 'utf8'));
-    assert.ok(Number.isInteger(v.i) && v.i >= 0 && v.i < 20);
+    assert.equal(v.i, 19); // hàng đợi nối tiếp: lần ghi cuối thắng
     const left = (await fs.readdir(path.join(dir, 'du-an/mau'))).filter((f) => f.includes('.tmp-'));
     assert.deepEqual(left, []);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
@@ -105,5 +105,43 @@ test('writeJson tạo thư mục cha còn thiếu', async () => {
   try {
     await createStore(dir).writeJson('mo-hinh/goc/x.json', { a: 1 });
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'mo-hinh/goc/x.json'), 'utf8')), { a: 1 });
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('listProjects: dự án tốt giữ, thư mục không có du-an.json bị bỏ qua', async () => {
+  const dir = await tmpCopy();
+  try {
+    await fs.mkdir(path.join(dir, 'du-an/rong'));
+    await fs.mkdir(path.join(dir, 'du-an/hong'));
+    await fs.writeFile(path.join(dir, 'du-an/hong/du-an.json'), '{rác');
+    assert.deepEqual((await createStore(dir).listProjects()).map((p) => p.id), ['mau']);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('readCanh: thư mục có mà thiếu du-an.json → CORRUPT (không phải NOT_FOUND)', async () => {
+  const dir = await tmpCopy();
+  try {
+    await fs.mkdir(path.join(dir, 'du-an/rong'));
+    await assert.rejects(createStore(dir).readCanh('rong'), (e) => e.code === 'CORRUPT' && e.file === 'du-an.json');
+    await assert.rejects(createStore(dir).readCanh('khong-co'), { code: 'NOT_FOUND' });
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('id có dấu gạch dưới → BAD_ID', async () => {
+  await assert.rejects(createStore(FIXTURE).readCanh('mau_2'), { code: 'BAD_ID' });
+});
+
+test('lỗi không phải ENOENT/StoreError được ném lên, không bị nuốt', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-store-'));
+  try {
+    await fs.writeFile(path.join(dir, 'du-an'), 'đây là file, không phải thư mục');
+    await assert.rejects(createStore(dir).listProjects(), (e) => e.code === 'ENOTDIR' && !(e instanceof StoreError));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('thư mục du-an chưa có → listProjects trả []', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-store-'));
+  try {
+    assert.deepEqual(await createStore(dir).listProjects(), []);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
