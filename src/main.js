@@ -1,6 +1,5 @@
 import 'leaflet/dist/leaflet.css';
 import './styles.css';
-import './twin/hud.css'; // nạp ở đây để src/twin/*.js vẫn import được trong Node (test)
 import { Map2D } from './map2d.js';
 import { World } from './scene/world.js';
 import { searchPlaces, reverseGeocode } from './sources/nominatim.js';
@@ -11,18 +10,8 @@ import { fetchWeather, weatherText, weatherKind } from './sources/weather.js';
 import { parseOSM } from './osm.js';
 import { mergeBuildings, MIN_CONFIDENCE } from './merge.js';
 import { generateInfill } from './infill.js';
-import { readShapefile, fromGeoJSON, detectField, categorize, planLandUse, planOutline, CATEGORIES } from './landuse.js';
-import qhZip from './assets/QH03_SDD_84.zip';
-import phuha from './assets/phuha.json';
-import phuhaHT from './assets/phuha-hatang.json';
-import phuhaTwin from './assets/phuha-twin.json';
-import cam1 from './assets/cam/cam1.jpg'; // ảnh camera nạp ở đây (không ở twin/) để Node test vẫn import được twin/index.js
-import cam2 from './assets/cam/cam2.jpg';
-import cam3 from './assets/cam/cam3.jpg';
-import cam4 from './assets/cam/cam4.jpg';
-import { openStore, planId, mergeReimport } from './twin/store.js';
-import { enterTwin, exitTwin, twinActive } from './twin/index.js';
-import { defaultCatalog } from './twin/catalog.js';
+import { readShapefile, fromGeoJSON, detectField, categorize, planLandUse, planOutline, surveyedToLocal, CATEGORIES } from './landuse.js';
+import songkhoai from './assets/songkhoai.json';
 import { UTIL } from './scene/utilities.js';
 import { connectToOsm } from './planroads.js';
 import L from 'leaflet';
@@ -41,9 +30,6 @@ const nf2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFr
 // Giới hạn diện tích: khu phố thường 6 km²; khi dựng theo bản đồ quy hoạch (vùng ngoại thành, ít dữ liệu OSM) cho tới 40 km².
 const MAX_KM2_CITY = 6, MAX_KM2_PLAN = 40, WARN_KM2 = 2.5;
 const maxKm2 = () => (state.landuse ? MAX_KM2_PLAN : MAX_KM2_CITY);
-
-// Khu ví dụ: Khương Thượng – Kim Liên, Đống Đa, Hà Nội
-const EXAMPLE = [[105.8238, 21.0028], [105.8338, 21.0028], [105.8338, 21.0105], [105.8238, 21.0105]];
 
 const state = {
   ring: null, areaM2: 0, building: false,
@@ -184,88 +170,16 @@ $('toolClear').addEventListener('click', () => map2d.clear());
 $('mapIn').addEventListener('click', () => map2d.map.zoomIn());
 $('mapOut').addEventListener('click', () => map2d.map.zoomOut());
 $('btnBuild').addEventListener('click', () => build());
-$('btnExample').addEventListener('click', () => { map2d.setRing(EXAMPLE); build(); });
-// Khu ví dụ có bản đồ quy hoạch nhúng sẵn
-// Khu có đủ lớp quy hoạch (sử dụng đất + tim đường + đường sắt + đèn), xuất sẵn từ CSDL GIS (schema geogis, bảng *_ph)
+// Bộ dữ liệu nhúng sẵn: Sông Khoai = lô từ DWG QHCT 1/500, tim đường QH06A, công trình hiện trạng khoanh từ ảnh vệ tinh (survey)
 const PRESETS = {
-  phuha: rec => ({
-    ...fromGeoJSON(phuha.name, rec.features, phuha.roads, {
-      rails: phuha.rails, lamps: phuha.lamps.map(f => f.geometry.coordinates), utilities: phuhaHT,
-    }), id: 'phuha', boundary: phuha.boundary,
-  }),
+  songkhoai: () => ({ ...fromGeoJSON(songkhoai.name, songkhoai.landuse, songkhoai.roads), id: 'songkhoai', boundary: songkhoai.boundary, surveyed: songkhoai.congtrinh }),
 };
-// Bộ dữ liệu theo quy hoạch (IndexedDB 'tinymap-plans'): Phú Hà lấy từ kho, chưa có thì tạo từ phuha.json
-const planStore = openStore();
-planStore.then(st => { if (!st.persistent) toast('Trình duyệt không cho lưu dữ liệu: chỉnh sửa sẽ mất khi tải lại trang.', false, 7000); });
-let planRec = null; // bản ghi Phú Hà đang dùng (chung đối tượng với twin.rec): buildScene đọc overrides + catalog
-async function phuhaRec() {
-  if (planRec) return planRec;
-  const st = await planStore;
-  let rec = await st.get('phuha').catch(() => null);
-  if (!rec) {
-    rec = { id: 'phuha', name: phuha.name, keyField: 'kyhieu', features: phuha.landuse, field: 'kyhieu', overrides: {}, catalog: null, savedAt: Date.now() };
-    await st.put(rec).catch(console.warn); // lưu lỗi vẫn dùng dữ liệu gốc
-  }
-  return (planRec = rec);
-}
-/**
- * Thay bản ghi Phú Hà (nhập lại SHP / nhập JSON): lưu, dựng lại cảnh, đang twin thì vào lại với bản mới.
- * Lưu hỏng: vẫn áp bản ghi trong phiên, báo đỏ và trả false.
- */
-async function replacePhuHa(rec) {
-  const lu = PRESETS.phuha(rec); // dựng thử trước: hỏng thì ném lỗi, chưa lưu / chưa thay gì
-  const saved = await (await planStore).put(rec).then(() => true, e => (console.warn(e), false));
-  planRec = rec;
-  const wasTwin = twinActive();
-  await loadLanduse(null, null, lu);
-  if (wasTwin) await startTwin(); // vào twin ẩn toast ⇒ báo sau
-  if (!saved) toast(UNSAVED, true, 10000);
-  return saved;
-}
-const UNSAVED = 'Đã nhập nhưng không lưu được: dữ liệu sẽ mất khi tải lại trang';
-const presetOf = async id => PRESETS[id]?.(await phuhaRec());
-luStore('readonly', s => s.get('landuse')).then(async v => v && loadLanduse(v.files, v, v.preset && await presetOf(v.preset))).catch(console.warn);
-$('btnExamplePh').addEventListener('click', async () => {
-  await loadLanduse(null, null, await presetOf('phuha'));
-  // dựng đúng theo ranh giới quy hoạch
-  const b = phuha.boundary, ring = (b.type === 'MultiPolygon' ? b.coordinates[0] : b.coordinates)[0];
+const presetOf = async id => PRESETS[id]?.();
+$('btnExampleSk').addEventListener('click', async () => {
+  await loadLanduse(null, null, await presetOf('songkhoai'));
+  const ring = songkhoai.boundary.coordinates[0];
   map2d.setRing(ring.slice(0, -1));
   await build();
-  if (canTwin()) startTwin();
-});
-
-// ================= Chế độ twin (chỉ Phú Hà) =================
-const canTwin = () => state.landuse?.id === 'phuha' && !!state.model && !!state.last?.proj;
-function syncTwinBtn() { $('btnTwin').hidden = !canTwin() || twinActive(); }
-async function startTwin() {
-  if (!canTwin()) return;
-  const c = state.center || { lat: 20.81, lon: 105.87 };
-  enterTwin({
-    world, store: await planStore, rec: await phuhaRec(), proj: state.last.proj, infra: phuhaHT, sites: phuhaTwin, camImg: { cam1, cam2, cam3, cam4 },
-    lat: c.lat, lon: c.lon, onRebuild: rebuildScene, onReplace: replacePhuHa, getWeather: () => state.weather,
-    onClock(t) { // twin tua lại: ngày/đêm + xe theo t; null = về giờ thật
-      if (state.playing) $('btnPlay').click(); // dừng vòng ngày/đêm tự chạy, không thì onFrame ghi đè giờ tua
-      if (t == null) initClock();
-      else {
-        const d = new Date(t + state.tzOffsetH * 3600e3);
-        state.date = dateIn.value = d.toISOString().slice(0, 10);
-        state.minutes = d.getUTCHours() * 60 + d.getUTCMinutes();
-        slider.value = String(state.minutes);
-      }
-      applyTime();
-    },
-    onLayout(on) {
-      if (on) toastEl.hidden = true;
-      $('app').classList.toggle('twin-on', on);
-      toggleOnly3d(on);
-      syncTwinBtn();
-    },
-  });
-}
-$('btnTwin').addEventListener('click', startTwin);
-$('btnExampleQh').addEventListener('click', async () => {
-  await loadLanduse([new File([qhZip], 'QH03_SDD_84.zip')]);
-  $('luWhole').click();
 });
 
 function toggleOnly3d(force) {
@@ -414,15 +328,10 @@ async function loadLanduse(files, saved, preset) {
   if (!preset && (!files || !files.length)) return;
   try {
     const lu = preset || await readShapefile(files = [...files]);
-    if (!preset && !saved) { // nhập lại Phú Hà: thay lô, giữ chỉnh sửa
-      const main = files.find(f => /\.(zip|shp|geojson|json)$/i.test(f.name));
-      if (main && planId(main.name) === 'phuha') return reimportPhuHa(lu);
-    }
     lu.field = saved?.field && saved.field in (lu.features[0]?.properties || {}) ? saved.field : detectField(lu.features);
     for (const f of lu.features) f.bbox = bboxOfRing(f.rings[0]);
     lu.name = lu.name.replace(/^[0-9a-f]{6,}-\d+_/i, ''); // bỏ tiền tố tên file tải lên
     lu.files = files;
-    if (lu.id !== 'phuha') exitTwin(); // twin chỉ cho Phú Hà
     state.landuse = lu;
     applyLanduseField();
     if (!saved) {
@@ -433,17 +342,10 @@ async function loadLanduse(files, saved, preset) {
     }
     refreshStatus();
     if (state.last) rebuildScene();
-    syncTwinBtn();
   } catch (err) {
     console.error(err);
     toast('Không đọc được file quy hoạch: ' + err.message, true, 9000);
   }
-}
-async function reimportPhuHa(lu) {
-  const old = await phuhaRec();
-  const feats = lu.features.map(f => ({ type: 'Feature', properties: f.properties, geometry: { type: 'Polygon', coordinates: f.rings } }));
-  const { rec, kept, dropped, replaced } = mergeReimport(old, feats, old.keyField, 'phuha'); // lỗi thì giữ bản cũ
-  if (await replacePhuHa(rec)) toast(`Đã thay ${replaced} lô, giữ chỉnh sửa của ${kept} lô, bỏ ${dropped}`, false, 7000);
 }
 function bboxOfRing(r) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of r) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }
 
@@ -513,7 +415,6 @@ $('luRemove').addEventListener('click', () => {
   if (landuseLayer) map2d.map.removeLayer(landuseLayer);
   landuseLayer = null;
   $('luLegend').hidden = true;
-  exitTwin(); syncTwinBtn();
   if (state.last) rebuildScene();
 });
 (() => {
@@ -568,7 +469,7 @@ $('customSave').addEventListener('click', () => {
   saveTune(); syncBaseUI(); applyBasemap();
   toast(u ? 'Đã lưu đường dẫn ô ảnh và chuyển sang nền tuỳ chỉnh.' : 'Đã xoá đường dẫn ô ảnh tuỳ chỉnh.');
 });
-world.basemap.onError = () => twinActive() || toast('Ảnh nền không tải được trong cảnh 3D (máy chủ ảnh từ chối hoặc không cho dùng trong WebGL/CORS). Bản đồ 2D vẫn có thể hiện được.', true, 9000);
+world.basemap.onError = () => toast('Ảnh nền không tải được trong cảnh 3D (máy chủ ảnh từ chối hoặc không cho dùng trong WebGL/CORS). Bản đồ 2D vẫn có thể hiện được.', true, 9000);
 $('googleSave').addEventListener('click', () => {
   setGoogleKey($('googleKey').value);
   if (!googleKey() && PROVIDERS[state.tune.base || '']?.google) state.tune.base = 'esri';
@@ -710,7 +611,6 @@ async function build(ringArg) {
   const km2 = lonLatRingAreaM2(ring) / 1e6;
   if (km2 > maxKm2()) { toast(`Khu ${nf2.format(km2)} km² quá rộng. Hãy vẽ dưới ${maxKm2()} km².`, true); return; }
   state.building = true; refreshStatus();
-  exitTwin();
   const t0 = performance.now();
   const lons = ring.map(p => p[0]), lats = ring.map(p => p[1]);
   const s = Math.min(...lats), n = Math.max(...lats), w = Math.min(...lons), e = Math.max(...lons);
@@ -852,7 +752,6 @@ async function build(ringArg) {
   if (!state.landuse) cachePut(key, toCache);
   applyBasemap();
   state.building = false; refreshStatus();
-  syncTwinBtn();
   // thu hẹp bản đồ để cảnh 3D rộng hơn
   if (!matchMedia('(max-width: 760px)').matches) document.documentElement.style.setProperty('--left', '28%');
   setTimeout(() => { map2d.invalidate(); if (map2d.shape) map2d.map.fitBounds(map2d.shape.getBounds(), { padding: [24, 24] }); }, 60);
@@ -876,8 +775,8 @@ function buildScene(last, keepView) {
         const pts = cs.map(c => proj.toXY(c[0], c[1]));
         if (pts.length >= 2) osm.rails.push({ id: 'plan-rail-' + osm.rails.length, kind: 'light_rail', pts, layer: 0, bridge: false, nodes: pts.map(() => null), width: 7.5 });
       }
-      const rec = lu.id === 'phuha' ? planRec : null; // chỉnh tay + bảng cấu hình mẫu (chỉ Phú Hà có bản ghi)
-      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
+      const surveyed = lu.surveyed ? surveyedToLocal(lu.surveyed, proj) : null; // công trình hiện trạng khoanh từ ảnh
+      plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: state.tune.house, roadLines: lu.roadLines, surveyed, keyOf: p => { const v = p.props?.kyhieu; return v == null ? null : String(v).trim(); } });
       osm = {
         ...osm,
         greens: osm.greens.concat(plan.paved.map(p => ({ kind: 'paved', color: p.color, rings: p.rings })), plan.greens),
@@ -952,5 +851,4 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 initClock();
 applyTime();
 const params = new URLSearchParams(location.search);
-map2d.setRing(EXAMPLE);
-if (!params.has('noauto')) build();
+if (!params.has('noauto')) $('btnExampleSk').click();

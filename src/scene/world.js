@@ -12,7 +12,6 @@ import { vehicleMaterial } from './materials.js';
 import { sunPosition } from './sun.js';
 import { Basemap } from './basemap.js';
 import { buildUtilities } from './utilities.js';
-import { pointInPolygon } from '../geo.js';
 const lerp = (a, b, t) => a + (b - a) * t;
 const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -73,9 +72,7 @@ export class World {
     this.weather = { kind: 'clear', cloud: 0 };
     this._last = performance.now();
     this.labels = [];
-    this.pins = [];
     this.buildings = [];
-    this.lotRings = {};
     this._initRain();
     this._bindPicking();
 
@@ -100,7 +97,6 @@ export class World {
     this.glowMesh = null;
     this.chunks = null;
     this.buildingMeshes = [];
-    this._disposeTint(); // setModel dựng lại theo _tint
   }
 
   /** data: { areaRing (CCW, mét), osm, buildings, pois, seed, treeDensity, lampsOn, keepView } */
@@ -185,7 +181,6 @@ export class World {
     this._rainBox(R);
     if (this._lastTime) this.setTime(this._lastTime);
     this.setUnderground(!!(this.util && this.undergroundOn));
-    if (this._tint) this._buildTint();
     return { trees: trees.length, lamps: lamps.length, chunks: this.chunks.length };
   }
 
@@ -233,8 +228,8 @@ export class World {
       const m = new THREE.Mesh(bb.geometry, this._mats.building);
       m.castShadow = m.receiveShadow = true; m.name = 'Nhà';
       m.userData.buildings = rest;
-      g.add(m); this.buildingMeshes.push(m); this._tintBuildings(m);
-      if (bb.detail) { const d = new THREE.Mesh(bb.detail, this._mats.building); d.castShadow = d.receiveShadow = true; d.name = 'Chi tiết nhà'; d.userData.buildings = rest; g.add(near(d)); this.buildingMeshes.push(d); this._tintBuildings(d); }
+      g.add(m); this.buildingMeshes.push(m);
+      if (bb.detail) { const d = new THREE.Mesh(bb.detail, this._mats.building); d.castShadow = d.receiveShadow = true; d.name = 'Chi tiết nhà'; d.userData.buildings = rest; g.add(near(d)); this.buildingMeshes.push(d); }
       if (bb.tanks.length) { const t = buildTanks(bb.tanks); t.name = 'Bồn nước'; g.add(near(t)); }
     }
     if (c.trees.length) {
@@ -378,103 +373,7 @@ export class World {
   }
 
 
-  // ---------------- tô màu lô, ghim, bay máy quay (twin) ----------------
-  /** lots: { [lotKey]: [rings (mét, x Đông, y Bắc), ...] } — một mã lô có thể gồm nhiều đa giác. */
-  setLots(lots) { this.lotRings = lots || {}; if (this._tint) this._buildTint(); }
-
-  /** Mã lô chứa điểm (x, y) hoặc null. */
-  lotAt(x, y) {
-    for (const [k, polys] of Object.entries(this.lotRings)) if (polys.some(r => pointInPolygon(x, y, r))) return k;
-    return null;
-  }
-
-  /**
-   * Tô mặt nền lô (một mesh gộp, y = 0.08) + pha màu công trình có `lot` khớp. map null ⇒ trả màu gốc.
-   * outline: mã lô có viền đỏ nhấp nháy (vd. lô thuộc diện kiểm kê KNK).
-   */
-  setLotTint(map, outline = []) {
-    this._tint = map ? { map, outline, cols: Object.fromEntries(Object.entries(map).map(([k, c]) => [k, new THREE.Color(c)])) } : null;
-    this._buildTint();
-    for (const m of this.buildingMeshes || []) this._tintBuildings(m);
-  }
-  _disposeTint() {
-    for (const k of ['_tintMesh', '_tintEdge']) {
-      const o = this[k];
-      if (o) { o.parent?.remove(o); o.geometry.dispose(); o.material.dispose(); this[k] = null; }
-    }
-  }
-  _buildTint() {
-    this._disposeTint();
-    const t = this._tint;
-    if (!t) return;
-    const pos = [], col = [], idx = [], c = new THREE.Color();
-    const v2 = r => { const a = r.map(p => new THREE.Vector2(p[0], p[1])); if (a.length > 1 && a[0].equals(a.at(-1))) a.pop(); return a; };
-    for (const [key, hex] of Object.entries(t.map)) {
-      c.set(hex);
-      for (const rings of this.lotRings[key] || []) {
-        const outer = v2(rings[0]), holes = rings.slice(1).map(v2), base = pos.length / 3;
-        if (outer.length < 3) continue;
-        let tris;
-        try { tris = THREE.ShapeUtils.triangulateShape(outer, holes); } catch { continue; } // lô suy biến: bỏ, không làm hỏng tick()
-        for (const p of [outer, ...holes].flat()) { pos.push(p.x, 0.08, -p.y); col.push(c.r, c.g, c.b); }
-        for (const f of tris) idx.push(base + f[0], base + f[1], base + f[2]);
-      }
-    }
-    if (idx.length) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      g.setIndex(idx);
-      // MeshBasic không chịu ánh sáng: ban đêm vẫn sáng như phát quang
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-      m.name = '_lotTint'; m.renderOrder = 1;
-      this.model.add(m); this._tintMesh = m;
-    }
-    // viền: dải 2.5 m dọc mép lô (đường 1 px của WebGL quá mảnh trên màn lớn)
-    const ep = [], w = 1.25;
-    for (const key of t.outline) for (const rings of this.lotRings[key] || []) for (const r of rings) {
-      for (let i = 0; i < r.length; i++) {
-        const [ax, ay] = r[i], [bx, by] = r[(i + 1) % r.length], L = Math.hypot(bx - ax, by - ay);
-        if (L < 1e-6) continue;
-        const nx = -(by - ay) / L * w, ny = (bx - ax) / L * w;
-        for (const [x, y] of [[ax + nx, ay + ny], [ax - nx, ay - ny], [bx - nx, by - ny], [ax + nx, ay + ny], [bx - nx, by - ny], [bx + nx, by + ny]]) ep.push(x, 0.12, -y);
-      }
-    }
-    if (ep.length) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-      m.name = '_lotEdge'; m.renderOrder = 2;
-      this.model.add(m); this._tintEdge = m;
-    }
-  }
-  /** Pha màu đỉnh của một mesh nhà theo _tint (giữ màu gốc trong userData.color0). */
-  _tintBuildings(m) {
-    const col = m.geometry.attributes.color, bi = m.geometry.attributes.bIndex, cols = this._tint?.cols;
-    if (!col || !bi || (!cols && !m.userData.color0)) return;
-    const o = (m.userData.color0 ||= col.array.slice()), a = col.array, list = m.userData.buildings;
-    for (let i = 0, n = col.count; i < n; i++) {
-      const c = cols?.[list[bi.getX(i)]?.lot], j = i * 3;
-      if (c) { a[j] = o[j] * 0.4 + c.r * 0.6; a[j + 1] = o[j + 1] * 0.4 + c.g * 0.6; a[j + 2] = o[j + 2] * 0.4 + c.b * 0.6; }
-      else { a[j] = o[j]; a[j + 1] = o[j + 1]; a[j + 2] = o[j + 2]; }
-    }
-    col.needsUpdate = true;
-  }
-
-  /** pins: [{ id, x, y, color, label, pulse? }] — nhãn HTML hình giọt nước, chiếu mỗi khung hình như nhãn địa điểm. */
-  setPins(pins) {
-    this.pins.forEach(p => p.el.remove());
-    this.pins = (pins || []).map(p => {
-      const el = document.createElement('div');
-      el.className = 'pin' + (p.pulse ? ' pin--pulse' : '');
-      el.style.setProperty('--c', p.color || '#38bdf8');
-      el.dataset.id = p.id;
-      if (p.label) { const s = document.createElement('span'); s.textContent = p.label; el.appendChild(s); el.title = p.label; }
-      this.labelsEl.appendChild(el);
-      return { el, pos: new THREE.Vector3(p.x, 6, -p.y) };
-    });
-  }
-
+  // ---------------- bay máy quay ----------------
   /** Bay tới (x, y): dist = khoảng cách camera, pitch = độ nghiêng (độ, 0 = nhìn thẳng xuống). Người dùng kéo/cuộn ⇒ resolve sớm. */
   flyTo({ x, y, dist, pitch, ms = 1200 }) {
     this._fly?.done();
@@ -610,10 +509,10 @@ export class World {
     }
   }
   _updateLabels() {
-    if (!this.labels.length && !this.pins.length) return;
+    if (!this.labels.length) return;
     const w = this.host.clientWidth, h = this.host.clientHeight;
     const v = new THREE.Vector3();
-    for (const l of [...this.labels, ...this.pins]) {
+    for (const l of this.labels) {
       v.copy(l.pos).project(this.camera);
       const vis = v.z < 1 && v.x > -1.05 && v.x < 1.05 && v.y > -1.05 && v.y < 1.05;
       l.el.style.display = vis ? '' : 'none';
@@ -659,18 +558,14 @@ export class World {
       if (this.undergroundOn && this.util) { this.tipEl.hidden = true; return; } // chế độ ngầm: chỉ chọn hạ tầng
       const hit = this.buildingMeshes?.length ? ray.intersectObjects(this.buildingMeshes, false)[0] : null;
       const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
-      // onLotPick trả true = đã xử lý (twin); không thì rơi về tip nhà / onGroundPick như cũ
       if (!hit) {
         // mặt đất y = 0: báo toạ độ (x Đông, y Bắc) cho ngoài, vd. tra ô đất quy hoạch
         const g = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-        const lot = g && this.onLotPick ? this.lotAt(g.x, -g.z) : null;
-        if (lot && this.onLotPick(lot, sx, sy)) { this.tipEl.hidden = true; return; }
         if (!g || !this.onGroundPick?.(g.x, -g.z, sx, sy)) this.tipEl.hidden = true;
         return;
       }
       const b = hit.object.userData.buildings[hit.object.geometry.attributes.bIndex.getX(hit.face.a)];
       if (!b) return;
-      if (b.lot && this.onLotPick?.(b.lot, sx, sy, b)) { this.tipEl.hidden = true; return; }
       this.showTip(b, sx, sy);
     });
   }
@@ -683,6 +578,9 @@ export class World {
     } else if (b.source === 'plan') {
       lines.push(`<b>Theo quy hoạch: ${escapeHtml(b.landuse)}</b>`);
       lines.push(`${escapeHtml(b.landuseText || '')} · công trình ước tính, không phải hiện trạng`);
+    } else if (b.source === 'survey') {
+      lines.push(`<b>${escapeHtml(b.name || 'Công trình hiện trạng')}</b>`);
+      lines.push(`Lô ${escapeHtml(b.lot || '?')} · khoanh từ ảnh vệ tinh 8/1/2026 (AI, chưa duyệt) · cao ${b.estimated ? 'ước lượng' : 'theo ' + escapeHtml(b.heightSource)}`);
     } else if (b.source === 'gen') {
       lines.push('<b>Nhà lấp đầy (ước tính)</b>');
       lines.push('Không có trong OSM hay Open Buildings. Kéo “Mật độ nhà” về 0 để tắt.');
@@ -696,62 +594,6 @@ export class World {
     this.tipEl.hidden = false;
   }
 
-  /**
-   * Ảnh minh hoạ một mẫu (danh mục mẫu twin): dựng riêng trên WebGLRenderTarget 160×120 ⇒ JPEG data URL.
-   * tpl: HOUSE_TEMPLATES[x] (kind 'house') hoặc TREE_TEMPLATES[x] (kind 'tree'). Khối đơn giản, cùng màu tường/mái/tán của mẫu.
-   */
-  snapshotTemplate(tpl, kind) {
-    const W = 160, H = 120, sc = new THREE.Scene(), mats = [], geos = [];
-    sc.background = new THREE.Color(0x0b2a47);
-    sc.add(new THREE.HemisphereLight(0xdbe9ff, 0x4a4438, 1.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(30, 50, 40); sc.add(sun);
-    const mesh = (g, color, x = 0, y = 0, z = 0) => {
-      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true });
-      const o = new THREE.Mesh(g, m); o.position.set(x, y, z); sc.add(o); mats.push(m); geos.push(g); return o;
-    };
-    let size;
-    if (kind === 'house') {
-      const h = tpl.floorH + (tpl.levels[0] - 1) * 3.2, w = tpl.kind === 'factory' || tpl.kind === 'warehouse' ? 26 : 16, d = w * 0.6;
-      mesh(new THREE.BoxGeometry(w, h, d), tpl.wall, 0, h / 2, 0);
-      if (tpl.roofShape === 'gabled') { // mái dốc hai mái: tam giác đùn dọc nóc
-        const tri = new THREE.Shape([new THREE.Vector2(-d / 2 - 0.3, 0), new THREE.Vector2(d / 2 + 0.3, 0), new THREE.Vector2(0, 2.4)]);
-        const rg = new THREE.ExtrudeGeometry(tri, { depth: w + 0.6, bevelEnabled: false }); rg.translate(0, 0, -(w + 0.6) / 2); rg.rotateY(Math.PI / 2);
-        mesh(rg, tpl.roof, 0, h, 0);
-      } else mesh(new THREE.BoxGeometry(w + 0.4, 0.6, d + 0.4), tpl.roof, 0, h + 0.3, 0);
-      mesh(new THREE.BoxGeometry(w * 1.6, 0.2, d * 2), 0x3b4552, 0, -0.1, 0);
-      size = Math.max(w, h * 1.4);
-    } else {
-      mesh(new THREE.CylinderGeometry(0.16, 0.24, 3, 6), 0x6b4a33, 0, 1.5, 0);
-      if (tpl.shape === 1) { mesh(new THREE.IcosahedronGeometry(2.3, 0), tpl.color, 0, 4.6, 0); mesh(new THREE.IcosahedronGeometry(1.6, 0), tpl.color, 0.9, 5.9, 0.4); }
-      else if (tpl.shape === 2) mesh(new THREE.IcosahedronGeometry(1.7, 0), tpl.color, 0, 6.2, 0).scale.set(1, 2, 1);
-      else mesh(new THREE.IcosahedronGeometry(2.4, 1), tpl.color, 0, 4.7, 0);
-      mesh(new THREE.CylinderGeometry(4, 4, 0.2, 16), 0x3b4552, 0, -0.1, 0);
-      size = 9;
-    }
-    const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 1000);
-    const yMid = kind === 'house' ? size * 0.3 : 4;
-    cam.position.set(size * 1.25, yMid + size * 0.8, size * 1.6); cam.lookAt(0, yMid, 0);
-    const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), r = this.renderer, prev = r.getRenderTarget();
-    const px = new Uint8Array(W * H * 4);
-    try {
-      r.setRenderTarget(rt); r.clear(); r.render(sc, cam);
-      r.readRenderTargetPixels(rt, 0, 0, W, H, px);
-    } finally {
-      r.setRenderTarget(prev); rt.dispose(); mats.forEach(m => m.dispose()); geos.forEach(g => g.dispose());
-    }
-    // render target ra màu tuyến tính ⇒ đổi sang sRGB; đảo dòng (WebGL đọc từ đáy)
-    const lut = new Uint8ClampedArray(256).map((_, i) => { const c = i / 255; return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055); });
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const g = cv.getContext('2d'), img = g.createImageData(W, H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W * 4; x++) {
-      const v = px[(H - 1 - y) * W * 4 + x];
-      img.data[y * W * 4 + x] = x % 4 === 3 ? 255 : lut[v];
-    }
-    g.putImageData(img, 0, 0);
-    return Promise.resolve(cv.toDataURL('image/jpeg', 0.85));
-  }
-
-  // ---------------- vòng lặp ----------------
   frame() {
     const now = performance.now();
     const dt = Math.min(0.1, (now - this._last) / 1000);
@@ -759,7 +601,6 @@ export class World {
     U.uTime.value += dt;
     if (this._fly) this._stepFly();
     this.controls.update();
-    if (this._tintEdge) this._tintEdge.material.opacity = (this._reduceMotion ||= matchMedia('(prefers-reduced-motion: reduce)')).matches ? 1 : 0.55 + 0.45 * Math.sin(U.uTime.value * 5);
     if (this.traffic) this.traffic.update(dt);
     if (this.rain.visible) this._stepRain(dt);
     this._pump();

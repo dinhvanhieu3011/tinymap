@@ -5,7 +5,6 @@ import getShapefile, { parseShp, parseDbf, combine } from 'shpjs';
 import { Occupancy, rectCorners, resFor } from './infill.js';
 import { planZone, planRoads } from './planroads.js';
 import { makeProjection } from './geo.js';
-import { resolveLot, HOUSE_TEMPLATES } from './twin/catalog.js';
 import { bboxOf, bboxIntersects, cleanRing, ensureCCW, ensureCW, orientedRect, pointInPolygon, ringArea, ringCentroid, hashSeed, rng } from './geo.js';
 
 // ---------------- loại đất ----------------
@@ -124,12 +123,6 @@ export function fromGeoJSON(name, polygonFeatures, lines = [], extras = {}) {
 }
 
 // ---------------- dựng theo loại đất ----------------
-/** opts của addB theo mẫu nhà; số tầng = tangcao kẹp trong khoảng của mẫu (override.levels áp sau trong addB). */
-function houseOpts(tpl, maxLv) {
-  const lv = Math.max(tpl.levels[0], Math.min(tpl.levels[1], maxLv));
-  const shed = tpl.kind === 'factory' || tpl.kind === 'warehouse';
-  return { height: tpl.floorH + (lv - 1) * 3.2, levels: lv, plain: shed, color: tpl.wall, roofColor: tpl.roof, roofShape: tpl.roofShape, roofHeight: tpl.roofShape === 'gabled' ? 2.4 : undefined, kind: tpl.kind };
-}
 /**
  * @param parcels [{ rings (lon/lat), cat, label }] đã lọc theo khu
  * @returns { parcelsXY, greens, waters, paved, buildings, solar, parked, edgeTrees, edgeLamps, allowRings, coverage, groundColor }
@@ -227,11 +220,53 @@ export function roadsFromLines(features, proj, snap = 1.5) {
   return { roads, junctions };
 }
 
-// loại công trình chính của lô: số tầng chỉnh tay (override.levels) áp cho các loại này
-const MAIN_KINDS = new Set(['factory', 'warehouse', 'office', 'service', 'utility']);
+// ---------------- công trình khảo sát (khoanh từ ảnh vệ tinh) ----------------
+// loai -> kind dựng 3D; mặt đất -> greens / waters / paved
+const SURVEY_KIND = { xuong: 'factory', kho: 'warehouse', van_phong: 'office', nha_phu_tro: 'aux', nha_bao_ve: 'guard', tram_dien: 'utility', bon_be: 'utility', mai_che: 'aux', nha_xe: 'aux', xu_ly_nuoc: 'utility' };
+const SURVEY_GROUND = { san_bong: { green: 'pitch' }, san_the_thao: { green: 'pitch', color: '#c0583e' }, cong_vien: { green: 'park' }, tham_co: { green: 'lawn', color: '#7fbf5a' }, cay_xanh: { green: 'wood' }, ho_nuoc: { water: true }, bai_do_xe: { paved: '#6d7076' }, san_be_tong: { paved: '#c9c6bf' }, duong_noi_bo: { paved: '#8a8d92' } };
+const SURVEY_HEIGHT = { xuong: 12, kho: 8, van_phong: 10, nha_phu_tro: 5, nha_bao_ve: 3.5, tram_dien: 8, bon_be: 10, mai_che: 5, nha_xe: 4, xu_ly_nuoc: 3.5 };
+const SHED = new Set(['factory', 'warehouse']);
 
-/** overrides: { [mã lô]: LotOverride }, catalog: CatalogState; keyOf lấy mã lô từ thửa. Không có chỉnh ⇒ dựng y như cũ. */
-export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed, density, roadLines = null, overrides = null, catalog = null, keyOf = p => p.props?.kyhieu }) {
+/**
+ * GeoJSON công trình khoanh từ ảnh (properties: loai, nhom 'nha'|'mat_dat', lo, cao_uoc_m, mau_mai, ten, nguon_cao)
+ * -> toạ độ cục bộ. Chiều cao: số trong file (BIM/IFC/ước lượng ghi ở nguon_cao), thiếu thì theo loại. Không đọc gì khác ra HTML.
+ */
+export function surveyedToLocal(features, proj) {
+  const out = { buildings: [], greens: [], waters: [], paved: [], lots: new Set() };
+  features.forEach((f, i) => {
+    const p = f.properties || {}, g = f.geometry;
+    const polys = g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : [];
+    for (const poly of polys) {
+      const rg = cleanRing(poly[0].map(q => proj.toXY(q[0], q[1])));
+      if (rg.length < 3) continue;
+      const ring = ensureCCW(rg);
+      if (p.lo) out.lots.add(String(p.lo));
+      if (p.nhom === 'mat_dat') {
+        const G = SURVEY_GROUND[p.loai] || { paved: '#c9c6bf' };
+        if (G.water) out.waters.push({ rings: [ring] });
+        else if (G.green) out.greens.push({ kind: G.green, rings: [ring], ...(G.color && { color: G.color }) });
+        else out.paved.push({ rings: [ring], color: G.paved });
+        continue;
+      }
+      const kind = SURVEY_KIND[p.loai] || 'aux';
+      const h = Math.max(2.5, Math.min(60, +p.cao_uoc_m || +p.cao_m || SURVEY_HEIGHT[p.loai] || 6));
+      const shed = SHED.has(kind);
+      const color = /^#[0-9a-f]{6}$/i.test(p.mau_mai || '') ? p.mau_mai : null;
+      out.buildings.push({
+        id: 'survey/' + i, source: 'survey', rings: [ring], c: ringCentroid(ring), area: Math.abs(ringArea(ring)), bbox: bboxOf(ring),
+        seed: hashSeed('survey' + i), height: h, minHeight: 0, levels: shed ? 1 : Math.max(1, Math.round(h / 3.5)),
+        estimated: p.nguon_cao !== 'bim' && p.nguon_cao !== 'ifc', type: 'yes', plain: shed,
+        color: shed ? '#a9afb6' : '#eceeee', roofColor: color, roofShape: shed && p.kieu_mai === 'doc_2_mai' ? 'gabled' : null,
+        roofHeight: shed && p.kieu_mai === 'doc_2_mai' ? 2.4 : undefined, name: String(p.ten || ''), kind, lot: p.lo ? String(p.lo) : null,
+        surveyType: String(p.loai || ''), heightSource: String(p.nguon_cao || ''),
+      });
+    }
+  });
+  return out;
+}
+
+/** keyOf lấy mã lô từ thửa; surveyed: công trình hiện trạng (surveyedToLocal), lô có công trình khoanh thì không sinh khối ước tính. */
+export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed, density, roadLines = null, keyOf = p => p.props?.kyhieu, surveyed = null }) {
   const r = rng(seed ^ 0x7f4a7c15);
   const areaPoly = [areaRing];
   const abb = bboxOf(areaRing);
@@ -299,23 +334,17 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
     return o;
   };
 
-  const f = 3.2, objCount = Object.create(null);
+  const f = 3.2;
   const addB = (p, ring, levels, opts = {}) => {
     const rg = ensureCCW(ring);
     const id = out.buildings.length;
-    // mẫu riêng cho đúng công trình này: objId = 'lô#k' (k đếm trong lô) ⇒ không xê dịch khi lô khác đổi; khoá cũ 'plan/N' bị bỏ qua
-    const objId = p.lot != null ? `${p.lot}#${(objCount[p.lot] = (objCount[p.lot] ?? -1) + 1)}` : null;
-    const oid = objId && overrides?.[p.lot]?.objects?.[objId]?.house;
-    if (Object.hasOwn(HOUSE_TEMPLATES, oid ?? '')) opts = { ...opts, ...houseOpts(HOUSE_TEMPLATES[oid], opts.levels ?? levels) };
-    let height = opts.height ?? levels * f + 0.6, lv = opts.levels ?? levels;
-    const want = MAIN_KINDS.has(opts.kind) ? p.L?.levels : null;
-    if (want) { height += (want - lv) * f; lv = want; } // tầng chỉnh tay thắng tangcao, giữ cao tầng trệt
+    const height = opts.height ?? levels * f + 0.6, lv = opts.levels ?? levels;
     out.buildings.push({
       id: 'plan/' + id, source: 'plan', cat: p.cat, landuse: CATEGORIES[p.cat].label, landuseText: p.label, rings: [rg], c: ringCentroid(rg),
       area: Math.abs(ringArea(rg)), bbox: bboxOf(rg), seed: hashSeed('plan' + seed + ':' + id), height, minHeight: 0,
       levels: lv, estimated: true, type: opts.type || 'yes', color: opts.color || null, roofColor: opts.roofColor || null,
       roofShape: opts.roofShape || null, roofHeight: opts.roofHeight, plain: !!opts.plain, worship: !!opts.worship, mark: opts.mark || null, name: '',
-      lot: p.lot, objId, kind: opts.kind || null,
+      lot: p.lot, kind: opts.kind || null,
     });
   };
   const axes = p => {
@@ -374,21 +403,20 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
     const C = CATEGORIES[p.cat];
     out.counts[p.cat] = (out.counts[p.cat] || 0) + 1;
     if (C.green) { // mẫu cây của loại đất / lô (bảng cấu hình) ⇒ cây trồng trong mảng xanh theo mẫu đó
-      const sp = resolveLot(p.cat, overrides?.[keyOf(p)], catalog).tree?.id;
-      out.greens.push({ kind: C.green, rings: p.rings, landuse: true, ...(sp && { species: sp }) }); continue;
+      out.greens.push({ kind: C.green, rings: p.rings, landuse: true }); continue;
     }
     if (C.water) { out.waters.push({ rings: p.rings }); continue; }
     if (C.ground) out.paved.push({ rings: p.rings, color: C.ground });
     if (C.housing) out.allowRings.push(p.rings[0]); else out.blockRings.push(p.rings[0]);
+    // lô đã khoanh công trình từ ảnh: dựng đúng hiện trạng (thêm sau vòng lặp), không sinh khối ước tính.
+    // Xét cả theo vị trí (có đỉnh / tâm công trình nằm trong lô) vì có lô DWG chưa tách được mã, và nhà vắt qua 2 lô.
+    if (surveyed && (surveyed.lots.has(String(keyOf(p) ?? '')) || surveyed.buildings.some(b => bboxIntersects(b.bbox, p.bbox)
+      && [b.c, ...b.rings[0]].some(q => pointInPolygon(q[0], q[1], p.rings))))) continue;
     if (density <= 0.01) continue;
     const pr = rng(hashSeed('parcel' + seed + p.id));
     const pick = arr => arr[Math.floor(pr() * arr.length)];
     p.lot = keyOf(p) ?? null;
-    p.L = resolveLot(p.cat, overrides?.[p.lot], catalog);
-    const tpl = p.L.house; // mẫu nhà khác mặc định của loại đất, null = dựng như cũ
-    const tree = (x, y) => ({ x, y, h: null, lot: p.lot, ...(p.L.tree && { species: p.L.tree.id }) });
-    // ponytail: lô public/utility đổi mẫu chỉ đổi màu/mái/kind, giữ lưới + số tầng cũ; cần đúng lùi ranh/mật độ thì dựng như nhánh industrial
-    const style = o => (tpl ? { ...o, color: tpl.wall, roofColor: tpl.roof, roofShape: tpl.roofShape, kind: tpl.kind } : o);
+    const tree = (x, y) => ({ x, y, h: null, lot: p.lot });
 
     if (C.build && !out.roads.length && !roadLines?.length) {
       // cây + đèn dọc mép lô, phía ngoài (vỉa hè đường quy hoạch)
@@ -426,8 +454,8 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
       }
       case 'public': {
         const o = parcelOcc(p, 6);
-        if (p.area < 2500) { const ax = axes(p); if (ax) grid(p, o, Math.max(10, ax.lu * 0.6), Math.max(8, ax.lv * 0.55), 0, 0, () => 3 + Math.floor(pr() * 3), style({ kind: 'service' }), 1); }
-        else grid(p, o, 38, 22, 14, 14, () => 3 + Math.floor(pr() * 4), style({ color: pick(['#eef0f2', '#f1e7d6', '#dfe8ee']), kind: 'service' }), 6);
+        if (p.area < 2500) { const ax = axes(p); if (ax) grid(p, o, Math.max(10, ax.lu * 0.6), Math.max(8, ax.lv * 0.55), 0, 0, () => 3 + Math.floor(pr() * 3), { kind: 'service' }, 1); }
+        else grid(p, o, 38, 22, 14, 14, () => 3 + Math.floor(pr() * 4), { color: pick(['#eef0f2', '#f1e7d6', '#dfe8ee']), kind: 'service' }, 6);
         break;
       }
       case 'health': {
@@ -449,7 +477,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
       case 'industrial': {
         // nhà máy kiểu phối cảnh KCN: dải trước (nhà điều hành, bãi xe, cỏ) + các dãy xưởng thẳng hàng, đường nội bộ bê tông,
         // mỗi xưởng nằm trên thảm cỏ, sân bốc hàng trước cửa. Tổng diện tích xưởng theo mật độ xây dựng (matdoxd) của lô.
-        const o = parcelOcc(p, tpl ? tpl.setback - 1 : 8);
+        const o = parcelOcc(p, 8);
         const ax = axes(p);
         if (!ax) break;
         const at = (cu, cv) => [ax.c[0] + ax.u[0] * cu + ax.v[0] * cv, ax.c[1] + ax.u[1] * cu + ax.v[1] * cv];
@@ -458,9 +486,9 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
         const lawn = (cu, cv, hu, hv, kind = 'lawn') => out.greens.push({ kind, color: kind === 'lawn' ? '#7fbf5a' : '#d3d0c8', rings: [box(cu, cv, hu, hv)] });
         const roof = pick(['#3f86d6', '#4b8fd8', '#3a7cc4', '#8e9aa6']);
         const wall = pick(['#9ea5ad', '#a9afb6', '#b4b9bf']);
-        const cover = tpl ? tpl.cover : Math.max(0.3, Math.min(0.7, (parseFloat(p.props?.matdoxd) || 55) / 100));
+        const cover = Math.max(0.3, Math.min(0.7, (parseFloat(p.props?.matdoxd) || 55) / 100));
         const maxLv = Math.max(2, Math.min(9, +String(p.props?.tangcao || '').split('-').pop() || 3));
-        const sb = tpl ? tpl.setback : 9, U = ax.lu / 2 - sb, V = ax.lv / 2 - sb; // nửa kích thước vùng xây dựng (lùi 9 m)
+        const sb = 9, U = ax.lu / 2 - sb, V = ax.lv / 2 - sb; // nửa kích thước vùng xây dựng (lùi 9 m)
         // dải trước phía -v
         const fd = Math.min(52, Math.max(26, ax.lv * 0.26)), fv = -V + fd / 2;
         if (free(0, fv, U, fd / 2 - 1)) lawn(0, fv, U, fd / 2 - 1);
@@ -490,7 +518,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
           const nu = Math.max(1, Math.floor((2 * U + gu) / (fw + gu))), nv = Math.max(1, Math.floor((zv1 - zv0 + gv) / (fdp + gv)));
           const maxN = Math.max(1, Math.floor(cover * p.area * 0.8 / (fw * fdp)));
           const h = 9 + pr() * 4;
-          const shed = tpl ? houseOpts(tpl, maxLv) : { height: h, levels: 1, plain: true, color: wall, roofColor: roof, roofShape: 'gabled', roofHeight: 2.4, kind: 'factory' };
+          const shed = { height: h, levels: 1, plain: true, color: wall, roofColor: roof, roofShape: 'gabled', roofHeight: 2.4, kind: 'factory' };
           const u0 = -((nu * (fw + gu) - gu) / 2) + fw / 2, v0 = zv0 + ((zv1 - zv0) - (nv * (fdp + gv) - gv)) / 2 + fdp / 2;
           let n = 0;
           for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
@@ -537,7 +565,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
       }
       case 'utility': {
         const o = parcelOcc(p, 4);
-        grid(p, o, 14, 10, 8, 8, () => 1, style({ height: 4.5, levels: 1, plain: true, color: '#d9dcdf', roofColor: '#9aa3ab', kind: 'utility' }), 4);
+        grid(p, o, 14, 10, 8, 8, () => 1, { height: 4.5, levels: 1, plain: true, color: '#d9dcdf', roofColor: '#9aa3ab', kind: 'utility' }, 4);
         break;
       }
       case 'solar': {
@@ -565,6 +593,14 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
       }
       default: break;
     }
+  }
+  if (surveyed) {
+    // mặt đất trước (cỏ, sân, hồ, bãi), rồi nhà; công trình nằm ngoài khu dựng thì bỏ
+    const inside = c => pointInPolygon(c[0], c[1], areaPoly);
+    for (const g of surveyed.greens) if (inside(ringCentroid(g.rings[0]))) out.greens.push(g);
+    for (const w of surveyed.waters) if (inside(ringCentroid(w.rings[0]))) out.waters.push(w);
+    for (const q of surveyed.paved) if (inside(ringCentroid(q.rings[0]))) out.paved.push(q);
+    for (const b of surveyed.buildings) if (inside(b.c)) out.buildings.push({ ...b, landuse: 'Hiện trạng (khoanh từ ảnh)' });
   }
   return out;
 }

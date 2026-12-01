@@ -7,3 +7,5 @@ dist/
 *.zip
 .superpowers/
 test/out/
+tools/
+test/

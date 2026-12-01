@@ -214,7 +214,7 @@ li.idle .nm { color: var(--muted); }
 /* ---------- màn hình hẹp: xếp dọc ---------- */
 @media (max-width: 760px) {
   .brand__sub { display: none; }
-  #btnExample { padding: 0 9px; }
+  #btnExampleSk { padding: 0 9px; }
   .panes { grid-template-columns: 1fr; grid-template-rows: 42% 6px 1fr; }
   .app.only3d .panes { grid-template-rows: 0 0 1fr; grid-template-columns: 1fr; }
   .divider { cursor: row-resize; border-inline: 0; border-block: 1px solid var(--line); }

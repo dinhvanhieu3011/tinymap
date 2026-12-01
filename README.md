@@ -13,98 +13,36 @@ Nếu muốn sửa mã:
 ```bash
 npm install
 npm run dev      # http://localhost:5173, tự đóng gói lại mỗi lần tải trang
-npm run build    # xuất dist/index.html (một file duy nhất, ~2,5 MB, < 3 MB)
+npm run build    # xuất dist/index.html (một file duy nhất, ~1,7 MB)
 ```
 
 Kiểm thử:
 
 ```bash
-npm test                          # kiểm thử lõi (node --test "test/*.test.mjs")
-npm run build && npm run test:e2e # chế độ twin trên Chromium headless, ảnh chụp ở test/out/
-npx playwright install chromium   # chỉ khi máy chưa có trình duyệt cho Playwright
+npm test         # kiểm thử lõi (node --test "test/*.test.mjs")
 ```
 
 Đưa lên mạng: chép `dist/index.html` lên GitHub Pages, Netlify, Cloudflare Pages hay bất kỳ hosting tĩnh nào.
 
-## Demo digital twin KCN Phú Hà
+## Sa bàn số KCN Sông Khoai
 
-Màn hình điều hành kiểu trung tâm giám sát, chạy ngay trên cảnh 3D của khu công nghiệp Phú Hà. Chỉ có với bản quy hoạch Phú Hà.
+Mở trang là tự dựng cụm GĐ1 phía tây KCN Sông Khoai (Quảng Yên, Quảng Ninh). Nút **KCN Sông Khoai** ở thanh trên dựng lại. Thêm `?noauto` vào địa chỉ để mở trang trống.
 
-**Cách vào:** bấm nút **KCN Phú Hà** ở thanh trên (nạp quy hoạch, dựng khu rồi tự vào twin). Sau đó nút **Twin** hiện lại để vào lần nữa; **Thoát twin** hoặc Esc để ra.
+- **Lô**: 199 lô từ bản vẽ QH04 (điều chỉnh QHCT 1/500, ACUD), kèm mã lô, chiều cao cho phép, mật độ tối đa. Tim đường lấy từ QH06A.
+- **Công trình hiện trạng**: 100 công trình (nhà, sân bóng, công viên, hồ, bãi) khoanh từ ảnh vệ tinh Esri chụp 8/1/2026. AI (Claude) khoanh, **chưa duyệt**. Chiều cao là **ước lượng**: chưa có BIM/IFC.
+- Lô có công trình khoanh: dựng đúng các công trình đó. Lô chưa khoanh: vẫn dựng khối ước tính theo loại đất.
+- Hệ toạ độ DWG giả định là VN2000 kinh tuyến trục 107°45' (chồng lên ảnh vệ tinh khớp, ACUD chưa xác nhận).
 
-**Module** (menu giữa trên): Tổng quan, Cho thuê (tô màu lô theo trạng thái), Năng lượng, Môi trường (nước thải đối chiếu QCVN 40), KNK (khí nhà kính), An ninh (camera), Giao thông. Cấp nhìn: Toàn khu / Phân khu / Lô. Dải cảnh báo ở dưới, bấm một cảnh báo thì máy quay bay tới chỗ đó, ô camera đổi sang camera gần nhất, mở thẻ sự kiện ("Đã tiếp nhận" / "Đã xử lý").
-
-### Số liệu là giả lập
-
-**Mọi con số của twin (điện, nước, khí thải, camera, cảnh báo, doanh nghiệp, trạng thái lô) đều là GIẢ LẬP**, sinh có định theo hạt giống (cùng seed + cùng thời điểm ra cùng số, không dùng `Math.random`). Không có cảm biến hay hệ thống thật nào được nối vào. Tên doanh nghiệp chỉ là dữ liệu mẫu.
-
-### Hằng số cần xác nhận trước khi dùng ngoài demo
-
-Khai báo ở `src/twin/sim.js`:
-
-| Hằng số | Giá trị | Ghi chú |
-|---|---|---|
-| `GRID_EF` | 0,66 tCO₂/MWh | Hệ số phát thải lưới điện. Cố định, chưa theo năm; cần thay bằng hệ số theo công bố mới nhất của Bộ TN&MT. |
-| `TOE_PER_MWH` | 0,1543 toe/MWh | Quy đổi điện sang tấn dầu quy đổi. |
-| `MANDATORY_T` | 3.000 tCO₂e/năm | Ngưỡng phải kiểm kê khí nhà kính. |
-| `MANDATORY_TOE` | 1.000 TOE/năm | Ngưỡng cơ sở sử dụng năng lượng trọng điểm; chính là ngưỡng 1.000 TOE/năm nêu dưới đây (một hằng số, không phải hai ngưỡng). |
-
-Cả bốn đều **chưa được xác nhận**: cần đối chiếu NĐ 06/2022 và NĐ 119/2025 (ngưỡng kiểm kê 3.000 tCO₂e/năm hoặc 1.000 TOE/năm) và hệ số lưới theo công bố mới nhất của Bộ TN&MT. Cột B QCVN 40:2011/BTNMT (`QCVN40`) cũng nên rà lại nếu dùng cho báo cáo thật.
-
-### Chỉnh tay, xuất/nhập
-
-- Bấm một lô (3D) mở thẻ lô, bấm **Sửa**: đổi trạng thái (Trống, Giữ chỗ, Đàm phán, Đã ký, Đang xây, Đang hoạt động), tên doanh nghiệp, số tầng (1–12), mẫu nhà, mẫu cây. Bấm một ngôi nhà thì sửa riêng công trình đó. **Lưu** thì cảnh dựng lại và số liệu tính lại ngay (vd. đặt "Trống" thì điện về 0).
-- **Cấu hình mẫu**: bảng mẫu nhà / cây theo loại đất, có ảnh xem trước.
-- **Xuất dữ liệu / Nhập dữ liệu** (JSON): xuất toàn bộ chỉnh tay và cấu hình mẫu của quy hoạch; file nhập được kiểm đủ trước khi áp (tối đa 20 MB, chữ từ file chỉ ghi bằng `textContent`).
-- Chỉnh tay lưu trong trình duyệt (IndexedDB `tinymap-plans`), mỗi quy hoạch một bản ghi, giữ khi tải lại trang.
-- Nhập lại Shapefile **cùng quy hoạch** (cùng mã quy hoạch suy từ tên file, vd. `Phú Hà (3).zip` → `phuha`) thì chỉnh tay được giữ **theo mã lô**; lô không còn trong file mới thì bỏ.
-
-### Xem lại 24 giờ và Tự chạy
-
-- Thanh tua dưới cùng xem lại 24 giờ qua: viền chuyển hổ phách, nhãn "XEM LẠI hh:mm", đồng hồ 3D (ngày/đêm, xe) chạy theo giờ tua. Bấm phát (1 giờ / 2 giây) hoặc **Trực tiếp** để về giờ máy. Trạng thái sự kiện đã xử lý được giữ khi tua.
-- **▶ Tự chạy**: máy quay đi qua Tổng quan → lô trống lớn nhất → trạm biến áp tải cao nhất → sự kiện đỏ…, lặp tới khi dừng. Bấm chuột, cuộn hoặc phím bất kỳ (trừ Shift/Ctrl/Alt/Tab) là dừng. Tự chạy không đánh dấu cảnh báo, không bỏ dở form đang sửa (đang mở form thì từ chối và nhắc).
-
-### Phím tắt
-
-| Phím | Tác dụng |
-|---|---|
-| `H` | Ẩn / hiện các bảng (còn lại tiêu đề, đồng hồ, cảnh báo ẩn) để quay phim. H/Esc bị bỏ qua khi đang gõ trong ô nhập |
-| `Esc` | Đóng từng lớp một: dừng Tự chạy → đóng form sửa → thẻ lô / bảng cấu hình → thu ô camera phóng to → thoát twin |
-
-### Khi mất mạng
-
-Twin không cần mạng để chạy. Phông chữ (Be Vietnam Pro, IBM Plex Mono) tải từ Google Fonts; mất mạng thì dùng phông hệ thống thay thế. Thời tiết (Open-Meteo) lưu lại lần gần nhất và hiện kèm "(lần cập nhật hh:mm)"; chưa từng có thì hiện "Chưa có thời tiết". Nền bản đồ ngoài khu (ô ảnh) không tải được thì nền tối, cảnh khu vẫn dựng bình thường.
-
-### Danh sách kiểm trước buổi demo trên laptop
-
-1. Cắm nguồn, tắt chế độ tiết kiệm pin, bật GPU rời nếu có.
-2. Mở `dist/index.html` bằng Chrome/Edge, bấm **F11** (toàn màn hình), bấm **KCN Phú Hà**.
-3. **Tự đo fps trên đúng máy demo** (mục tiêu ≥ 30 fps ở Tổng quan; bản kiểm thử tự động chỉ ghi fps trên SwiftShader là phần mềm giả GPU nên số rất thấp và không có nghĩa).
-4. Kiểm tra mạng: có mạng thì thấy thời tiết thật + nền bản đồ; không có mạng vẫn chạy (xem trên).
-5. Thử một vòng: bấm một cảnh báo, bấm một lô, tua về 02:00 rồi **Trực tiếp**, bật **Tự chạy**, phím `H`.
-6. Nếu đã chỉnh tay trước đó, xuất JSON làm bản sao dự phòng.
-
-### Cấu trúc `src/twin/`
+Dữ liệu nằm trong `src/assets/songkhoai.json`, tạo bằng các script ở `tools/songkhoai/` (xem đầu mỗi file):
 
 ```
-index.js     vào/thoát twin: nhịp 1 giây, tua, phím tắt, thời tiết, nối sim + HUD + cảnh 3D
-sim.js       giả lập số liệu KCN theo hạt giống; hằng số GRID_EF, TOE_PER_MWH, ngưỡng, QCVN40
-events.js    sinh cảnh báo khi chỉ tiêu chuyển sang vượt ngưỡng; trạng thái Đã tiếp nhận / Đã xử lý
-hud.js       khung big screen: tiêu đề, đồng hồ, menu module, bảng, dải cảnh báo, ô camera, thanh tua
-hud.css      kiểu của HUD
-charts.js    biểu đồ SVG vẽ tay (vành %, cột, đường...)
-editor.js    thẻ lô, form sửa lô / công trình, bảng Cấu hình mẫu
-catalog.js   mẫu nhà / cây mặc định theo loại đất
-store.js     lưu chỉnh tay theo quy hoạch (IndexedDB), xuất / nhập JSON, giữ chỉnh tay khi nhập lại SHP
-tour.js      các điểm dừng của Tự chạy
+extract_lots.py   DWG QH04 (đã đổi sang DXF bằng ODA File Converter) -> lô GeoJSON WGS84
+dwg_layers.py     xuất layer DWG chọn lọc (chỉ giới xây dựng, chỉ giới đường đỏ...) làm ngữ cảnh khoanh
+overlay.py        tải ảnh Esri, chồng ranh lô để kiểm
+ai_tile.py        cắt ô ảnh có lưới + ranh lô + chỉ giới; đổi bản khoanh (toạ độ điểm ảnh) ra GeoJSON
+ai_check.py       vẽ bản khoanh lên ảnh để soát
+make_asset.py     gói lô + đường + công trình -> src/assets/songkhoai.json (gỡ chồng lấn: nhà thấp bị cắt phần đè lên nhà cao)
 ```
-
-### Giới hạn đã biết
-
-- Chỉ có quy hoạch Phú Hà.
-- Hình camera là ảnh tĩnh, không phải video.
-- Mô phỏng trạng thái lô là tĩnh (do người dùng đặt), không tự diễn biến theo thời gian.
-- Không phải CAD / BIM: công trình dựng theo mẫu từ quy hoạch, không có bản vẽ thật.
 
 ## Nguồn dữ liệu
 
@@ -112,7 +50,7 @@ tour.js      các điểm dừng của Tự chạy
 |---|---|---|
 | OpenStreetMap qua **Overpass API** | Nhà vẽ tay (số tầng, chiều cao, màu, kiểu mái nếu có), đường, đường sắt, sông, hồ, công viên, đình chùa, di tích, tường rào | Hỏi `overpass-api.de` trước. Quá 7 giây chưa trả lời (hoặc lỗi) thì hỏi thêm `overpass.private.coffee` và `maps.mail.ru`, máy nào trả trước thì dùng, các yêu cầu còn lại bị huỷ. |
 | **Open Buildings** (Google + Microsoft, bản gộp của VIDA) trên `data.source.coop` | Đường viền nhà dò từ ảnh vệ tinh, kèm độ tin cậy | File GeoParquet chia theo nước và theo ô S2 cấp 6, mỗi file tới vài GB. App chỉ đọc phần chân file và đúng những nhóm dòng / trang có `bbox` giao với khu đã vẽ (yêu cầu HTTP Range, thư viện hyparquet). |
-| **Nominatim** | Tên khu (vd. “Khương Thượng, Đống Đa”) và mã nước để biết đọc thư mục Open Buildings nào | Cũng dùng cho ô tìm địa điểm. |
+| **Nominatim** | Tên khu (vd. “Hiệp Hoà, Quảng Ninh”) và mã nước để biết đọc thư mục Open Buildings nào | Cũng dùng cho ô tìm địa điểm. |
 | Open-Meteo (thêm) | Nhiệt độ, mưa, mây theo giờ cho thẻ thời tiết | Không bắt buộc; lỗi thì app vẫn chạy. |
 
 Nền bản đồ 2D là ảnh CARTO Dark Matter (dữ liệu OSM).
@@ -188,8 +126,9 @@ src/
   landuse.js              đọc Shapefile quy hoạch, phân loại đất, dựng theo loại đất
   sources/goong.js        tìm địa chỉ, tên phường qua Goong (khi có khoá)
   scene/                  three.js: vật liệu, dựng hình, xe, mặt trời, cảnh
-  twin/                   digital twin KCN Phú Hà: sim, HUD, chỉnh tay, Tự chạy (xem mục riêng)
-test/                     kiểm thử lõi (*.test.mjs) + twin-e2e.mjs trên Chromium
+  assets/songkhoai.json   dữ liệu KCN Sông Khoai (lô, đường, công trình hiện trạng)
+test/                     kiểm thử lõi (*.test.mjs)
+tools/songkhoai/          script Python tạo dữ liệu Sông Khoai từ DWG + ảnh vệ tinh
 ```
 
 Giấy phép dữ liệu: © OpenStreetMap contributors (ODbL). Open Buildings: Google (CC BY 4.0), Microsoft (ODbL), bản gộp của VIDA. Hãy giữ dòng ghi nguồn trong app khi đăng lên mạng.
