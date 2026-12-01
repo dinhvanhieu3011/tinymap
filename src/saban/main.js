@@ -56,7 +56,8 @@ function noonToday(lat, lon) {
 function bindPicking(stage) {
   const cv = stage.renderer.domElement;
   let down = null;
-  cv.addEventListener('pointerdown', e => { down = e.isPrimary ? [e.clientX, e.clientY] : null; });
+  // chỉ nút trái/chạm chính chọn lô; chuột phải (kéo dời) và giữa (xoay) không chọn
+  cv.addEventListener('pointerdown', e => { down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY] : null; });
   cv.addEventListener('pointerup', e => {
     if (!down || !built || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) { down = null; return; }
     down = null;
@@ -101,8 +102,10 @@ async function load() {
     panel = mountPanel(panelEl, {
       lots: canh.lo,
       loXayDung: canh.duAn.loXayDung || [],
+      cardEl: $('lot-card'),
       onPick: lotId => {
-        select(lotId, { fly: true });
+        select(lotId, { fly: !!lotId });
+        // màn hẹp: thu bảng để thấy lô; thẻ chi tiết nằm ngoài bảng nên vẫn hiện
         if (lotId && narrow.matches) setPanelOpen(false);
       },
     });

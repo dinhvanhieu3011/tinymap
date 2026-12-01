@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../../server/index.mjs';
+import { makeProjection } from '../../src/geo.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUT = path.join(ROOT, 'tests/out');
@@ -66,6 +67,19 @@ const lookDown = (page, x, y, dist) => page.evaluate(([x, y, dist]) => {
   stage.controls.update();
 }, [x, y, dist]);
 
+// Hướng Bắc/Nam: vẽ RIÊNG lô id (móc built.probe: trắng trên nền đen) rồi đọc điểm ảnh tại tâm mong đợi (x, y)
+// và tại ảnh đối xứng Bắc–Nam (x, my). Vị trí màn hình tính ở đây từ toạ độ cục bộ (quy ước three: z = −Bắc),
+// không qua mã dựng cảnh — lô vẽ ngược hướng sẽ sáng ở chỗ đối xứng thay vì ở tâm.
+async function checkOrientation(page, name, id, [x, y], my) {
+  const a = await screenOf(page, x, y), b = await screenOf(page, x, my);
+  check(!!a && !!b, `${name}: tâm và điểm đối xứng đều trong khung nhìn`);
+  if (!a || !b) return;
+  const [pa, pb] = await page.evaluate(([id, a, b]) => window.saban.built.probe(id, [[a.x, a.y], [b.x, b.y]]), [id, a, b]);
+  const lit = p => p[0] > 200 && p[1] > 200 && p[2] > 200 && p[3] > 200;
+  check(lit(pa), `${name}: điểm ảnh tại tâm lô sáng (rgba ${pa.join(',')})`);
+  check(!lit(pb) && pb[3] < 50, `${name}: điểm đối xứng Bắc–Nam tối (rgba ${pb.join(',')})`);
+}
+
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const tmpDirs = [];
 try {
@@ -92,6 +106,15 @@ try {
     // ảnh toàn cảnh
     await settle(page);
     await page.screenshot({ path: path.join(OUT, 'saban-mau.png') });
+
+    // hướng Bắc/Nam trên fixture (chạy ở mọi bản checkout): phần 2 của CN-02 không đối xứng qua tâm các lô
+    {
+      const duAn = JSON.parse(await fs.readFile(path.join(ROOT, 'tests/fixtures/saban/du-an/mau/du-an.json'), 'utf8'));
+      const pj = makeProjection(duAn.goc.lat, duAn.goc.lon);
+      const c = pj.toXY((106.8118 + 106.8125) / 2, 20.9744);
+      const yMid = (pj.toXY(106.81, 20.974)[1] + pj.toXY(106.81, 20.976)[1]) / 2; // tâm khung bao các lô theo Bắc–Nam
+      await checkOrientation(page, 'mau CN-02 phần 2', 'lo-0002', c, 2 * yMid - c[1]);
+    }
 
     // bấm tâm phần thứ hai của CN-02
     const c2 = await page.evaluate(() => {
@@ -129,14 +152,52 @@ try {
     check(tgt.d < 1, `chọn trong danh sách bay tới tâm lô (lệch ${tgt.d.toFixed(2)} m)`);
     check((await page.locator('.lp-card__ma').textContent()) === 'CN-01', 'chọn trong danh sách mở thẻ CN-01');
 
-    // màn hẹp: bảng thu lại, nút "Danh sách lô" mở ra
+    // chuột phải không chọn lô (kéo dời)
+    await page.keyboard.press('Escape');
+    check(await page.locator('#lot-card').isHidden(), 'Esc: đóng thẻ');
+    await page.evaluate(() => window.saban.built.home());
+    await settle(page);
+    {
+      const p = await screenOf(page, c2[0], c2[1]);
+      if (p) await page.mouse.click(p.x, p.y, { button: 'right' });
+      await settle(page);
+      check(!!p && await page.locator('#lot-card').isHidden(), 'chuột phải trên lô: không chọn');
+    }
+
+    // ===== màn hẹp 600 px: bảng thu thành ngăn kéo, thẻ chi tiết là tấm đáy ngoài ngăn kéo =====
     await page.setViewportSize({ width: 600, height: 800 });
     await settle(page);
-    check(!(await page.locator('#panel').isVisible()) && await page.locator('#btn-panel').isVisible(), 'dưới 720 px: bảng thu lại, có nút mở');
+    check(!(await page.locator('#panel').isVisible()) && await page.locator('#btn-panel').isVisible(), '600 px: bảng thu lại, có nút mở');
+    await page.evaluate(() => window.saban.built.home());
+    await settle(page);
+    const cardShown = async (ma, what) => {
+      const st = await page.evaluate(() => {
+        const el = document.getElementById('lot-card'), r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(20, r.height / 2));
+        return { inView: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1, onTop: !!top && el.contains(top), ma: el.querySelector('.lp-card__ma')?.textContent };
+      });
+      check(await page.locator('#lot-card').isVisible() && st.inView && st.onTop && st.ma === ma, `${what}: thẻ ${ma} hiện, không bị che (${JSON.stringify(st)})`);
+    };
+    {
+      const p = await screenOf(page, c2[0], c2[1]);
+      check(!!p, '600 px: CN-02 phần 2 trong khung nhìn');
+      if (p) {
+        await page.mouse.click(p.x, p.y);
+        await settle(page);
+        await cardShown('CN-02', '600 px bấm cảnh');
+        await page.screenshot({ path: path.join(OUT, 'saban-mau-600.png') });
+      }
+    }
     await page.locator('#btn-panel').click();
     await page.waitForTimeout(300);
-    check(await page.locator('#panel').isVisible(), 'bấm nút: bảng mở');
+    check(await page.locator('#panel').isVisible(), '600 px: bấm nút, ngăn kéo mở');
     await page.screenshot({ path: path.join(OUT, 'saban-mau-hep.png') });
+    await page.locator('.lp-row[data-id="lo-0001"]').click();
+    await page.waitForTimeout(400);
+    check(!(await page.locator('#panel').isVisible()), '600 px: chọn trong danh sách thu ngăn kéo');
+    await cardShown('CN-01', '600 px chọn danh sách');
+    await page.locator('.lp-close').click();
+    check(await page.locator('#lot-card').isHidden() && await page.evaluate(() => document.querySelectorAll('.lp-row.is-sel').length === 0 && !window.saban.stage.model.getObjectByName('Lô chọn')), '600 px: ✕ đóng thẻ và bỏ chọn');
     await page.close();
 
     // dự án không tồn tại → khung báo lỗi + nút thử lại
@@ -195,27 +256,14 @@ try {
         const ma = await page.locator('.lp-card__ma').textContent().catch(() => null);
         check(ma === 'HT-01', `bấm tâm HT-01 chọn ${ma}`);
       }
-      // hình vẽ khớp toạ độ chọn: tô mọi lô đen, riêng HT-01 trắng, vẽ một khung và đọc điểm ảnh tại chỗ vừa bấm
-      if (pt) {
-        const px = await page.evaluate(([id, sx, sy]) => {
-          const { stage, built } = window.saban;
-          stage.renderer.setAnimationLoop(null);
-          const e = built.lotMeshes.get(id), attr = e.mesh.geometry.getAttribute('color'), keep = attr.array.slice();
-          attr.array.fill(0);
-          attr.array.fill(1, e.start * 3, (e.start + e.count) * 3);
-          attr.needsUpdate = true;
-          const hi = stage.model.getObjectByName('Lô chọn'), edges = stage.model.getObjectByName('Viền lô');
-          if (hi) hi.visible = false; edges.visible = false;
-          const gl = stage.renderer.getContext(), cv = stage.renderer.domElement, r = cv.getBoundingClientRect();
-          stage.renderer.render(stage.scene, stage.camera);
-          const out = new Uint8Array(4);
-          gl.readPixels(Math.round((sx - r.left) * cv.width / r.width), Math.round(cv.height - (sy - r.top) * cv.height / r.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
-          attr.array.set(keep); attr.needsUpdate = true;
-          if (hi) hi.visible = true; edges.visible = true;
-          stage.renderer.setAnimationLoop(() => stage.frame());
-          return [...out];
-        }, [ht.id, pt.x, pt.y]);
-        check(px[0] > 120 && px[1] > 120 && px[2] > 120, `điểm ảnh tại tâm HT-01 thuộc HT-01 khi vẽ (rgb ${px.slice(0, 3).join(',')})`);
+      // hướng Bắc/Nam: chỉ HT-01 sáng; ảnh đối xứng qua tâm khung bao các lô phải tối
+      {
+        const yMid = await page.evaluate(() => { let a = Infinity, b = -Infinity; for (const l of window.saban.built.localLots) { a = Math.min(a, l.bbox[1]); b = Math.max(b, l.bbox[3]); } return (a + b) / 2; });
+        await lookDown(page, ht.c[0], yMid, Math.max(1200, Math.abs(ht.c[1] - yMid) * 4)); // tâm và ảnh đối xứng cách đều tâm khung
+        await settle(page);
+        await checkOrientation(page, 'songkhoai HT-01', ht.id, ht.c, 2 * yMid - ht.c[1]);
+        await lookDown(page, ht.c[0], ht.c[1], Math.max(300, ht.size * 2.5));
+        await settle(page);
       }
       await page.screenshot({ path: path.join(OUT, 'saban-songkhoai-ht01.png') });
       await page.close();

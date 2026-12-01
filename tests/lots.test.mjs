@@ -24,6 +24,17 @@ test('lotToLocal: các phần và vòng ở mét cục bộ', () => {
   assert.ok(Math.abs(x) < 500 && Math.abs(y) < 500);
 });
 
+test('lotToLocal: vành ngoài suy biến → bỏ cả phần, không đôn lỗ lên làm vành ngoài', () => {
+  const hole = [[106.8097, 20.9755], [106.8097, 20.9757], [106.8103, 20.9757], [106.8103, 20.9755], [106.8097, 20.9755]];
+  const bad = [[106.809, 20.9752], [106.811, 20.9752], [106.809, 20.9752]]; // chỉ 2 điểm khác nhau
+  const good = [[106.809, 20.974], [106.81, 20.974], [106.81, 20.9748], [106.809, 20.974]];
+  const l = lotToLocal({ id: 'x', geom: { type: 'MultiPolygon', coordinates: [[bad, hole], [good]] } }, proj);
+  assert.equal(l.rings.length, 1);
+  assert.equal(l.rings[0].length, 1);
+  const [x, y] = proj.toXY(106.81, 20.9756); // trong "lỗ"
+  assert.equal(lotAt(x, y, [l]), null);
+});
+
 test('lotAt: trúng phần thứ hai của MultiPolygon', () => {
   assert.equal(at((106.8118 + 106.8125) / 2, 20.9744), 'lo-0002');
   assert.equal(at((106.8105 + 106.8115) / 2, 20.9744), 'lo-0002');

@@ -77,13 +77,34 @@ function pushRingEdges(ring, y, out) {
  * lotMeshes: mọi lô nằm chung một lưới (ít lệnh vẽ); start/count là dải đỉnh của lô trong lưới đó.
  */
 export function buildSaban(stage, canh) {
+  // tài nguyên phải trả lại cả khi dựng hỏng giữa chừng
+  const res = { group: new THREE.Group(), layer: null, mask: null, objects: [], extra: [] };
+  try {
+    return construct(stage, canh, res);
+  } catch (e) {
+    release(stage, res);
+    throw e;
+  }
+}
+
+function release(stage, res) {
+  stage.model.remove(res.group);
+  const mats = new Set();
+  for (const o of res.objects) { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) mats.add(m); }
+  for (const m of mats) m.dispose();
+  for (const x of res.extra) x.dispose();
+  res.mask?.dispose();
+  res.layer?.remove();
+  res.objects = []; res.extra = []; res.mask = null; res.layer = null;
+}
+
+function construct(stage, canh, res) {
   const { duAn, nen = {}, lo: lots = [] } = canh;
   const proj = makeProjection(duAn.goc.lat, duAn.goc.lon);
-  const group = new THREE.Group();
+  const group = res.group;
   group.name = 'Sa bàn';
   stage.model.add(group);
-  const disposables = [];
-  const add = (obj, name) => { obj.name = name; group.add(obj); disposables.push(obj); return obj; };
+  const add = (obj, name) => { obj.name = name; group.add(obj); res.objects.push(obj); return obj; };
 
   // ---------- lô → mét cục bộ ----------
   const localLots = lots.map(l => lotToLocal(l, proj));
@@ -103,7 +124,7 @@ export function buildSaban(stage, canh) {
     if (!ranhRings.length) groundRings = [areaRing];
   }
   // mặt nạ cắt đường/nước: một vòng bao mọi phần ranh
-  makeMask(areaRing);
+  res.mask = makeMask(areaRing);
   let R = 50;
   for (const r of groundRings) for (const [x, y] of r) R = Math.max(R, Math.hypot(x, y));
 
@@ -181,6 +202,7 @@ export function buildSaban(stage, canh) {
 
   // viền nổi bật lô đang chọn: nét dày theo điểm ảnh
   const hiMat = new LineMaterial({ color: HILITE, linewidth: 3, depthTest: false, depthWrite: false, transparent: true });
+  res.extra.push(hiMat);
   const hiColor = new THREE.Color(HILITE);
   let hiLine = null;
   let selected = null;
@@ -217,19 +239,20 @@ export function buildSaban(stage, canh) {
 
   // ---------- nhãn mã lô (HTML, không nhận chuột) ----------
   const xd = new Set(duAn.loXayDung || []);
-  const layer = document.createElement('div');
+  const layer = res.layer = document.createElement('div');
   layer.className = 'saban-labels';
   stage.host.appendChild(layer);
   const labels = [];
   localLots.forEach((ll, i) => {
     const lot = lots[i];
-    if (!xd.has(lot.chiTieu?.phanLop) || !lot.ma || !ll.rings.length) return;
+    const ma = lot.ma == null ? '' : String(lot.ma);
+    if (!xd.has(lot.chiTieu?.phanLop) || !ma || !ll.rings.length) return;
     const el = document.createElement('div');
     el.className = 'saban-label';
-    el.textContent = lot.ma;
+    el.textContent = ma;
     el.style.display = 'none';
     layer.appendChild(el);
-    labels.push({ el, id: ll.id, pos: new THREE.Vector3(ll.center[0], 0, -ll.center[1]), size: Math.max(1, ll.size), w: lot.ma.length * 7 + 14, shown: false, tx: '' });
+    labels.push({ el, id: ll.id, pos: new THREE.Vector3(ll.center[0], 0, -ll.center[1]), size: Math.max(1, ll.size), w: ma.length * 7 + 14, shown: false, tx: '' });
   });
 
   const v = new THREE.Vector3(), sz = new THREE.Vector2();
@@ -304,14 +327,36 @@ export function buildSaban(stage, canh) {
   home();
 
   function dispose() {
-    stage.model.remove(group);
-    if (hiLine) hiLine.geometry.dispose();
-    hiMat.dispose();
-    const mats = new Set();
-    for (const o of disposables) { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) mats.add(m); }
-    for (const m of mats) m.dispose();
-    layer.remove();
+    highlight(null); // trả hình học viền chọn
+    release(stage, res);
   }
 
-  return { proj, localLots, lotMeshes, highlight, updateLabels, home, dispose, areaRing, R };
+  /**
+   * Móc kiểm thử/gỡ lỗi (tests/e2e/saban.mjs): vẽ RIÊNG lô lotId màu trắng trên nền đen trong suốt bằng đúng
+   * đỉnh của lưới lô và camera hiện tại, đọc điểm ảnh tại các điểm client [[x, y]…] → [[r, g, b, a]…].
+   * Đọc ngay trong cùng lượt JS nên khung kế tiếp vẽ lại cảnh thật; không đổi trạng thái cảnh.
+   */
+  function probe(lotId, points) {
+    const e = lotMeshes.get(lotId);
+    if (!e || !e.count) return points.map(() => [0, 0, 0, 0]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(lotGeo.getAttribute('position').array.slice(e.start * 3, (e.start + e.count) * 3), 3));
+    const m = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, fog: false, toneMapped: false });
+    const sc = new THREE.Scene();
+    sc.add(new THREE.Mesh(g, m));
+    const r = stage.renderer, gl = r.getContext(), cv = r.domElement, rect = cv.getBoundingClientRect();
+    const clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
+    r.setClearColor(0x000000, 0);
+    r.render(sc, stage.camera);
+    const out = points.map(([x, y]) => {
+      const px = new Uint8Array(4);
+      gl.readPixels(Math.floor(((x - rect.left) * cv.width) / rect.width), Math.floor(cv.height - ((y - rect.top) * cv.height) / rect.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return [...px];
+    });
+    r.setClearColor(clear, alpha);
+    g.dispose(); m.dispose();
+    return out;
+  }
+
+  return { proj, localLots, lotMeshes, highlight, updateLabels, home, probe, dispose, areaRing, R };
 }

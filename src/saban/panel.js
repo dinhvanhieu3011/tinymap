@@ -13,10 +13,12 @@ const blank = v => v == null || v === '' || (typeof v === 'number' && !Number.is
 const num = v => (blank(v) ? '—' : typeof v === 'number' ? fmtNum.format(v) : String(v));
 
 /**
- * Gắn bảng lô vào el. onPick(lotId) khi người dùng chọn một lô trong danh sách.
+ * Gắn bảng lô vào el. onPick(lotId|null) khi người dùng chọn một lô trong danh sách (hoặc đóng thẻ → null).
+ * cardEl (tuỳ chọn): phần tử chứa thẻ chi tiết đặt ngoài el — để thẻ vẫn thấy khi bảng thu gọn trên màn hẹp;
+ * thiếu thì thẻ nằm cuối el.
  * Trả { select(lotId|null) } — đánh dấu dòng, mở/đóng thẻ chi tiết (không gọi lại onPick).
  */
-export function mountPanel(el, { lots, loXayDung = [], onPick } = {}) {
+export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null } = {}) {
   const byId = new Map(lots.map(l => [l.id, l]));
   const state = { tim: '', chiXayDung: true, selected: null };
 
@@ -38,9 +40,14 @@ export function mountPanel(el, { lots, loXayDung = [], onPick } = {}) {
   const list = h('ul', 'lp-list');
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', 'Danh sách lô');
-  const card = h('section', 'lp-card');
+  const empty = h('p', 'lp-empty', 'Không có lô nào khớp.');
+  empty.hidden = true;
+  const card = cardEl || h('section');
+  card.classList.add('lp-card');
+  card.setAttribute('aria-label', 'Thông tin lô');
   card.hidden = true;
-  el.append(tools, count, list, card);
+  el.append(tools, count, list, empty);
+  if (!cardEl) el.append(card);
 
   const rows = new Map();
 
@@ -52,7 +59,7 @@ export function mountPanel(el, { lots, loXayDung = [], onPick } = {}) {
       const li = h('li', 'lp-row');
       li.dataset.id = l.id;
       li.setAttribute('role', 'option');
-      li.tabIndex = 0;
+      li.tabIndex = -1;
       li.append(h('span', 'lp-ma', l.ma || '(không mã)'), h('span', 'lp-loai', l.chiTieu?.loaiDat || ''), h('span', 'lp-dt', fmtHa(l.chiTieu?.dienTichM2)));
       if (l.id === state.selected) li.classList.add('is-sel');
       li.setAttribute('aria-selected', String(l.id === state.selected));
@@ -60,7 +67,8 @@ export function mountPanel(el, { lots, loXayDung = [], onPick } = {}) {
       frag.append(li);
     }
     list.replaceChildren(frag);
-    if (!shown.length) list.append(h('li', 'lp-empty', 'Không có lô nào khớp.'));
+    empty.hidden = shown.length > 0;
+    rove(rows.get(state.selected) || list.firstElementChild);
     count.textContent = `${shown.length} / ${lots.length} lô`;
   }
 
@@ -91,6 +99,12 @@ export function mountPanel(el, { lots, loXayDung = [], onPick } = {}) {
     card.replaceChildren(head, dl);
   }
 
+  // roving tabindex: đúng một dòng nhận Tab
+  function rove(li) {
+    for (const r of list.querySelectorAll('.lp-row[tabindex="0"]')) if (r !== li) r.tabIndex = -1;
+    if (li) li.tabIndex = 0;
+  }
+
   function select(id) {
     id = id && byId.has(id) ? id : null;
     const prev = rows.get(state.selected);
@@ -101,6 +115,7 @@ export function mountPanel(el, { lots, loXayDung = [], onPick } = {}) {
       cur.classList.add('is-sel');
       cur.setAttribute('aria-selected', 'true');
       cur.scrollIntoView({ block: 'nearest' });
+      rove(cur);
     }
     renderCard();
   }
@@ -113,9 +128,11 @@ export function mountPanel(el, { lots, loXayDung = [], onPick } = {}) {
     const li = e.target.closest('.lp-row');
     if (!li) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(li); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
-      (e.key === 'ArrowDown' ? li.nextElementSibling : li.previousElementSibling)?.focus();
+      const to = e.key === 'ArrowDown' ? li.nextElementSibling : e.key === 'ArrowUp' ? li.previousElementSibling
+        : e.key === 'Home' ? list.firstElementChild : list.lastElementChild;
+      if (to) { rove(to); to.focus(); }
     }
   });
 

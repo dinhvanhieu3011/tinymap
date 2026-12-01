@@ -17,8 +17,10 @@ function partsOf(geom) {
 export function lotToLocal(lot, proj) {
   const rings = [];
   for (const part of partsOf(lot.geom)) {
-    const rs = part.map(r => cleanRing(r.map(c => proj.toXY(c[0], c[1])))).filter(r => r.length >= 3);
-    if (rs.length && rs[0].length >= 3) rings.push(rs);
+    const rs = part.map(r => cleanRing(r.map(c => proj.toXY(c[0], c[1]))));
+    // vành ngoài suy biến → bỏ cả phần (lọc trước sẽ đôn lỗ lên làm vành ngoài); lỗ suy biến thì bỏ riêng lỗ
+    if (!rs.length || rs[0].length < 3) continue;
+    rings.push([rs[0], ...rs.slice(1).filter(r => r.length >= 3)]);
   }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, best = null, bestA = -1;
   for (const part of rings) {
