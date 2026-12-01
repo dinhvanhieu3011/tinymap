@@ -1,0 +1,14 @@
+{
+  "id": "mau",
+  "ten": "Khu mẫu",
+  "crs": null,
+  "goc": { "lon": 106.81, "lat": 20.975 },
+  "mauLoaiDat": {
+    "DAT_SX_Congnghiep_HT": "#c9a227",
+    "DAT_Dichvu_HT": "#d9822b",
+    "DAT_HTKT_Hatangkhac_HT": "#7f8c8d",
+    "DAT_CXCD_HT": "#3f9b4a"
+  },
+  "loXayDung": ["DAT_SX_Congnghiep_HT", "DAT_Dichvu_HT", "DAT_HTKT_Hatangkhac_HT"],
+  "nguon": { "loai": "shp", "bang": { "lo": "mau_lo.shp", "duong": "mau_duong.shp", "nuoc": "mau_nuoc.shp" }, "ngayNhap": "2026-12-01" }
+}

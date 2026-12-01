@@ -1,0 +1,182 @@
+{
+  "rev": 1,
+  "lo": [
+    {
+      "id": "lo-0001",
+      "ma": "CN-01",
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              106.809,
+              20.974
+            ],
+            [
+              106.81,
+              20.974
+            ],
+            [
+              106.81,
+              20.9748
+            ],
+            [
+              106.809,
+              20.9748
+            ],
+            [
+              106.809,
+              20.974
+            ]
+          ]
+        ]
+      },
+      "chiTieu": {
+        "dienTichM2": 9245,
+        "matDo": 60,
+        "tangCao": 5,
+        "hsSdd": 3,
+        "loaiDat": "Đất sản xuất công nghiệp",
+        "phanLop": "DAT_SX_Congnghiep_HT"
+      },
+      "nguon": "nhap",
+      "tu": [],
+      "nguonBang": "mau_lo",
+      "nguonGid": 1
+    },
+    {
+      "id": "lo-0002",
+      "ma": "CN-02",
+      "geom": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [
+                106.8105,
+                20.974
+              ],
+              [
+                106.8115,
+                20.974
+              ],
+              [
+                106.8115,
+                20.9748
+              ],
+              [
+                106.8105,
+                20.9748
+              ],
+              [
+                106.8105,
+                20.974
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                106.8118,
+                20.974
+              ],
+              [
+                106.8125,
+                20.974
+              ],
+              [
+                106.8125,
+                20.9748
+              ],
+              [
+                106.8118,
+                20.9748
+              ],
+              [
+                106.8118,
+                20.974
+              ]
+            ]
+          ]
+        ]
+      },
+      "chiTieu": {
+        "dienTichM2": 15715,
+        "matDo": 60,
+        "tangCao": 5,
+        "hsSdd": 3,
+        "loaiDat": "Đất sản xuất công nghiệp",
+        "phanLop": "DAT_SX_Congnghiep_HT"
+      },
+      "nguon": "nhap",
+      "tu": [],
+      "nguonBang": "mau_lo",
+      "nguonGid": 2
+    },
+    {
+      "id": "lo-0003",
+      "ma": "CXCD-001",
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              106.809,
+              20.9752
+            ],
+            [
+              106.811,
+              20.9752
+            ],
+            [
+              106.811,
+              20.976
+            ],
+            [
+              106.809,
+              20.976
+            ],
+            [
+              106.809,
+              20.9752
+            ]
+          ],
+          [
+            [
+              106.8097,
+              20.9755
+            ],
+            [
+              106.8097,
+              20.9757
+            ],
+            [
+              106.8103,
+              20.9757
+            ],
+            [
+              106.8103,
+              20.9755
+            ],
+            [
+              106.8097,
+              20.9755
+            ]
+          ]
+        ]
+      },
+      "chiTieu": {
+        "dienTichM2": 17105,
+        "matDo": 5,
+        "tangCao": 1,
+        "hsSdd": 0.05,
+        "loaiDat": "Đất cây xanh chuyên dụng",
+        "phanLop": "DAT_CXCD_HT"
+      },
+      "nguon": "nhap",
+      "tu": [],
+      "nguonBang": "mau_lo",
+      "nguonGid": 3
+    }
+  ]
+}

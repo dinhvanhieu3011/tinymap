@@ -1,0 +1,27 @@
+{
+  "ranh": {
+    "type": "Polygon",
+    "coordinates": [[[106.8085, 20.9735], [106.813, 20.9735], [106.813, 20.9765], [106.8085, 20.9765], [106.8085, 20.9735]]]
+  },
+  "duong": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": { "ten": "Đường nội bộ số 1", "logioi": 24 },
+        "geometry": { "type": "LineString", "coordinates": [[106.8085, 20.975], [106.8105, 20.975], [106.813, 20.975]] }
+      }
+    ]
+  },
+  "longDuong": [],
+  "nuoc": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": { "ten": "Hồ điều hoà" },
+        "geometry": { "type": "Polygon", "coordinates": [[[106.8115, 20.9752], [106.8127, 20.9752], [106.8127, 20.976], [106.8115, 20.976], [106.8115, 20.9752]]] }
+      }
+    ]
+  }
+}
