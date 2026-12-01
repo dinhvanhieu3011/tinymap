@@ -1,0 +1,48 @@
+{
+  "ten": "KCN Sông Khoai",
+  "bang": {
+    "lo": "qhpk_kcn_amata_qhchucnangsudungdat_a",
+    "ranh": "qhpk_kcnsongkhoai1_ranhgioiquyhoach",
+    "timDuong": "qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l",
+    "matCat": "qhpk_kcnsongkhoai_qhgt_matcatngang_l",
+    "nuoc": "qhpk_cbkt_matnuoc_84",
+    "longDuong": "qhpk_kcnsongkhoai_qhgt_longduong_l"
+  },
+  "cot": {
+    "gid": "gid",
+    "ma": "kyhieu",
+    "loaiDat": "chucnang",
+    "phanLop": "phanlop",
+    "matDo": "matdoxd",
+    "tangCao": "tangcao",
+    "hsSdd": "hesosdd"
+  },
+  "cotShp": {
+    "gid": "gid",
+    "ma": "ma_lo",
+    "loaiDat": "chucnang",
+    "phanLop": "phanlop",
+    "matDo": "mat_do",
+    "tangCao": "tang_cao",
+    "hsSdd": "he_so_sdd"
+  },
+  "tepShp": {
+    "lo": "lo_quy_hoach",
+    "ranh": "ranh_gioi"
+  },
+  "tienTo": {
+    "DAT_Cayxanhchuyendung_HT": "CXCD",
+    "DAT_HTXH_CayxanhCC_HT": "CXCC"
+  },
+  "_ghiChu": "mauLoaiDat là bảng màu tạm do người làm chọn, chờ đối chiếu cms.land_type.color_hex. Loại không có ở đây dùng #cfcfcf khi vẽ.",
+  "mauLoaiDat": {
+    "DAT_SX_Congnghiep_HT": "#c9a227",
+    "DAT_Dichvu_HT": "#d9822b",
+    "DAT_HTKT_Hatangkhac_HT": "#7f8c8d",
+    "DAT_Cayxanhchuyendung_HT": "#3f9b4a",
+    "DAT_HTXH_CayxanhCC_HT": "#7bc46a",
+    "DAT_KHAC_Songsuoi_HT": "#4a90c2",
+    "DAT_KHAC_Honuoc_HT": "#6bb3d9"
+  },
+  "loXayDung": ["DAT_SX_Congnghiep_HT", "DAT_Dichvu_HT", "DAT_HTKT_Hatangkhac_HT"]
+}

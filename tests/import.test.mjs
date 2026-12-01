@@ -1,0 +1,311 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  polygonAreaM2, toLots, assignRoadWidths, buildProject,
+  buildQueries, loadFromPg, loadFromShp,
+} from '../scripts/saban/lib.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const CLI = path.join(ROOT, 'scripts/saban/import.mjs');
+const SHP_REAL = path.join(ROOT, 'tools/out/shp-quyhoach');
+
+// ---- dựng tay: hình chữ nhật w×h mét, góc dưới-trái cách (LON, LAT) (x0, y0) mét ----
+const LAT = 20.975, LON = 106.81;
+const DLAT = 1 / 111319.49; // 1 m theo vĩ độ
+const DLON = DLAT / Math.cos(LAT * Math.PI / 180);
+function sq(x0, y0, w, h) {
+  const p = (x, y) => [LON + x * DLON, LAT + y * DLAT];
+  return [p(x0, y0), p(x0 + w, y0), p(x0 + w, y0 + h), p(x0, y0 + h), p(x0, y0)];
+}
+const poly = (...rings) => ({ type: 'Polygon', coordinates: rings });
+const feat = (geometry, properties = {}) => ({ type: 'Feature', properties, geometry });
+const near = (a, b, tol = 0.01) => assert.ok(Math.abs(a - b) <= Math.abs(b) * tol, `${a} khác ${b}`);
+const hline = (y, x0 = 0, x1 = 400) => ({
+  type: 'LineString',
+  coordinates: [[LON + x0 * DLON, LAT + y * DLAT], [LON + x1 * DLON, LAT + y * DLAT]],
+});
+
+const COT = { gid: 'gid', ma: 'kyhieu', loaiDat: 'chucnang', phanLop: 'phanlop', matDo: 'matdoxd', tangCao: 'tangcao', hsSdd: 'hesosdd' };
+const LOP = { cot: COT, tienTo: { DAT_Cayxanhchuyendung_HT: 'CXCD' }, nguonBang: 'bang_lo' };
+
+test('area: hình vuông 100×100 m ≈ 10 000 m²', () => {
+  near(polygonAreaM2(poly(sq(0, 0, 100, 100))), 10000);
+});
+
+test('area: multipolygon có lỗ = tổng hai phần trừ lỗ', () => {
+  const g = {
+    type: 'MultiPolygon',
+    coordinates: [[sq(0, 0, 100, 100), sq(20, 20, 10, 10)], [sq(300, 0, 50, 40)]],
+  };
+  near(polygonAreaM2(g), 10000 - 100 + 2000);
+});
+
+test('toLots: cùng kyhieu → id khác, cùng ma; cột dientich bị bỏ qua; matdoxd số', () => {
+  const g = poly(sq(0, 0, 100, 100));
+  const lots = toLots([
+    feat(g, { gid: 1, kyhieu: ' CN-01 ', chucnang: 'SX', phanlop: 'DAT_SX_Congnghiep_HT', matdoxd: '70', tangcao: '5', hesosdd: 3, dientich: 999999 }),
+    feat(g, { gid: 2, kyhieu: 'CN-01' }),
+  ], LOP);
+  assert.equal(lots.length, 2);
+  assert.notEqual(lots[0].id, lots[1].id);
+  assert.equal(lots[0].id, 'lo-1');
+  assert.equal(lots[0].ma, 'CN-01');
+  assert.equal(lots[1].ma, 'CN-01');
+  assert.equal(lots[0].chiTieu.matDo, 70);
+  assert.equal(lots[0].chiTieu.tangCao, '5');
+  assert.equal(lots[0].chiTieu.hsSdd, 3);
+  assert.equal(lots[0].chiTieu.loaiDat, 'SX');
+  assert.equal(lots[0].chiTieu.phanLop, 'DAT_SX_Congnghiep_HT');
+  near(lots[0].chiTieu.dienTichM2, 10000);
+  assert.equal(lots[1].chiTieu.matDo, null);
+  assert.equal(lots[1].chiTieu.tangCao, null);
+  assert.equal(lots[1].chiTieu.hsSdd, null);
+  assert.equal(lots[0].nguon, 'nhap');
+  assert.deepEqual(lots[0].tu, []);
+  assert.equal(lots[0].nguonBang, 'bang_lo');
+  assert.equal(lots[0].nguonGid, 1);
+});
+
+test('toLots: không mã → CXCD-001.. theo gid tăng dần, gọi lại cùng kết quả', () => {
+  const g = poly(sq(0, 0, 10, 10));
+  const fs3 = [9, 3, 5].map(gid => feat(g, { gid, kyhieu: '', phanlop: 'DAT_Cayxanhchuyendung_HT' }));
+  const a = toLots(fs3, LOP);
+  const ma = id => a.find(l => l.id === id).ma;
+  assert.equal(ma('lo-3'), 'CXCD-001');
+  assert.equal(ma('lo-5'), 'CXCD-002');
+  assert.equal(ma('lo-9'), 'CXCD-003');
+  assert.deepEqual(toLots(fs3, LOP), a);
+  const rev = toLots([...fs3].reverse(), LOP);
+  for (const l of a) assert.equal(rev.find(r => r.id === l.id).ma, l.ma);
+});
+
+test('toLots: tiền tố mặc định LO, đánh số riêng từng tiền tố', () => {
+  const g = poly(sq(0, 0, 10, 10));
+  const lots = toLots([
+    feat(g, { gid: 1, phanlop: 'X_la' }), feat(g, { gid: 2, phanlop: 'DAT_Cayxanhchuyendung_HT' }),
+    feat(g, { gid: 3, phanlop: 'X_la' }),
+  ], LOP);
+  assert.deepEqual(lots.map(l => l.ma), ['LO-001', 'CXCD-001', 'LO-002']);
+});
+
+test('toLots: tra cột không phân biệt hoa/thường; thiếu gid → số thứ tự 1-based', () => {
+  const g = poly(sq(0, 0, 10, 10));
+  const cot = { ...COT, ma: 'ma_lo', matDo: 'mat_do' };
+  const lots = toLots([
+    feat(g, { MA_LO: 'HT-01', PHANLOP: 'A', MAT_DO: '' }),
+    feat(g, { MA_LO: '', PHANLOP: 'A' }),
+  ], { ...LOP, cot });
+  assert.deepEqual(lots.map(l => l.id), ['lo-1', 'lo-2']);
+  assert.equal(lots[0].ma, 'HT-01');
+  assert.equal(lots[0].chiTieu.matDo, null);
+  assert.equal(lots[1].ma, 'LO-001');
+  assert.equal(lots[0].nguonGid, 1);
+});
+
+test('toLots: GeometryCollection giữ phần đa giác; không có đa giác → bỏ + cảnh báo', () => {
+  const warns = [];
+  const gc = { type: 'GeometryCollection', geometries: [{ type: 'Point', coordinates: [LON, LAT] }, poly(sq(0, 0, 10, 10))] };
+  const none = { type: 'GeometryCollection', geometries: [{ type: 'Point', coordinates: [LON, LAT] }] };
+  const lots = toLots(
+    [feat(gc, { gid: 1, kyhieu: 'A' }), feat(none, { gid: 2, kyhieu: 'B' }), feat(null, { gid: 3, kyhieu: 'C' })],
+    { ...LOP, warn: m => warns.push(m) },
+  );
+  assert.equal(lots.length, 1);
+  assert.equal(lots[0].geom.type, 'Polygon');
+  assert.equal(warns.length, 2);
+});
+
+test('assignRoadWidths: nhãn gán tim đường gần nhất trong 80 m, lấy lớn nhất', () => {
+  const A = feat(hline(0), { ten: 'A' });
+  const B = feat(hline(220), { ten: 'B' });
+  const lab = (y, txt) => feat(hline(y, 190, 210), { phanloai: 'thongso', tendoituon: 'Thông số chiều rộng', ghichu: txt });
+  const out = assignRoadWidths([A, B], [
+    lab(20, '45 m'), // cách A 20 m, cách B 200 m
+    lab(-10, '9 m'), lab(5, '12 m'),
+    feat(hline(1), { phanloai: 'khac', ghichu: '99 m' }), // không phải thongso
+    lab(1000, '77 m'), // xa mọi đường
+  ]);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].properties.logioi, 45);
+  assert.equal(out[0].properties.ten, 'A');
+  assert.equal('logioi' in out[1].properties, false);
+});
+
+test('assignRoadWidths: 9 m và 12 m cùng gán A → 12; đọc tendoituon khi ghichu trống; "10,5 m"', () => {
+  const A = () => feat(hline(0, 0, 300));
+  const out = assignRoadWidths([A()], [
+    feat(hline(10, 0, 300), { phanloai: 'thongso', ghichu: '9 m' }),
+    feat(hline(-10, 0, 300), { phanloai: 'thongso', ghichu: '', tendoituon: '12 m' }),
+  ]);
+  assert.equal(out[0].properties.logioi, 12);
+  const o2 = assignRoadWidths([A()], [feat(hline(10, 0, 300), { PHANLOAI: 'thongso', GHICHU: '10,5 m' })]);
+  assert.equal(o2[0].properties.logioi, 10.5);
+});
+
+// ---- buildProject ----
+function layersMau() {
+  return {
+    lo: [
+      feat(poly(sq(0, 0, 100, 100)), { gid: 1, kyhieu: 'CN-01', phanlop: 'DAT_SX_Congnghiep_HT', chucnang: 'SX' }),
+      feat(poly(sq(200, 0, 100, 100)), { gid: 2, kyhieu: '', phanlop: 'DAT_Cayxanhchuyendung_HT' }),
+    ],
+    ranh: [feat(poly(sq(-50, -50, 400, 300)))],
+    timDuong: [feat(hline(150, 0, 300), { ten: 'D1' })],
+    matCat: [feat(hline(160, 140, 160), { phanloai: 'thongso', ghichu: '30 m' })],
+    nuoc: [feat(poly(sq(100, 100, 50, 50)), { ten: 'Hồ' })],
+    longDuong: [],
+  };
+}
+const CFG = {
+  ten: 'Thử', bang: { lo: 'bang_lo', ranh: 'bang_ranh' }, cot: COT, tienTo: LOP.tienTo,
+  mauLoaiDat: { A: '#112233' }, loXayDung: ['DAT_SX_Congnghiep_HT'],
+};
+
+test('buildProject: 4 file đúng hình dạng fixture mẫu', () => {
+  const stats = {};
+  const out = buildProject({ id: 'thu', ten: 'Thử', layers: layersMau(), cfg: CFG, now: '2026-12-01', loai: 'shp', stats });
+  assert.deepEqual(Object.keys(out).sort(), ['du-an.json', 'lo-goc.json', 'lo.json', 'nen.json']);
+  const da = out['du-an.json'];
+  assert.equal(da.id, 'thu');
+  assert.equal(da.ten, 'Thử');
+  assert.equal(da.crs, null);
+  assert.deepEqual(da.mauLoaiDat, CFG.mauLoaiDat);
+  assert.deepEqual(da.loXayDung, CFG.loXayDung);
+  assert.deepEqual(da.nguon, { loai: 'shp', bang: CFG.bang, ngayNhap: '2026-12-01' });
+  near(da.goc.lon, LON + 100 * DLON, 0.00001);
+  near(da.goc.lat, LAT + 100 * DLAT, 0.00001);
+  const nen = out['nen.json'];
+  assert.equal(nen.ranh.type, 'Polygon');
+  assert.equal(nen.duong.type, 'FeatureCollection');
+  assert.equal(nen.duong.features[0].properties.logioi, 30);
+  assert.equal(nen.nuoc.features.length, 1);
+  assert.deepEqual(nen.longDuong, []);
+  assert.equal(out['lo.json'].rev, 1);
+  assert.equal(out['lo.json'].lo.length, 2);
+  assert.deepEqual(out['lo-goc.json'], out['lo.json'].lo);
+  assert.equal(out['lo.json'].lo[1].ma, 'CXCD-001');
+  assert.deepEqual(stats, { lo: 2, coMa: 1, tuSinhMa: 1, duongCoBeRong: 1, nuoc: 1 });
+});
+
+// ---- PostGIS (không cần CSDL) ----
+test('buildQueries: SQL chỉ đọc, tên bảng/cột lấy từ cấu hình đã kiểm', () => {
+  const q = buildQueries({ ...CFG, bang: { lo: 'bang_lo', ranh: 'bang_ranh', timDuong: 'bang_td', matCat: 'bang_mc', nuoc: 'bang_nuoc', longDuong: 'bang_ld' } });
+  const by = Object.fromEntries(q.map(x => [x.role, x]));
+  assert.match(by.lo.sql, /ST_AsGeoJSON\(ST_CollectionExtract\(ST_MakeValid\(geom\), 3\)\) AS g FROM geogis\.bang_lo/);
+  assert.match(by.timDuong.sql, /ST_CollectionExtract\(ST_MakeValid\(geom\), 2\)/);
+  assert.match(by.nuoc.sql, /, 3\)/);
+  assert.match(by.lo.sql, /kyhieu/);
+  assert.match(by.matCat.sql, /ghichu/);
+  assert.throws(() => buildQueries({ ...CFG, bang: { lo: 'x; DROP TABLE y', ranh: 'r' } }), /không hợp lệ/);
+  assert.throws(() => buildQueries({ ...CFG, cot: { ...COT, ma: 'a"b' }, bang: { lo: 'l', ranh: 'r' } }), /không hợp lệ/);
+});
+
+test('loadFromPg: câu đầu SET default_transaction_read_only = on, PGURL chỉ từ env, hàng → Feature', async () => {
+  const log = [];
+  let connStr;
+  class FakeClient {
+    constructor(o) { connStr = o.connectionString; }
+    async connect() { log.push('connect'); }
+    async query(sql) {
+      log.push(sql);
+      if (/FROM geogis\.bang_lo/.test(sql)) return { rows: [{ gid: 7, kyhieu: 'CN-01', g: JSON.stringify(poly(sq(0, 0, 10, 10))) }, { gid: 8, kyhieu: 'x', g: null }] };
+      if (/FROM geogis\.bang_ranh/.test(sql)) return { rows: [{ g: JSON.stringify(poly(sq(0, 0, 10, 10))) }] };
+      return { rows: [] };
+    }
+    async end() { log.push('end'); }
+  }
+  const warns = [];
+  const layers = await loadFromPg(CFG, { PGURL: 'postgres://u@h/db' }, { Client: FakeClient, warn: m => warns.push(m) });
+  assert.equal(connStr, 'postgres://u@h/db');
+  assert.equal(log[0], 'connect');
+  assert.equal(log[1], 'SET default_transaction_read_only = on');
+  assert.equal(log.at(-1), 'end');
+  assert.equal(layers.lo.length, 1); // hàng g=null bị bỏ
+  assert.equal(layers.lo[0].properties.kyhieu, 'CN-01');
+  assert.equal(layers.lo[0].properties.g, undefined);
+  assert.equal(layers.lo[0].geometry.type, 'Polygon');
+  assert.equal(layers.ranh.length, 1);
+  assert.deepEqual(layers.timDuong, []);
+  assert.ok(warns.length >= 1);
+  await assert.rejects(() => loadFromPg(CFG, {}, { Client: FakeClient }), /PGURL/);
+});
+
+// ---- shapefile thật (nếu có) ----
+const coShp = fs.existsSync(path.join(SHP_REAL, 'lo_quy_hoach.shp'));
+test('loadFromShp: đọc shapefile thật, thuộc tính không bị rỗng', { skip: !coShp }, async () => {
+  const layers = await loadFromShp(SHP_REAL, { tepShp: { lo: 'lo_quy_hoach', ranh: 'ranh_gioi' } }, { warn: () => {} });
+  assert.equal(layers.lo.length, 293);
+  assert.equal(layers.ranh.length, 4);
+  assert.ok(layers.lo.some(f => String(f.properties.MA_LO ?? '').trim() === 'HT-01'));
+  assert.deepEqual(layers.timDuong, []);
+});
+
+// ---- CLI ----
+function runCli(args, data) {
+  return spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, SABAN_DATA: data, PGURL: '' }, encoding: 'utf8' });
+}
+function listTree(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p); else out[path.relative(dir, p)] = fs.readFileSync(p, 'utf8');
+    }
+  };
+  walk(dir);
+  return out;
+}
+function setup() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'saban-imp-'));
+  const shp = path.join(tmp, 'shp');
+  fs.mkdirSync(shp);
+  const L = layersMau();
+  const fc = (features) => JSON.stringify({ type: 'FeatureCollection', features });
+  fs.writeFileSync(path.join(shp, 'lo_x.geojson'), fc(L.lo));
+  fs.writeFileSync(path.join(shp, 'ranh.geojson'), fc(L.ranh));
+  fs.writeFileSync(path.join(shp, 'nuoc.geojson'), fc(L.nuoc));
+  const cfg = path.join(tmp, 'cfg.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...CFG, cotShp: COT, tepShp: { lo: 'lo_x' } }));
+  return { tmp, shp, cfg, data: path.join(tmp, 'data') };
+}
+
+test('CLI: lần hai không --ghi-de → thoát 1, thư mục không đổi; --ghi-de → có *.bak-*', () => {
+  const { shp, cfg, data } = setup();
+  const args = ['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp];
+  const r1 = runCli(args, data);
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.match(r1.stdout, /2 lô/);
+  const dir = path.join(data, 'du-an', 'thu');
+  assert.deepEqual(Object.keys(listTree(dir)).sort(), ['du-an.json', 'lo-goc.json', 'lo.json', 'nen.json']);
+  const before = listTree(dir);
+  const r2 = runCli(args, data);
+  assert.equal(r2.status, 1);
+  assert.deepEqual(listTree(dir), before);
+  const r3 = runCli([...args, '--ghi-de'], data);
+  assert.equal(r3.status, 0, r3.stderr);
+  const names = fs.readdirSync(path.join(data, 'du-an'));
+  assert.ok(names.some(n => /^thu\.bak-\d{8}-\d{6}$/.test(n)), names.join());
+  assert.ok(names.includes('thu'));
+});
+
+test('CLI: thiếu PGURL và --shp → thoát 1, không tạo gì; id sai → thoát 1', () => {
+  const { cfg, data, shp } = setup();
+  const r = runCli(['--du-an', 'thu', '--cau-hinh', cfg], data);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /PGURL/);
+  assert.equal(fs.existsSync(data), false);
+  assert.equal(runCli(['--du-an', 'Bad_Id', '--cau-hinh', cfg, '--shp', shp], data).status, 1);
+});
+
+test('CLI: thiếu lớp bắt buộc (ranh) → thoát 1, không ghi gì', () => {
+  const { cfg, data, shp } = setup();
+  fs.rmSync(path.join(shp, 'ranh.geojson'));
+  const r = runCli(['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp], data);
+  assert.equal(r.status, 1);
+  assert.equal(fs.existsSync(path.join(data, 'du-an')), false);
+});
