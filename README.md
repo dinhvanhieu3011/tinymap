@@ -13,7 +13,7 @@ Nếu muốn sửa mã:
 ```bash
 npm install
 npm run dev      # http://localhost:5173, tự đóng gói lại mỗi lần tải trang
-npm run build    # xuất dist/index.html (một file duy nhất, ~1,7 MB)
+npm run build    # xuất 3 trang vào dist/: index.html (app OSM, ~1,7 MB), saban.html, chitiet.html — mỗi trang một file
 ```
 
 Kiểm thử:
@@ -49,7 +49,7 @@ npm start          # đóng gói rồi mở máy chủ: http://127.0.0.1:8080/sa
 npm run saban:dev  # chỉ mở máy chủ, đóng gói lại mỗi lần tải trang
 ```
 
-- Biến môi trường: `PORT` (mặc định 8080), `HOST` (mặc định `127.0.0.1`, chỉ máy này truy cập; đặt `0.0.0.0` để mở cho cả mạng, hiện chưa có đăng nhập), `SABAN_DATA` (thư mục dữ liệu, mặc định `data`; dùng cho cả máy chủ và lệnh nhập).
+- Biến môi trường: `PORT` (mặc định 8080; `0` = cổng bất kỳ), `HOST` (mặc định `127.0.0.1`, chỉ máy này truy cập; đặt `0.0.0.0` để mở cho cả mạng, hiện chưa có đăng nhập), `SABAN_DATA` (thư mục dữ liệu, mặc định `data`; dùng cho cả máy chủ và lệnh nhập).
 - **Không mở `dist/saban.html` bằng `file://`**: trang gọi API (`/api/du-an/…`) nên phải mở qua máy chủ. Địa chỉ `/` tự chuyển sang `saban.html`.
 - **Sao lưu** = chép cả thư mục `data/` (git bỏ qua thư mục này).
 

@@ -31,7 +31,7 @@ BIM (Revit/IFC) cho nhà chưa có; trang chi tiết đọc cây node của GLB,
 **Không làm trong MVP** (để sau, dữ liệu đã chừa chỗ)
 - Đăng nhập, phân quyền; nhiều người sửa cùng lúc có đồng bộ trực tiếp.
 - CSDL thật (PostgreSQL) — JSON trên đĩa đủ cho ~300 lô, vài nghìn công trình; lớp lưu trữ tách riêng để thay sau.
-- Đồng bộ lại khi quy hoạch gốc đổi (lô đã lưu `nguon_bang` + `nguon_gid` để làm sau).
+- Đồng bộ lại khi quy hoạch gốc đổi (lô đã lưu `nguonBang` + `nguonGid`/`nguonHang` để làm sau).
 - Hoàn tác/làm lại (Ctrl+Z). Thay bằng: hỏi lại trước thao tác lớn + nhật ký + khôi phục lô gốc.
 - Nạp GLB theo khoảng cách camera (LOD). MVP nạp hết bản đã tối ưu; đo, nếu chậm thì làm ở bước sau.
 - Màn tạo dự án / nạp SHP trong giao diện (MVP nhập bằng công cụ dòng lệnh).
@@ -49,7 +49,7 @@ BIM (Revit/IFC) cho nhà chưa có; trang chi tiết đọc cây node của GLB,
 ## 3. Ràng buộc
 
 - Giao diện: three.js 0.186, esbuild (`build.mjs`), chạy trên trình duyệt.
-- Máy chủ: Node ≥ 20 (đã dùng cho build). Ít phụ thuộc nhất có thể.
+- Máy chủ: Node ≥ 22 (đã dùng cho build; `node --test` với glob trong ngoặc kép cần ≥ 22). Ít phụ thuộc nhất có thể.
 - Lớp nguồn Sông Khoai: PostGIS 3.0 / PostgreSQL 9.6 trên máy chủ của người dùng, EPSG:4326 (bảng ở mục 5.3).
 - GLB không mang toạ độ địa lý; người dùng đặt sau.
 - Triển khai: một lệnh `npm start` trên một máy; mở trình duyệt vào cổng đó.
@@ -105,7 +105,8 @@ src/saban/
   lots.js             hình học lô: ghép, chia, diện tích, lô ↔ công trình (thuần, test được)
   scene.js            dựng nền/lô + nạp GLB đã đặt vào stage
   placement.js        kéo thả, TransformControls, nhập số, lớp
-  ui/                 bảng lô, thư viện, thẻ công trình, chờ đặt lại
+  panel.js            bảng lô + thẻ chi tiết (đợt 1); thư viện, thẻ công trình, chờ đặt lại thêm ở các đợt sau
+  proj.js             phép chiếu cục bộ ellipsoid WGS84 (thuần) — dùng chung trang sa bàn và công cụ nhập
 src/chitiet/viewer.js cây node, thuộc tính, cô lập/ẩn/tách lớp
 
 server/
@@ -123,14 +124,14 @@ Tách `stage.js` là refactor: luồng OSM phải chạy như cũ (so ảnh ch�
 ### 5.3 Nhập lớp quy hoạch (`scripts/saban/import.mjs`)
 
 Chạy: `PGURL=postgres://… node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json`
-hoặc `--shp <thư mục/zip>` thay cho `PGURL`. Thông tin kết nối **chỉ** lấy từ biến môi trường. Phiên kết nối đặt
+hoặc `--shp <thư mục>` thay cho `PGURL` (chỉ nhận thư mục; trong đó mỗi vai trò là `<tên>.zip` | `.geojson` | `.shp`). Thông tin kết nối **chỉ** lấy từ biến môi trường. Phiên kết nối đặt
 `default_transaction_read_only = on`.
 
 Cấu hình (có trong repo, không chứa mật khẩu) ánh xạ bảng → vai trò. Cho Sông Khoai (đã khảo sát 2026-12-01):
 
 | Vai trò | Bảng `geogis.` | Ghi chú |
 |---|---|---|
-| **Lô** | `qhpk_kcn_amata_qhchucnangsudungdat_a` (293) | `kyhieu`, `chucnang`, `phanloai`, `phanlop`, `matdoxd`, `tangcao`, `hesosdd`. 185 có mã; 107 cây xanh chuyên dụng không mã. `dientich` lẫn ha/m² → tính lại từ hình. 1 hình tự cắt → `ST_MakeValid` khi đọc |
+| **Lô** | `qhpk_kcn_amata_qhchucnangsudungdat_a` (293) | `kyhieu`, `chucnang`, `phanloai`, `phanlop`, `matdoxd`, `tangcao`, `hesosdd`. 185 có mã; 108 không mã (107 cây xanh chuyên dụng → `CXCD-…`, 1 cây xanh công cộng → `CXCC-…`). `dientich` lẫn ha/m² → tính lại từ hình. 1 hình tự cắt → `ST_MakeValid` khi đọc |
 | Ranh | `qhpk_kcnsongkhoai1_ranhgioiquyhoach` | |
 | Tim đường | `qhpk_kcnsongkhoai_qhgt_mangluoigiaothongduongbo_l` (25) | không có cột bề rộng |
 | Mép lòng đường | `qhpk_kcnsongkhoai_qhgt_longduong_l` (132) | |
@@ -139,7 +140,7 @@ Cấu hình (có trong repo, không chứa mật khẩu) ánh xạ bảng → va
 
 Đầu ra: `data/du-an/<id>/` (mục 5.4). Mọi đa giác lớp Lô đều là lô; đa giác không mã được gán mã theo `phanlop`
 (vd. `CXCD-001`), sửa được trong app. Nhập lại vào dự án đã có → từ chối (MVP chưa đồng bộ), trừ khi `--ghi-de`
-(hỏi lại, sao lưu thư mục cũ thành `<id>.bak-<ngày>`).
+(không hỏi lại; tự sao lưu thư mục cũ thành `<id>.bak-<YYYYMMDD-HHmmss>`).
 
 Cách dựng mặt đường (từ mép lòng đường hay tim đường + bề rộng) người làm chọn sau khi xem dữ liệu.
 
@@ -148,7 +149,9 @@ Cách dựng mặt đường (từ mép lòng đường hay tim đường + bề
 ```
 data/
   du-an/<id>/
-    du-an.json         { id, ten, crs, goc:{lon,lat}, nguon:{loai:'postgis'|'shp', bang:{...}, ngayNhap} }
+    du-an.json         { id, ten, crs, goc:{lon,lat}, mauLoaiDat:{phanLop:'#rrggbb'}, loXayDung:[phanLop],
+                         nguon: {loai:'postgis', bang:{vai trò: bảng}, ngayNhap}
+                              | {loai:'shp', tep:{vai trò: tên file đã đọc}, ngayNhap} }
     nen.json           { ranh, duong, longDuong, nuoc }  — GeoJSON WGS84, chỉ đọc
     lo-goc.json        Lot[] lúc nhập — không bao giờ sửa
     lo.json            { rev, lo: Lot[] }        — lô hiện hành
@@ -169,7 +172,8 @@ Lot {
   chiTieu: { dienTichM2, matDo, tangCao, hsSdd, loaiDat, phanLop },
   nguon: 'nhap' | 'ghep' | 'chia',
   tu: [lotId],              // lô cha khi ghép/chia
-  nguonBang, nguonGid,      // truy về bảng gốc (lô 'nhap')
+  nguonBang, nguonGid,      // truy về nguồn (lô 'nhap'): PostGIS → tên bảng + gid; shp → tên file đã đọc + null
+  nguonHang,                // số hàng 1-based trong nguồn (luôn có). id lô 'nhap' = lo-<gid> (PostGIS) | lo-<số hàng> (shp)
 }
 Asset {
   id, ten, loai,            // loai: 'cong-trinh' | 'cay' | 'den' | 'khac'
@@ -187,8 +191,11 @@ Placement {
 }
 ```
 
-Toạ độ lưu kinh/vĩ độ; trình duyệt đổi sang mét cục bộ theo `goc` (dùng `makeProjection` có sẵn).
-Người dùng xuất GLB từ Blender theo **UTM 48N (EPSG:32648)**: công cụ nhập có hàm `utm48ToLonLat(E, N)` / ngược lại
+Toạ độ lưu kinh/vĩ độ; trình duyệt đổi sang mét cục bộ theo `goc` bằng `makeEllipsoidProjection` (`src/saban/proj.js`):
+bán kính cục bộ ellipsoid WGS84 (M cho Bắc–Nam, N·cos φ cho Đông–Tây). Không dùng `makeProjection` của `src/geo.js`
+(một bán kính cầu, dư ~0,5% Bắc–Nam ở 21°; giữ nguyên cho luồng OSM). Công cụ nhập tính `dienTichM2` và khoảng cách
+gán bề rộng đường cùng phép chiếu này; diện tích khớp `ST_Area(geography)` (trung vị tỉ lệ trên 293 lô Sông Khoai ≈ 1,0000).
+Người dùng xuất GLB từ Blender theo **UTM 48N (EPSG:32648)**: công cụ nhập sẽ có (đợt 2, khi nạp GLB) hàm `utm48ToLonLat(E, N)` / ngược lại
 (công thức Krüger/Snyder, không thêm thư viện). Gốc UTM (686712, 2319686) = lat 20,9682935, lng 106,7959381.
 **Góc xoay lưu theo quy ước của spec** (độ, theo chiều kim đồng hồ từ hướng Bắc); khi nhập từ glTF (quay quanh Y,
 dương = ngược chiều kim đồng hồ nhìn từ trên, 0 = trục +X Đông) quy đổi: `xoayBac = (90 − yawGltf) mod 360`.
@@ -219,7 +226,7 @@ Hiển thị VN2000 theo `crs`; thiếu thì mặc định VN2000 KTT 107°45' m
 
 ### 5.6 Sa bàn, lớp, đặt công trình
 
-- Nạp: một lần `GET /canh`, dựng nền (builders có sẵn) + lô (mảng phẳng màu theo loại đất — bảng màu chép một lần từ `cms.land_type.color_hex` vào cấu hình nhập, viền, nhãn mã) + GLB đã đặt.
+- Nạp: một lần `GET /canh`, dựng nền (builders có sẵn) + lô (mảng phẳng màu theo loại đất — bảng màu `mauLoaiDat` trong cấu hình nhập; hiện là bảng tạm, chờ đối chiếu `cms.land_type.color_hex`; viền, nhãn mã) + GLB đã đặt.
 - **Lớp:** Lô / Công trình / Cây / Đèn / Khác — bật/tắt, khoá. Cùng asset ở lớp Cây/Đèn vẽ bằng `InstancedMesh`.
 - **Đặt từng cái một:** kéo thẻ thư viện thả xuống sa bàn (đáy chạm đất, tâm bbox tại điểm thả). Giữ mẫu đang chọn →
   mỗi lần bấm thêm một cái (Esc thoát). Ctrl+D nhân bản cái đang chọn.
