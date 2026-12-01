@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,8 +7,18 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   polygonAreaM2, toLots, assignRoadWidths, buildProject,
-  buildQueries, loadFromPg, loadFromShp,
+  buildQueries, loadFromPg, loadFromShp, redact, redactError,
 } from '../scripts/saban/lib.mjs';
+import { chay } from '../scripts/saban/import.mjs';
+import { createStore } from '../server/store.mjs';
+
+const tmpDirs = [];
+function mkTmp(p) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), p));
+  tmpDirs.push(d);
+  return d;
+}
+after(() => { for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true }); });
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CLI = path.join(ROOT, 'scripts/saban/import.mjs');
@@ -82,6 +92,25 @@ test('toLots: không mã → CXCD-001.. theo gid tăng dần, gọi lại cùng 
   assert.deepEqual(toLots(fs3, LOP), a);
   const rev = toLots([...fs3].reverse(), LOP);
   for (const l of a) assert.equal(rev.find(r => r.id === l.id).ma, l.ma);
+});
+
+test('toLots: gid trùng → id duy nhất, hậu tố xác định, có cảnh báo', () => {
+  const g = poly(sq(0, 0, 10, 10));
+  const fs2 = [feat(g, { gid: 5, kyhieu: 'A' }), feat(g, { gid: 5, kyhieu: 'B' })];
+  const warns = [];
+  const lots = toLots(fs2, { ...LOP, warn: m => warns.push(m) });
+  assert.deepEqual(lots.map(l => l.id), ['lo-5', 'lo-5-2']);
+  assert.equal(warns.length, 1);
+  assert.deepEqual(toLots(fs2, LOP).map(l => l.id), ['lo-5', 'lo-5-2']);
+});
+
+test("toLots: gid chuỗi '007' và số 7 → id khác nhau; id chỉ gồm [A-Za-z0-9_-]", () => {
+  const g = poly(sq(0, 0, 10, 10));
+  const mk = () => [feat(g, { gid: '007', kyhieu: 'A' }), feat(g, { gid: 7, kyhieu: 'B' }), feat(g, { gid: 'a b/c', kyhieu: 'C' })];
+  const ids = toLots(mk(), LOP).map(l => l.id);
+  assert.equal(new Set(ids).size, 3);
+  for (const id of ids) assert.match(id, /^lo-[A-Za-z0-9_-]+$/);
+  assert.deepEqual(toLots(mk(), LOP).map(l => l.id), ids);
 });
 
 test('toLots: tiền tố mặc định LO, đánh số riêng từng tiền tố', () => {
@@ -200,6 +229,9 @@ test('buildQueries: SQL chỉ đọc, tên bảng/cột lấy từ cấu hình �
   assert.match(by.timDuong.sql, /ST_CollectionExtract\(ST_MakeValid\(geom\), 2\)/);
   assert.match(by.nuoc.sql, /, 3\)/);
   assert.match(by.lo.sql, /kyhieu/);
+  assert.match(by.lo.sql, /ORDER BY gid$/);
+  assert.match(by.timDuong.sql, /ORDER BY 1$/);
+  assert.match(by.matCat.sql, /ORDER BY 1$/);
   assert.match(by.matCat.sql, /ghichu/);
   assert.throws(() => buildQueries({ ...CFG, bang: { lo: 'x; DROP TABLE y', ranh: 'r' } }), /không hợp lệ/);
   assert.throws(() => buildQueries({ ...CFG, cot: { ...COT, ma: 'a"b' }, bang: { lo: 'l', ranh: 'r' } }), /không hợp lệ/);
@@ -207,9 +239,9 @@ test('buildQueries: SQL chỉ đọc, tên bảng/cột lấy từ cấu hình �
 
 test('loadFromPg: câu đầu SET default_transaction_read_only = on, PGURL chỉ từ env, hàng → Feature', async () => {
   const log = [];
-  let connStr;
+  let connStr, opts;
   class FakeClient {
-    constructor(o) { connStr = o.connectionString; }
+    constructor(o) { connStr = o.connectionString; opts = o; }
     async connect() { log.push('connect'); }
     async query(sql) {
       log.push(sql);
@@ -222,6 +254,7 @@ test('loadFromPg: câu đầu SET default_transaction_read_only = on, PGURL ch�
   const warns = [];
   const layers = await loadFromPg(CFG, { PGURL: 'postgres://u@h/db' }, { Client: FakeClient, warn: m => warns.push(m) });
   assert.equal(connStr, 'postgres://u@h/db');
+  assert.equal(opts.options, '-c default_transaction_read_only=on');
   assert.equal(log[0], 'connect');
   assert.equal(log[1], 'SET default_transaction_read_only = on');
   assert.equal(log.at(-1), 'end');
@@ -261,7 +294,7 @@ function listTree(dir) {
   return out;
 }
 function setup() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'saban-imp-'));
+  const tmp = mkTmp('saban-imp-');
   const shp = path.join(tmp, 'shp');
   fs.mkdirSync(shp);
   const L = layersMau();
@@ -308,4 +341,140 @@ test('CLI: thiếu lớp bắt buộc (ranh) → thoát 1, không ghi gì', () =
   const r = runCli(['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp], data);
   assert.equal(r.status, 1);
   assert.equal(fs.existsSync(path.join(data, 'du-an')), false);
+});
+
+// ---- che mật khẩu ----
+test('redact: không còn mật khẩu / chuỗi kết nối trong thông điệp và stack', () => {
+  const url = 'postgres://u:secret@h/db';
+  const out = redact('connect failed for postgres://u:secret@h/db (password secret)', url);
+  assert.ok(!out.includes('secret'), out);
+  assert.match(out, /\*\*\*/);
+  const e = new Error('lỗi với secret trong postgres://u:secret@h/db');
+  e.stack = 'Error: secret\n    at x (secret.js)';
+  const r = redactError(e, url);
+  assert.ok(!r.message.includes('secret') && !r.stack.includes('secret'));
+  assert.equal(redact('x', undefined), 'x');
+  assert.ok(!redact('p@ss p%40ss', 'postgres://u:p%40ss@h/db').includes('p@ss'));
+});
+
+test('loadFromPg: lỗi từ driver bị che mật khẩu', async () => {
+  class Bad {
+    async connect() { throw new Error('không nối được postgres://u:secret@h/db'); }
+    async end() {}
+  }
+  await assert.rejects(
+    () => loadFromPg(CFG, { PGURL: 'postgres://u:secret@h/db' }, { Client: Bad }),
+    (e) => !e.message.includes('secret') && !String(e.stack).includes('secret'),
+  );
+});
+
+// ---- shapefile dựng tay (.shp + .dbf) ----
+function buildShp(ring) { // một đa giác, một vành
+  const pts = ring;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const bbox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const contentLen = 4 + 32 + 8 + 4 + 16 * pts.length;
+  const total = 100 + 8 + contentLen;
+  const b = Buffer.alloc(total);
+  b.writeInt32BE(9994, 0); b.writeInt32BE(total / 2, 24);
+  b.writeInt32LE(1000, 28); b.writeInt32LE(5, 32);
+  bbox.forEach((v, i) => b.writeDoubleLE(v, 36 + 8 * i));
+  b.writeInt32BE(1, 100); b.writeInt32BE(contentLen / 2, 104);
+  let o = 108;
+  b.writeInt32LE(5, o); o += 4;
+  bbox.forEach(v => { b.writeDoubleLE(v, o); o += 8; });
+  b.writeInt32LE(1, o); o += 4;
+  b.writeInt32LE(pts.length, o); o += 4;
+  b.writeInt32LE(0, o); o += 4;
+  for (const p of pts) { b.writeDoubleLE(p[0], o); b.writeDoubleLE(p[1], o + 8); o += 16; }
+  return b;
+}
+function buildDbf(rec) { // mọi cột là chuỗi
+  const names = Object.keys(rec);
+  const lens = names.map(n => Math.max(8, String(rec[n]).length));
+  const hdr = 32 + 32 * names.length + 1;
+  const recLen = 1 + lens.reduce((a, b) => a + b, 0);
+  const b = Buffer.alloc(hdr + recLen + 1, 0x20);
+  b[0] = 3; b.writeUInt32LE(1, 4); b.writeUInt16LE(hdr, 8); b.writeUInt16LE(recLen, 10);
+  names.forEach((n, i) => {
+    const d = 32 + 32 * i;
+    b.fill(0, d, d + 32);
+    b.write(n, d, 'latin1'); b[d + 11] = 'C'.charCodeAt(0); b[d + 16] = lens[i];
+  });
+  b[hdr - 1] = 0x0d;
+  let o = hdr; b[o++] = 0x20;
+  names.forEach((n, i) => { b.fill(0x20, o, o + lens[i]); b.write(String(rec[n]), o, 'utf8'); o += lens[i]; });
+  b[o] = 0x1a;
+  return b;
+}
+const WGS84_PRJ = 'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]';
+const RING_LL = [[106.81, 20.975], [106.81, 20.985], [106.82, 20.985], [106.82, 20.975], [106.81, 20.975]]; // CW như shapefile
+
+test('loadFromShp: .shp+.dbf(+.prj) dựng tay → thuộc tính đọc đúng (cắt ArrayBuffer đúng byteOffset)', async () => {
+  const dir = mkTmp('saban-shp-');
+  fs.writeFileSync(path.join(dir, 'lo_x.shp'), buildShp(RING_LL));
+  fs.writeFileSync(path.join(dir, 'lo_x.dbf'), buildDbf({ MA_LO: 'HT-01', PHANLOP: 'DAT_A' }));
+  fs.writeFileSync(path.join(dir, 'lo_x.prj'), WGS84_PRJ);
+  const layers = await loadFromShp(dir, { tepShp: { lo: 'lo_x' } }, { warn: () => {} });
+  assert.equal(layers.lo.length, 1);
+  assert.equal(layers.lo[0].properties.MA_LO, 'HT-01');
+  assert.equal(layers.lo[0].properties.PHANLOP, 'DAT_A');
+  assert.equal(layers.lo[0].geometry.type, 'Polygon');
+  const lots = toLots(layers.lo, { cot: { ...COT, ma: 'ma_lo' } });
+  assert.equal(lots[0].ma, 'HT-01');
+  assert.ok(lots[0].chiTieu.dienTichM2 > 1e6);
+});
+
+test('loadFromShp: .shp không .prj — toạ độ ngoài lon/lat → lỗi "cần .prj"; trong khoảng → cảnh báo giả định WGS84', async () => {
+  const utm = [[686000, 2319000], [686000, 2320000], [687000, 2320000], [687000, 2319000], [686000, 2319000]];
+  const d1 = mkTmp('saban-shp-');
+  fs.writeFileSync(path.join(d1, 'lo.shp'), buildShp(utm));
+  fs.writeFileSync(path.join(d1, 'lo.dbf'), buildDbf({ MA_LO: 'A' }));
+  await assert.rejects(() => loadFromShp(d1, {}, { warn: () => {} }), /cần \.prj/);
+  const d2 = mkTmp('saban-shp-');
+  fs.writeFileSync(path.join(d2, 'lo.shp'), buildShp(RING_LL));
+  fs.writeFileSync(path.join(d2, 'lo.dbf'), buildDbf({ MA_LO: 'A' }));
+  const warns = [];
+  const layers = await loadFromShp(d2, {}, { warn: m => warns.push(m) });
+  assert.equal(layers.lo.length, 1);
+  assert.ok(warns.some(w => /giả định WGS84/.test(w)), warns.join('|'));
+});
+
+// ---- ghi dự án: không để nửa vời ----
+function failingStore(failOn) {
+  return (root) => {
+    const s = createStore(root);
+    return { ...s, writeJson: (rel, v) => (rel.endsWith(failOn) ? Promise.reject(new Error('đĩa đầy (giả)')) : s.writeJson(rel, v)) };
+  };
+}
+const quiet = { log() {}, warn() {} };
+
+test('ghi thất bại giữa chừng: nhập mới → không còn thư mục dự án lẫn thư mục tạm', async () => {
+  const { cfg, data, shp } = setup();
+  const args = ['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp];
+  await assert.rejects(() => chay(args, { SABAN_DATA: data }, quiet, { createStore: failingStore('lo.json') }), /thất bại/);
+  assert.deepEqual(fs.readdirSync(path.join(data, 'du-an')), []);
+  assert.deepEqual(await createStore(data).listProjects(), []);
+  await chay(args, { SABAN_DATA: data }, quiet); // chạy lại bình thường được (không bị "đã có")
+  assert.deepEqual((await createStore(data).listProjects()).map(p => p.id), ['thu']);
+});
+
+test('ghi thất bại giữa chừng: --ghi-de → dự án cũ nguyên vẹn, không có .bak, không có thư mục tạm', async () => {
+  const { cfg, data, shp } = setup();
+  const args = ['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp];
+  await chay(args, { SABAN_DATA: data }, quiet);
+  const dir = path.join(data, 'du-an', 'thu');
+  const before = listTree(dir);
+  await assert.rejects(() => chay([...args, '--ghi-de'], { SABAN_DATA: data }, quiet, { createStore: failingStore('lo.json') }), /thất bại/);
+  assert.deepEqual(listTree(dir), before);
+  assert.deepEqual(fs.readdirSync(path.join(data, 'du-an')), ['thu']);
+  assert.deepEqual((await createStore(data).listProjects()).map(p => p.id), ['thu']);
+});
+
+test('listProjects bỏ qua thư mục tạm bắt đầu bằng "."', async () => {
+  const { cfg, data, shp } = setup();
+  await chay(['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp], { SABAN_DATA: data }, quiet);
+  fs.mkdirSync(path.join(data, 'du-an', '.thu.tmp-1'));
+  fs.writeFileSync(path.join(data, 'du-an', '.thu.tmp-1', 'du-an.json'), '{"ten":"x"}');
+  assert.deepEqual((await createStore(data).listProjects()).map(p => p.id), ['thu']);
 });

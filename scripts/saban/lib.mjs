@@ -87,9 +87,11 @@ export function toLots(features, cfg = {}) {
       ma = `${tt}-${String(counter[tt]).padStart(3, '0')}`;
       tuSinh++;
     }
-    let id = `lo-${gid}`;
-    for (let k = 2; seen.has(id); k++) id = `lo-${gid}-${k}`;
-    if (id !== `lo-${gid}`) warn(`gid ${gid} trùng → id ${id}`);
+    const frag = String(gid).replace(/[^A-Za-z0-9_-]/g, '-');
+    const goc = `lo-${frag}`;
+    let id = goc;
+    for (let k = 2; seen.has(id); k++) id = `${goc}-${k}`;
+    if (id !== goc) warn(`gid ${gid} trùng → id ${id}`);
     seen.add(id);
     return {
       id,
@@ -263,8 +265,33 @@ export function buildQueries(cfg) {
     checkName(bang, `tên bảng (${role})`);
     const dim = AREA_ROLES.has(role) ? 3 : 2;
     const sel = [...columnsFor(role, cfg), `ST_AsGeoJSON(ST_CollectionExtract(ST_MakeValid(${geom}), ${dim})) AS g`];
-    out.push({ role, sql: `SELECT ${sel.join(', ')} FROM ${schema}.${bang}` });
+    // ORDER BY để thứ tự hàng (và hậu tố chống trùng id suy ra từ thứ tự) ổn định giữa các lần nhập.
+    const order = role === 'lo' && cfg.cot?.gid ? checkName(cfg.cot.gid, 'cột gid') : '1';
+    out.push({ role, sql: `SELECT ${sel.join(', ')} FROM ${schema}.${bang} ORDER BY ${order}` });
   }
+  return out;
+}
+
+/** Thay chuỗi kết nối và mật khẩu trong text bằng *** (để không lộ ra log/lỗi). */
+export function redact(text, url) {
+  let t = String(text ?? '');
+  if (!url) return t;
+  const secrets = [url];
+  try {
+    const u = new URL(url);
+    for (const p of [u.password, decodeURIComponent(u.password)]) if (p) secrets.push(p);
+  } catch { /* không phải URL: chỉ che nguyên chuỗi */ }
+  for (const sct of secrets.sort((a, b) => b.length - a.length)) t = t.split(sct).join('***');
+  return t;
+}
+
+/** Bản sao Error với message/stack đã che. */
+export function redactError(e, url) {
+  if (!url) return e;
+  const out = new Error(redact(e?.message ?? e, url));
+  out.name = e?.name ?? 'Error';
+  out.code = e?.code;
+  out.stack = redact(e?.stack ?? out.message, url);
   return out;
 }
 
@@ -272,13 +299,21 @@ export function buildQueries(cfg) {
  * Đọc mọi lớp từ PostGIS. Kết nối CHỈ từ env.PGURL; phiên đặt chỉ-đọc ngay câu đầu.
  * opts.Client: để thử (mặc định `pg.Client`). Trả { lo, ranh, timDuong, matCat, nuoc, longDuong } (mảng Feature).
  */
-export async function loadFromPg(cfg, env = process.env, { Client, warn = () => {} } = {}) {
+export async function loadFromPg(cfg, env = process.env, opts = {}) {
+  try {
+    return await loadFromPgRaw(cfg, env, opts);
+  } catch (e) {
+    throw redactError(e, env.PGURL);
+  }
+}
+
+async function loadFromPgRaw(cfg, env, { Client, warn = () => {} } = {}) {
   if (!env.PGURL) throw new Error('thiếu biến môi trường PGURL (hoặc dùng --shp <thư mục>)');
   const queries = buildQueries(cfg);
   for (const role of ROLES) if (!cfg.bang?.[role]) warn(`cấu hình không có bảng cho "${role}" → bỏ qua`);
   if (!Client) ({ default: { Client } } = await import('pg'));
   const layers = Object.fromEntries(ROLES.map(r => [r, []]));
-  const client = new Client({ connectionString: env.PGURL });
+  const client = new Client({ connectionString: env.PGURL, options: '-c default_transaction_read_only=on' });
   await client.connect();
   try {
     await client.query('SET default_transaction_read_only = on');
@@ -310,7 +345,18 @@ function featuresOf(x) {
   return [];
 }
 
-async function readFeatures(dir, files, base) {
+/** Mọi toạ độ nằm trong [-180,180] × [-90,90]? */
+function inLonLat(x) {
+  if (Array.isArray(x)) {
+    if (typeof x[0] === 'number') return Math.abs(x[0]) <= 180 && Math.abs(x[1]) <= 90;
+    return x.every(inLonLat);
+  }
+  if (!x || typeof x !== 'object') return true;
+  if (x.type === 'GeometryCollection') return (x.geometries || []).every(inLonLat);
+  return inLonLat(x.coordinates ?? []);
+}
+
+async function readFeatures(dir, files, base, warn = () => {}) {
   const get = (ext) => files.get(`${base}.${ext}`.toLowerCase());
   const read = (name) => fs.readFile(path.join(dir, name));
   const gj = get('geojson') || get('json');
@@ -323,6 +369,10 @@ async function readFeatures(dir, files, base) {
     const prj = prjName ? (await read(prjName)).toString('utf8') : undefined;
     const cpg = cpgName ? (await read(cpgName)).toString('utf8') : undefined;
     const geoms = parseShp(toAB(await read(shp)), prj);
+    if (!prjName) {
+      if (!inLonLat(geoms)) throw new Error(`${base}.shp không có .prj và toạ độ ngoài khoảng kinh/vĩ độ → cần .prj`);
+      warn(`${base}.shp không có .prj → giả định WGS84`);
+    }
     if (!dbf) return featuresOf(combine([geoms, geoms.map(() => ({}))]));
     return featuresOf(combine([geoms, parseDbf(toAB(await read(dbf)), cpg)]));
   }
@@ -337,7 +387,7 @@ export async function loadFromShp(dir, cfg = {}, { warn = () => {} } = {}) {
   const layers = {};
   for (const role of ROLES) {
     const base = (cfg.tepShp?.[role] ?? role);
-    const feats = await readFeatures(dir, files, String(base).toLowerCase());
+    const feats = await readFeatures(dir, files, String(base).toLowerCase(), warn);
     if (feats == null) {
       warn(`không thấy lớp "${role}" (${base}.*) trong ${dir} → bỏ qua`);
       layers[role] = [];

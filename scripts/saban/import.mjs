@@ -8,7 +8,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createStore } from '../../server/store.mjs';
-import { ID_RE, REQUIRED, buildProject, loadFromPg, loadFromShp } from './lib.mjs';
+import { ID_RE, REQUIRED, buildProject, loadFromPg, loadFromShp, redact } from './lib.mjs';
 
 class Loi extends Error {}
 
@@ -18,7 +18,8 @@ function stamp(d = new Date()) {
 }
 const ngay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export async function chay(argv, env = process.env, out = console) {
+/** deps.createStore: để thử lỗi ghi giữa chừng. */
+export async function chay(argv, env = process.env, out = console, deps = {}) {
   let v;
   try {
     ({ values: v } = parseArgs({
@@ -40,7 +41,7 @@ export async function chay(argv, env = process.env, out = console) {
   try { cfg = JSON.parse(await fs.readFile(v['cau-hinh'], 'utf8')); } catch (e) { throw new Loi(`không đọc được cấu hình ${v['cau-hinh']}: ${e.message}`); }
 
   const root = env.SABAN_DATA || 'data';
-  const store = createStore(root);
+  const store = (deps.createStore ?? createStore)(root);
   const dir = path.resolve(root, 'du-an', id);
   const coSan = await fs.stat(dir).then(() => true, () => false);
   if (coSan && !v['ghi-de']) throw new Loi(`dự án "${id}" đã có (${dir}); thêm --ghi-de để thay (thư mục cũ được sao lưu)`);
@@ -53,13 +54,28 @@ export async function chay(argv, env = process.env, out = console) {
   const stats = {};
   const files = buildProject({ id, ten: cfg.ten, layers, cfg, now: ngay(), loai, stats, warn });
 
-  // Mọi thứ đã đọc và dựng xong trong bộ nhớ; từ đây mới đụng đĩa.
+  // Mọi thứ đã đọc và dựng xong trong bộ nhớ. Ghi cả bốn file vào thư mục tạm cùng cấp (id không bắt đầu bằng '.',
+  // nên listProjects bỏ qua); chỉ khi ghi đủ mới đổi tên: cũ → .bak, tạm → <id>. Lỗi → xoá thư mục tạm, dự án cũ nguyên vẹn.
+  const tmpName = `.${id}.tmp-${process.pid}`;
+  const tmpDir = path.resolve(root, 'du-an', tmpName);
   let bak = null;
-  if (coSan) {
-    bak = `${dir}.bak-${stamp()}`;
-    await fs.rename(dir, bak);
+  try {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+    for (const [name, value] of Object.entries(files)) await store.writeJson(path.join('du-an', tmpName, name), value);
+    if (coSan) {
+      bak = `${dir}.bak-${stamp()}`;
+      await fs.rename(dir, bak);
+    }
+    try {
+      await fs.rename(tmpDir, dir);
+    } catch (e) {
+      if (bak) { await fs.rename(bak, dir).catch(() => {}); bak = null; } // trả bản cũ về chỗ cũ
+      throw e;
+    }
+  } catch (e) {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    throw new Loi(`ghi dự án "${id}" thất bại: ${e.message}. Dự án cũ (nếu có) giữ nguyên.`);
   }
-  for (const [name, value] of Object.entries(files)) await store.writeJson(path.join('du-an', id, name), value);
 
   out.log(`Đã nhập "${id}" → ${dir}`);
   if (bak) out.log(`Bản cũ: ${bak}`);
@@ -70,7 +86,9 @@ export async function chay(argv, env = process.env, out = console) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   chay(process.argv.slice(2)).catch((e) => {
-    console.error(`lỗi: ${e instanceof Loi ? e.message : (e.stack || e.message)}`);
+    // Lỗi dự kiến: chỉ thông điệp, không stack (trừ khi SABAN_DEBUG). Luôn che PGURL/mật khẩu.
+    const msg = process.env.SABAN_DEBUG ? (e.stack || e.message) : e.message;
+    console.error(`lỗi: ${redact(msg, process.env.PGURL)}`);
     process.exit(1);
   });
 }
