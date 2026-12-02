@@ -252,3 +252,46 @@ button { cursor: pointer; }
 @media (max-width: 720px) {
   .sb-card.pc-card { position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom, 0px)); margin: 0; z-index: 16; max-height: 60vh; border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45); }
 }
+
+/* ---------- tích hợp đợt 2: tab bảng bên, công cụ, băng báo, thẻ công trình nổi ---------- */
+.sb-tabs { flex: none; display: flex; gap: 4px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); }
+.sb-tab { flex: 1 1 0; height: 32px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font-weight: 600; }
+.sb-tab:hover { color: var(--fg); background: var(--raise); }
+.sb-tab[aria-selected="true"] { color: var(--fg); background: var(--raise); border-color: var(--line); box-shadow: inset 0 -2px 0 var(--accent); }
+.sb-tabpanel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sb-lots { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sb-lib { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sb-outside { flex: none; max-height: 30%; overflow-y: auto; margin: 0 8px 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); }
+.sb-outside summary { cursor: pointer; color: #c9cbd0; font-weight: 600; font-size: 12px; }
+.sb-outside[open] summary { margin-bottom: 6px; }
+.sb-outside .lc-h { display: none; }
+
+.sb-tools { position: absolute; left: 12px; top: 12px; z-index: 12; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: calc(100% - 24px); pointer-events: none; }
+.sb-tools > * { pointer-events: auto; }
+.sb-modes { display: inline-flex; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel); overflow: hidden; }
+.sb-mode { height: 30px; padding: 0 12px; border: 0; background: transparent; font-weight: 500; font-size: 12px; }
+.sb-mode + .sb-mode { border-left: 1px solid var(--line); }
+.sb-mode[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
+.sb-mode:disabled { opacity: 0.45; cursor: default; }
+.sb-placing { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 12px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); max-width: 70vw; }
+.sb-placing__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-placing__x { flex: none; width: 26px; height: 26px; border-radius: 6px; border: 0; background: rgba(0, 0, 0, 0.14); color: var(--accent-ink); font-weight: 700; line-height: 1; }
+.sb-placing__x:hover { background: rgba(0, 0, 0, 0.26); }
+.sb-toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 18; max-width: min(520px, calc(100% - 24px)); padding: 9px 14px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4); font-size: 12.5px; text-align: center; }
+.sb-toast.is-error { border-color: rgba(255, 85, 70, 0.6); color: #ffb3aa; }
+
+/* thẻ công trình trên màn rộng: nổi ở góc phải trên của cảnh */
+.sb-card--float.pc-card { position: absolute; right: 12px; top: 12px; width: 340px; max-height: calc(100% - 24px); margin: 0; z-index: 14; border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
+
+@media (max-width: 720px) {
+  .sb-card--float.pc-card { left: 8px; right: 8px; top: auto; width: auto; bottom: max(8px, env(safe-area-inset-bottom, 0px)); max-height: 55vh; }
+  /* chỉ một tấm đáy: theo lựa chọn gần nhất */
+  .sb[data-sheet="pc"] #lot-card { display: none !important; }
+  .sb[data-sheet="lot"] #pc-card { display: none !important; }
+  /* ngăn kéo đang mở ở tab Thư viện: tấm đáy nhường chỗ cho lưới mẫu */
+  .sb[data-tab="tv"]:not(.panel-closed) .sb-card { display: none !important; }
+  /* đang đặt mẫu: nhường cả màn cho sa bàn để bấm chỗ đặt */
+  .sb[data-placing="1"] .sb-card { display: none !important; }
+  .sb-tools { top: 8px; left: 8px; }
+  .sb-toast { bottom: auto; top: 52px; }
+}

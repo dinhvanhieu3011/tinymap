@@ -19,15 +19,45 @@
       <span class="sb-brand__sub" id="ten-du-an">Đang tải…</span>
     </div>
     <div class="sb-top__actions">
-      <button class="sb-btn" id="btn-panel" type="button" aria-controls="panel" aria-expanded="true">Danh sách lô</button>
+      <button class="sb-btn" id="btn-panel" type="button" aria-controls="panel" aria-expanded="true">Lô · Thư viện</button>
       <button class="sb-btn" id="btn-home" type="button" title="Về toàn cảnh">Toàn cảnh</button>
     </div>
   </header>
   <main class="sb-main">
-    <aside class="sb-panel" id="panel" aria-label="Bảng lô"></aside>
+    <aside class="sb-panel" id="panel" aria-label="Bảng bên">
+      <div class="sb-tabs" role="tablist" aria-label="Bảng bên">
+        <button class="sb-tab" id="tab-lo" type="button" role="tab" aria-selected="true" aria-controls="tp-lo">Lô</button>
+        <button class="sb-tab" id="tab-tv" type="button" role="tab" aria-selected="false" aria-controls="tp-tv" tabindex="-1">Thư viện</button>
+      </div>
+      <!-- data-no-shortcuts: phím G/R/Delete/Ctrl+D trong vùng này không tác động lên công trình đang chọn -->
+      <div class="sb-tabpanel" id="tp-lo" role="tabpanel" aria-labelledby="tab-lo" data-no-shortcuts>
+        <div class="sb-lots" id="lot-panel"></div>
+        <details class="sb-outside" id="outside-wrap">
+          <summary id="outside-sum">Ngoài lô (0)</summary>
+          <div id="outside"></div>
+        </details>
+      </div>
+      <div class="sb-tabpanel" id="tp-tv" role="tabpanel" aria-labelledby="tab-tv" data-no-shortcuts hidden>
+        <div class="sb-lib" id="library"></div>
+      </div>
+    </aside>
     <!-- thẻ chi tiết lô: ngoài bảng để vẫn hiện (dạng tấm đáy) khi bảng thu gọn trên màn hẹp -->
-    <section class="sb-card" id="lot-card" hidden></section>
+    <section class="sb-card" id="lot-card" data-no-shortcuts hidden></section>
+    <!-- thẻ công trình: nổi bên phải cảnh; màn hẹp là tấm đáy (chỉ một tấm đáy hiện một lúc) -->
+    <section class="sb-card sb-card--float" id="pc-card" data-no-shortcuts hidden></section>
     <div class="sb-stage" id="stage">
+      <div class="sb-tools" id="tools" role="toolbar" aria-label="Công cụ công trình">
+        <div class="sb-placing" id="placing" role="status" hidden>
+          <span class="sb-placing__l">Đặt mẫu:</span>
+          <b class="sb-placing__name" id="placing-name"></b>
+          <button class="sb-placing__x" id="placing-x" type="button" aria-label="Thoát chế độ đặt (Esc)" title="Thoát chế độ đặt (Esc)">✕</button>
+        </div>
+        <div class="sb-modes" role="group" aria-label="Chế độ tay nắm">
+          <button class="sb-mode" id="mode-g" type="button" aria-pressed="true" disabled title="Dời công trình đang chọn">Dời (G)</button>
+          <button class="sb-mode" id="mode-r" type="button" aria-pressed="false" disabled title="Xoay công trình đang chọn">Xoay (R)</button>
+        </div>
+      </div>
+      <div class="sb-toast" id="toast" role="status" aria-live="polite" hidden></div>
       <div class="sb-status" id="status" role="status">
         <div class="sb-status__card">
           <div class="sb-spin" aria-hidden="true"></div>

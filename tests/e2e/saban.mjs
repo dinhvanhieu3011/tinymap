@@ -131,7 +131,7 @@ try {
       const sel = await page.locator('.lp-row.is-sel').getAttribute('data-id').catch(() => null);
       check(sel === 'lo-0002', 'dòng CN-02 được đánh dấu trong danh sách');
       const card = await page.locator('.lp-card').innerText();
-      check(/1,57 ha/.test(card) && /tính từ hình/.test(card) && /60%/.test(card) && /0 \(đợt 2\)/.test(card), 'thẻ có diện tích, mật độ, số công trình');
+      check(/1,57 ha/.test(card) && /tính từ hình/.test(card) && /60%/.test(card) && /Công trình \(0\)/.test(card), 'thẻ có diện tích, mật độ, số công trình');
       await page.screenshot({ path: path.join(OUT, 'saban-mau-chon.png') });
     }
 
