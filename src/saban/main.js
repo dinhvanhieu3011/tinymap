@@ -22,7 +22,9 @@ import {
 } from './lots.js';
 import { createGlbCache } from './glb.js';
 import { createPlacementLayer } from './placement.js';
-import { isMeaningfulChange, shouldWrite, nextDuplicate, validBbox, isClick } from './placement-logic.js';
+import { isMeaningfulChange, shouldWrite, nextDuplicate, validBbox, isClick, PAGE_MIN_INSTANCES } from './placement-logic.js';
+import { PROVIDERS, resolveProvider } from '../scene/basemap.js';
+import { bboxOf } from '../geo.js';
 import { mountLibrary } from './library.js';
 import { placedCounts } from './assets.js';
 import { mountPlacementCard } from './card.js';
@@ -53,6 +55,9 @@ const saban = {
   reload: () => reloadData({ toast: false }),
   /** Số lệnh ghi công trình đã gửi (e2e đếm để kiểm "không ghi thừa"). */
   writes: 0,
+  /** Kiểu nền hiện tại ('ve-tinh' | 'so-do') và đổi kiểu (như bấm công tắc). */
+  get nen() { return nen; },
+  setNen: v => setNen(v),
 };
 window.saban = saban;
 
@@ -136,6 +141,59 @@ function stopPlacing() {
   paintTools();
 }
 
+// ---------------- nền: Vệ tinh | Sơ đồ ----------------
+// ?nen=so-do|ve-tinh (ưu tiên, cho e2e chạy không cần mạng) > sessionStorage > mặc định 've-tinh'. Ảnh vệ tinh do TRÌNH DUYỆT
+// tải từ Esri; không tải được (mất mạng / bị chặn / CORS) → báo một lần, về "Sơ đồ", không ném lỗi.
+const NEN_KEY = 'saban.nen';
+const NEN_Q = new URLSearchParams(location.search).get('nen');
+const validNen = v => (v === 've-tinh' || v === 'so-do' ? v : null);
+function initialNen() {
+  const q = validNen(NEN_Q);
+  if (q) return q;
+  try { return validNen(sessionStorage.getItem(NEN_KEY)) || 've-tinh'; } catch { return 've-tinh'; }
+}
+let nen = initialNen();
+let nenWarned = false;
+let nenToken = 0;
+function paintNen() {
+  for (const b of document.querySelectorAll('[data-nen]')) b.setAttribute('aria-pressed', String(b.dataset.nen === nen));
+  app.dataset.nen = nen;
+}
+/** Áp kiểu nền lên cảnh hiện tại (built): nạp/gỡ ảnh vệ tinh, đổi độ đục lô, dòng nguồn ảnh. */
+async function applyNen() {
+  paintNen();
+  const stage = saban.stage, attr = $('nen-attr');
+  if (!stage || !built) return;
+  const tok = ++nenToken;
+  built.setNen(nen);
+  if (nen !== 've-tinh') { stage.basemap.clear(); attr.hidden = true; return; }
+  let provider;
+  try { provider = await resolveProvider('esri'); } catch { provider = { id: 'esri', ...PROVIDERS.esri }; }
+  if (tok !== nenToken || !built) return;
+  attr.textContent = provider.attribution;
+  attr.hidden = false;
+  try {
+    await stage.basemap.show(provider, built.proj, bboxOf(built.areaRing), built.R);
+  } catch (e) {
+    console.warn('[saban] ảnh vệ tinh', e);
+    onNenError();
+  }
+}
+function onNenError() {
+  if (nen !== 've-tinh') return;
+  if (!nenWarned) { nenWarned = true; toast('Không tải được ảnh vệ tinh (mất mạng hoặc máy chủ ảnh từ chối) — chuyển về nền Sơ đồ.', { error: true }); }
+  setNen('so-do', { remember: false });
+}
+function setNen(v, { remember = true } = {}) {
+  const n = validNen(v);
+  if (!n) return;
+  nen = n;
+  if (remember) { try { sessionStorage.setItem(NEN_KEY, n); } catch { /* bỏ qua */ } }
+  applyNen();
+}
+for (const b of document.querySelectorAll('[data-nen]')) b.addEventListener('click', () => setNen(b.dataset.nen));
+paintNen();
+
 // ---------------- dữ liệu dẫn xuất ----------------
 const ctById = id => state.cts.find(c => c.id === id) || null;
 const assetOf = id => (id == null ? undefined : state.assets.get(id));
@@ -178,6 +236,7 @@ function afterCtsChange() {
   library?.setCounts(placedCounts(state.cts));
   panel?.refresh();
   renderOutside();
+  $('demo-note').hidden = !state.cts.some(c => c?.thuocTinh?.nguon === 'demo-tu-dong');
   if (state.selectedCt) {
     const ct = ctById(state.selectedCt);
     if (ct) {
@@ -422,6 +481,7 @@ function mountParts(stage) {
   layer = createPlacementLayer({
     stage, proj: built.proj, glb, getAsset: assetOf,
     handleEscape: false, // Esc định tuyến ở trình nghe chung bên dưới
+    minInstances: PAGE_MIN_INSTANCES, // mọi lớp từ 6 chỗ cùng mẫu vẽ instanced (demo: ~10 000 chỗ đặt)
     onChange: ev => {
       switch (ev.kieu) {
         case 'chon': onLayerSelect(ev.id); break;
@@ -542,6 +602,7 @@ async function load() {
   try {
     if (!saban.stage) {
       saban.stage = new Stage(host, { onFrame: () => built?.updateLabels() });
+      saban.stage.basemap.onError = () => onNenError(); // ≥ 4 ô ảnh lỗi
     }
     if (!pickBound) { bindPicking(saban.stage); pickBound = true; }
     const id = await resolveProjectId();
@@ -566,8 +627,12 @@ async function load() {
 
     built = buildSaban(saban.stage, canh);
     saban.stage.setTime(noonToday(canh.duAn.goc.lat, canh.duAn.goc.lon));
+    applyNen();
     mountParts(saban.stage);
+    const tPl = performance.now();
     layer.setPlacements(state.cts);
+    saban.timing = { setPlacementsMs: performance.now() - tPl };
+    $('demo-note').hidden = !state.cts.some(c => c?.thuocTinh?.nguon === 'demo-tu-dong');
     renderOutside();
     setSheet('lot');
     paintTools();

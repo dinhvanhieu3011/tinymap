@@ -13,6 +13,7 @@ const SCRIPTS = [
   ['placement-smoke.mjs'],
   ['library-smoke.mjs'],
   ['card-smoke.mjs'],
+  ['demo-fill.mjs'],
   ['osm-smoke.mjs', 'fix'],
 ];
 

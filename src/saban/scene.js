@@ -18,6 +18,7 @@ const GROUND_COLOR = '#ddd6c6';
 const LABEL_MIN_PX = 34;   // lô nhỏ hơn chừng này trên màn hình thì ẩn nhãn (camera xa)
 const LABEL_MAX = 80;      // số nhãn tối đa hiện cùng lúc
 const HILITE = '#ff7a45';
+const LOT_SAT_OPACITY = 0.34; // độ đục mặt lô ở nền vệ tinh (ảnh vẫn thấy qua lô)
 
 /** nen.* có thể là mảng Feature, FeatureCollection, Feature hay hình học trần → mảng hình học. */
 function geomsOf(x) {
@@ -131,9 +132,11 @@ function construct(stage, canh, res) {
 
   // ---------- nền ----------
   const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const groundMeshes = [];
   for (const r of groundRings) {
     const m = add(new THREE.Mesh(buildGround(r, Math.max(8, Math.min(40, R / 120)), GROUND_COLOR), groundMat), 'Nền');
     m.receiveShadow = true;
+    groundMeshes.push(m);
   }
 
   // ---------- mặt nước ----------
@@ -291,7 +294,8 @@ function construct(stage, canh, res) {
     }
   }
 
-  // toàn cảnh: nhìn từ phía Nam (Bắc lên trên), lùi đủ xa để cả khung bao khu lọt màn hình
+  // toàn cảnh 3/4: nhìn từ phía Nam lệch Tây 20° (Bắc gần như lên trên), nghiêng 50°, tâm khung bao khu; lùi đủ xa để cả
+  // khung bao khu lọt màn hình
   let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
   for (const r of groundRings) for (const [x, y] of r) {
     if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
@@ -300,10 +304,12 @@ function construct(stage, canh, res) {
     stage.resetView(); // huỷ chuyến bay, đặt lại camera chuẩn của Stage (gồm isometric)
     const cam = stage.camera;
     if (!cam.isPerspectiveCamera) return;
-    const pitch = 0.82; // rad từ phương thẳng đứng
+    const pitch = 50 * Math.PI / 180; // rad từ phương thẳng đứng
+    const az = -20 * Math.PI / 180;   // máy quay lệch về phía Tây của hướng Nam
     const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
     const place = d => {
-      cam.position.set(cx, d * Math.cos(pitch), -cy + d * Math.sin(pitch));
+      const hd = d * Math.sin(pitch);
+      cam.position.set(cx + hd * Math.sin(az), d * Math.cos(pitch), -cy + hd * Math.cos(az));
       cam.lookAt(cx, 0, -cy);
       cam.updateMatrixWorld();
     };
@@ -326,6 +332,24 @@ function construct(stage, canh, res) {
 
   stage.setBounds(R);
   home();
+
+  /**
+   * Kiểu nền: 'so-do' (nền đặc, lô tô đặc — như đợt 1) | 've-tinh' (ẩn nền đặc để thấy ảnh vệ tinh của stage.basemap bên dưới;
+   * lô tô mờ ~34 % + viền sáng đậm để ảnh vẫn đọc được qua lô). Ảnh vệ tinh do main.js nạp/gỡ.
+   */
+  let nenMode = 'so-do';
+  function setNen(mode) {
+    nenMode = mode === 've-tinh' ? 've-tinh' : 'so-do';
+    const sat = nenMode === 've-tinh';
+    for (const m of groundMeshes) m.visible = !sat;
+    lotMat.transparent = sat;
+    lotMat.opacity = sat ? LOT_SAT_OPACITY : 1;
+    lotMat.depthWrite = !sat;
+    lotMat.needsUpdate = true;
+    edgeMat.color.set(sat ? 0xfff3c4 : 0x2b2f36);
+    edgeMat.opacity = sat ? 0.9 : 0.55;
+    return nenMode;
+  }
 
   function dispose() {
     highlight(null); // trả hình học viền chọn
@@ -359,5 +383,5 @@ function construct(stage, canh, res) {
     return out;
   }
 
-  return { proj, localLots, lotMeshes, highlight, updateLabels, home, probe, dispose, areaRing, R };
+  return { proj, localLots, lotMeshes, highlight, updateLabels, home, probe, dispose, areaRing, R, setNen, getNen: () => nenMode };
 }

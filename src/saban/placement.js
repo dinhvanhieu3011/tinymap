@@ -4,11 +4,13 @@
 // Cây cảnh:  stage.model › 'Công trình' (root) › nhóm theo lớp (cong-trinh | cay | den | khac) ›
 //   chỗ đặt đơn: gốc (userData.ctId; vị trí = điểm đặt = gốc mẫu, rotation.y = −xoay, scale = tiLe)
 //                  › 'nâng' (y = groundOffset(bbox)) › bản sao GLB (đã nhân heSo) | hộp tạm | hộp lỗi
-//   nhóm cây/đèn ≥ 20 chỗ cùng mẫu: Group (userData.assetId) › một InstancedMesh cho mỗi Mesh của mẫu (userData.ids[instanceId] = ctId)
+//   nhóm ≥ ngưỡng chỗ cùng mẫu (mặc định cây/đèn ≥ 20; trang sa bàn: mọi lớp ≥ 6): Group (userData.assetId) ›
+//     một InstancedMesh cho mỗi Mesh của mẫu (userData.ids[instanceId] = ctId)
 // Ma trận mỗi bản = T(điểm đặt) · R_y(−xoay) · S(tiLe) · T(0, nâng, 0) · (ma trận Mesh trong mẫu, gồm heSo) — giống hệt chỗ đặt đơn.
 // Không gọi API: mọi thay đổi của người dùng phát qua onChange; chủ (main.js, Task 10) ghi máy chủ rồi gọi setPlacements.
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { placementToObject, objectToPlacementPatch } from './transform.js';
 import { groundOffset } from './glb-util.js';
 import {
@@ -18,18 +20,63 @@ import {
 
 const ACCENT = 0xff7a45;
 const MIN_INSTANCES = 20;
+const MERGE_MIN = 4; // mẫu có hơn chừng này Mesh: gộp theo vật liệu khi vẽ instanced
+
+/** Bản sao Float32 không xen kẽ (meshopt: thuộc tính lượng tử hoá/xen kẽ) của thuộc tính itemSize cho trước. */
+function floatAttr(attr, size) {
+  const n = attr.count, out = new Float32Array(n * size);
+  const get = [attr.getX, attr.getY, attr.getZ, attr.getW];
+  for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * size + k] = get[k].call(attr, i);
+  return new THREE.BufferAttribute(out, size);
+}
+
+/**
+ * Gộp các phần cùng vật liệu (một vật liệu, không mảng) thành một BufferGeometry đã nướng rel. Phần có vật liệu mảng/nhóm giữ
+ * nguyên. Chỉ giữ position (+ normal, uv khi mọi phần trong nhóm đều có). → [{ geometry, material, rel, merged? }].
+ */
+function mergeByMaterial(parts) {
+  const groups = new Map(), keep = [];
+  for (const p of parts) {
+    const m = p.material, pos = p.geometry.getAttribute('position');
+    if (Array.isArray(m) || !pos || p.geometry.groups?.length > 1) { keep.push(p); continue; }
+    if (!groups.has(m)) groups.set(m, []);
+    groups.get(m).push(p);
+  }
+  const out = [...keep];
+  for (const [material, list] of groups) {
+    if (list.length === 1) { out.push(list[0]); continue; }
+    const hasN = list.every(p => p.geometry.getAttribute('normal')), hasUV = list.every(p => p.geometry.getAttribute('uv'));
+    const geos = list.map(p => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', floatAttr(p.geometry.getAttribute('position'), 3));
+      if (hasN) g.setAttribute('normal', floatAttr(p.geometry.getAttribute('normal'), 3));
+      if (hasUV) g.setAttribute('uv', floatAttr(p.geometry.getAttribute('uv'), 2));
+      const idx = p.geometry.getIndex();
+      if (idx) g.setIndex(Array.from({ length: idx.count }, (_, i) => idx.getX(i)));
+      g.applyMatrix4(p.rel);
+      return g.index ? g : g.setIndex([...Array(g.getAttribute('position').count).keys()]);
+    });
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) { out.push(...list); continue; }
+    merged.computeBoundingSphere();
+    out.push({ geometry: merged, material, rel: new THREE.Matrix4(), merged: true });
+  }
+  return out;
+}
 const Z_LIMIT = 10000; // m: chặn z vô lý (máy chủ chỉ kiểm hữu hạn)
 
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * createPlacementLayer({ stage, proj, glb, getAsset(id) → Asset|undefined, onChange(ev), handleEscape = true }) → layer.
+ * createPlacementLayer({ stage, proj, glb, getAsset(id) → Asset|undefined, onChange(ev), handleEscape = true, minInstances = 20 }) → layer.
  * handleEscape false: lớp bỏ qua phím Esc (chủ có một trình xử lý Esc chung và tự gọi endPlacing()/select(null)).
+ * minInstances: số (chỉ cây/đèn, như đợt 2) hoặc ngưỡng theo lớp (trang sa bàn truyền PAGE_MIN_INSTANCES: mọi lớp từ 6 chỗ).
  * Sự kiện onChange: { kieu:'chon', id } | { kieu:'dat', moHinh, lon, lat, xoay } | { kieu:'sua', id, lon, lat, z, xoay, tiLe }
  *   | { kieu:'xoa', id } | { kieu:'nhan-ban', body } | { kieu:'huy-dat' [, loi] }.
  */
-export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = () => {}, handleEscape = true }) {
+export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = () => {}, handleEscape = true, minInstances = MIN_INSTANCES }) {
   const canvas = stage.renderer.domElement;
   const root = new THREE.Group();
   root.name = 'Công trình';
@@ -53,6 +100,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
   const cts = new Map();     // id → ct đang hiển thị (không gồm cho-dat)
   const items = new Map();   // id → chỗ đặt đơn { id, root, lift, content, moHinh, file, token, state }
   const groups = new Map();  // assetId → nhóm instanced { group, ids, meshes, parts, lift, file, capacity, token, state }
+  const partsCache = new Map(); // chữ ký mẫu → Promise<{ model, parts }> (hình học gộp do lớp sở hữu, giải phóng ở dispose)
   let selected = null;
   let mode = 'translate';
   let placing = null;        // { asset, root, lift, content, mats, token }
@@ -117,10 +165,10 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     lift.position.y = liftOf(asset);
     setContent(it, boxMesh(asset, tempMat));
     const token = ++it.token;
-    glb.instantiate(asset).then(model => {
+    partsOf(asset).then(({ model, parts }) => {
       if (disposed || items.get(it.id) !== it || it.token !== token) return;
       if (!validBbox(asset.bbox)) lift.position.y = liftOf(asset, model);
-      setContent(it, model);
+      setContent(it, parts.some(p => p.merged) ? groupOfParts(parts, asset) : model.clone(true));
       it.state = 'ready';
     }, e => {
       if (disposed || items.get(it.id) !== it || it.token !== token) return;
@@ -146,15 +194,48 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
   }
 
   // ---------------- nhóm instanced (cây/đèn) ----------------
-  /** Các phần vẽ của mẫu: [{ geometry, material, rel }] với rel = ma trận Mesh trong mẫu (gồm heSo). */
+  /**
+   * Các phần vẽ của mẫu: [{ geometry, material, rel }] với rel = ma trận Mesh trong mẫu (gồm heSo).
+   * Mẫu nhiều Mesh (> MERGE_MIN, vd. xưởng mẫu: 32 cây + hàng rào + …): gộp các Mesh CÙNG vật liệu thành một hình học (đã nướng
+   * rel, rel = đơn vị) → mỗi nhóm instanced chỉ còn ≈ số vật liệu lệnh vẽ thay vì số Mesh. Hình học gộp do lớp sở hữu (merged = true).
+   */
   function partsOfModel(model) {
     model.updateMatrixWorld(true);
     const parts = [];
     model.traverse(o => {
       if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh) parts.push({ geometry: o.geometry, material: o.material, rel: o.matrixWorld.clone() });
     });
-    return parts;
+    return parts.length > MERGE_MIN ? mergeByMaterial(parts) : parts;
   }
+  /**
+   * Phần vẽ (đã gộp theo vật liệu) của mẫu, dùng chung theo chữ ký mẫu: { model (bản mẫu đã nhân heSo — chỉ để clone/đo,
+   * không gắn vào cảnh), parts }. Nhóm/chỗ đặt dựng lại không gộp lại.
+   */
+  function partsOf(asset) {
+    const sig = assetSignature(asset);
+    let pp = partsCache.get(sig);
+    if (!pp) {
+      pp = glb.instantiate(asset).then(model => ({ model, parts: partsOfModel(model) }));
+      partsCache.set(sig, pp);
+      pp.catch(() => { if (partsCache.get(sig) === pp) partsCache.delete(sig); });
+    }
+    return pp;
+  }
+  /** Nhóm Mesh từ phần vẽ (hình học/vật liệu dùng chung) cho chỗ đặt đơn; ma trận rel đã gồm heSo. */
+  function groupOfParts(parts, asset) {
+    const g = new THREE.Group();
+    g.name = asset?.ten ?? 'Mô hình';
+    for (const p of parts) {
+      const m = new THREE.Mesh(p.geometry, p.material);
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(p.rel);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+    }
+    return g;
+  }
+
   function partsOfBox(asset, mat) {
     const { size, center } = placeholderBox(asset?.bbox);
     return [{ geometry: unitBox, material: mat, rel: new THREE.Matrix4().compose(_v.fromArray(center), _q.identity(), _s.fromArray(size)) }];
@@ -208,10 +289,10 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     buildMeshes(g);
     writeMatrices(g);
     const token = g.token;
-    glb.instantiate(asset).then(model => {
+    partsOf(asset).then(({ model, parts }) => {
       if (disposed || groups.get(assetId) !== g || g.token !== token) return;
       if (!validBbox(asset.bbox)) g.lift = liftOf(asset, model);
-      g.parts = partsOfModel(model);
+      g.parts = parts;
       g.state = 'ready';
       buildMeshes(g);
       writeMatrices(g);
@@ -237,7 +318,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
   // ---------------- đồng bộ ----------------
   /** Chia lại đơn/instanced theo cts + chỗ đang chọn; changed = id có thay đổi hình (cần đặt lại). */
   function sync(changed = new Set()) {
-    const { instanced, single } = groupForInstancing([...cts.values()], assetOf, { minInstances: MIN_INSTANCES, pinned: selected });
+    const { instanced, single } = groupForInstancing([...cts.values()], assetOf, { minInstances, pinned: selected });
     const singleSet = new Set(single);
     for (const id of [...items.keys()]) if (!singleSet.has(id)) removeItem(id);
     for (const id of single) {
@@ -587,6 +668,8 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     selHelper.material.dispose();
     for (const id of [...items.keys()]) removeItem(id);
     for (const aid of [...groups.keys()]) removeGroup(aid);
+    for (const pp of partsCache.values()) pp.then(({ parts }) => { for (const p of parts) if (p.merged) p.geometry.dispose(); }, () => {});
+    partsCache.clear();
     stage.model.remove(root);
     unitBox.dispose(); tempMat.dispose(); errMat.dispose(); ghostTempMat.dispose();
     cts.clear();

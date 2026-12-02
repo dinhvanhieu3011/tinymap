@@ -280,6 +280,16 @@ button { cursor: pointer; }
 .sb-toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 18; max-width: min(520px, calc(100% - 24px)); padding: 9px 14px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4); font-size: 12.5px; text-align: center; }
 .sb-toast.is-error { border-color: rgba(255, 85, 70, 0.6); color: #ffb3aa; }
 
+/* ---------- công tắc nền (Vệ tinh | Sơ đồ) + dòng nguồn ảnh / ghi chú demo ---------- */
+.sb-seg { display: inline-flex; align-items: center; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-solid); overflow: hidden; }
+.sb-seg__l { padding: 0 8px 0 10px; color: var(--muted); font-size: 12px; }
+.sb-seg__b { height: 100%; padding: 0 11px; border: 0; border-left: 1px solid var(--line); background: transparent; font-weight: 500; font-size: 12px; }
+.sb-seg__b:hover { background: var(--raise); }
+.sb-seg__b[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
+.sb-credits { position: absolute; left: 8px; bottom: 6px; right: 8px; z-index: 11; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; }
+.sb-credits > span { max-width: 100%; padding: 2px 7px; border-radius: 5px; background: rgba(13, 15, 18, 0.66); color: #d9dbe0; font-size: 10.5px; line-height: 1.35; }
+.sb-credits__demo { color: #f3d9a4; }
+
 /* thẻ công trình trên màn rộng: ô lưới riêng = cột cảnh, cả hai hàng (không dùng hàng tự cao của thẻ lô làm khung chứa),
    dính góc phải trên, cao tối đa bằng cảnh trừ lề, tự cuộn */
 .sb-card--float.pc-card {
@@ -299,4 +309,7 @@ button { cursor: pointer; }
   .sb[data-placing="1"] .sb-card { display: none !important; }
   .sb-tools { top: 8px; left: 8px; }
   .sb-toast { bottom: auto; top: 52px; }
+  .sb-seg__l { display: none; }
+  .sb-seg__b { padding: 0 8px; }
+  .sb-credits > span { font-size: 9.5px; }
 }

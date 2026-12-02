@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import {
   groupForInstancing, diffPlacements, nextDuplicate, keyAction, placeholderBox, yawOf, isClick, loaiOf, isMeaningfulChange, shouldWrite,
-  assetSignature,
+  assetSignature, PAGE_MIN_INSTANCES,
 } from '../src/saban/placement-logic.js';
 import { objectToPlacementPatch } from '../src/saban/transform.js';
 
@@ -34,6 +34,27 @@ test('groupForInstancing: công trình/khác không bao giờ instanced; đèn c
   assert.equal(r.single.length, 55);
   assert.ok(r.single.every(id => !id.startsWith('den')));
   assert.equal(groupForInstancing(many(5, 'cay'), ASSETS, { minInstances: 5 }).instanced.get('cay').length, 5);
+});
+
+test('groupForInstancing: ngưỡng theo lớp (trang demo): công trình 6 chỗ → instanced, 5 → đơn', () => {
+  const opts = { minInstances: PAGE_MIN_INSTANCES };
+  const six = groupForInstancing(many(6, 'nha'), ASSETS, opts);
+  assert.deepEqual([...six.instanced.keys()], ['nha']);
+  assert.equal(six.instanced.get('nha').length, 6);
+  assert.deepEqual(six.single, []);
+  const five = groupForInstancing(many(5, 'nha'), ASSETS, opts);
+  assert.equal(five.instanced.size, 0);
+  assert.equal(five.single.length, 5);
+  // cây/đèn/khác cũng theo ngưỡng 6; lớp vắng mặt trong object → không instancing
+  const r = groupForInstancing([...many(6, 'cay'), ...many(6, 'den'), ...many(6, 'khac')], ASSETS, opts);
+  assert.deepEqual([...r.instanced.keys()].sort(), ['cay', 'den', 'khac']);
+  const onlyTrees = groupForInstancing([...many(8, 'nha'), ...many(8, 'cay')], ASSETS, { minInstances: { cay: 3 } });
+  assert.deepEqual([...onlyTrees.instanced.keys()], ['cay']);
+  assert.equal(onlyTrees.single.length, 8);
+  // pinned tách ra đơn với ngưỡng theo lớp
+  const p = groupForInstancing(many(6, 'nha'), ASSETS, { ...opts, pinned: 'nha-2' });
+  assert.equal(p.instanced.get('nha').length, 5);
+  assert.deepEqual(p.single, ['nha-2']);
 });
 
 test('groupForInstancing: cho-dat bị loại (không đếm, không trả); asset thiếu → đơn; nhận object/hàm', () => {

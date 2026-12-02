@@ -378,6 +378,58 @@ try {
   await page.evaluate(list => window.harness.layer.setPlacements(list.map((c, i) => (i === 0 ? { ...c, trangThai: 'cho-dat' } : c))), all.slice(0, 20));
   check(await page.evaluate(() => !window.harness.layer.objectOf('ct-1')), 'cho-dat: không hiển thị');
 
+  // ===== 6b. công trình instanced (ngưỡng của trang: mọi lớp từ 6 chỗ cùng mẫu) =====
+  console.log('== công trình instanced ==');
+  {
+    await page.evaluate(() => window.harness.recreate({ page: true }));
+    const houses = await page.evaluate(([hid, P0]) => {
+      const { proj } = window.harness.built, out = [];
+      for (let i = 0; i < 6; i++) {
+        const [lon, lat] = proj.toLL(P0[0] - 120 + (i % 3) * 60, P0[1] + 60 + Math.floor(i / 3) * 40);
+        out.push({ id: `nha-${i}`, moHinh: hid, ten: `Nhà ${i}`, trangThai: 'da-dat', lon, lat, z: 0, xoay: 0, tiLe: 1, lo: [], thuocTinh: {} });
+      }
+      return out;
+    }, [house.id, P0]);
+    await page.evaluate(list => window.harness.layer.setPlacements(list), houses);
+    await loaded();
+    inst = await countInst();
+    const g = await page.evaluate(() => {
+      const meshes = [];
+      window.harness.layer.layers['cong-trinh'].traverse(o => { if (o.isInstancedMesh) meshes.push({ count: o.count, culled: o.frustumCulled, r: o.boundingSphere?.radius ?? 0 }); });
+      return meshes;
+    });
+    check(inst.single === 0 && g.length === 2 && g.every(m => m.count === 6 && m.culled && m.r > 60), `6 nhà cùng mẫu → 2 InstancedMesh (đế + tháp), mỗi cái 6 bản, khối cầu bao phủ cả nhóm (${JSON.stringify(g)})`);
+    // pickAt trên bản instanced → đúng id
+    const h4 = houses[4], h4xy = await page.evaluate(([lon, lat]) => window.harness.built.proj.toXY(lon, lat), [h4.lon, h4.lat]);
+    await lookAt(h4xy[0] + 20, h4xy[1] + 10, 160);
+    await settle();
+    const s4 = await screenOf(h4xy[0] + 20, h4xy[1] + 10, 6);
+    check(await page.evaluate(([x, y]) => window.harness.layer.pickAt(x, y), [s4.x, s4.y]) === 'nha-4', 'pickAt trên nhà instanced → nha-4');
+    await page.evaluate(() => window.harness.layer.select('nha-4'));
+    await loaded();
+    await events();
+    inst = await countInst();
+    check(inst.c.every(c => c === 5) && inst.single === 1 && await page.evaluate(() => window.harness.layer.gizmo.object === window.harness.layer.objectOf('nha-4')), `chọn nhà → tách riêng, tay nắm gắn (${JSON.stringify(inst)})`);
+    await page.screenshot({ path: path.join(OUT, 'placement-smoke-nha-inst.png') });
+    await page.locator('#txt').blur();
+    await page.keyboard.press('Delete');
+    ev = await events();
+    check(ev.length === 1 && ev[0].kieu === 'xoa' && ev[0].id === 'nha-4', `Delete trên nhà (từ nhóm) → xoa: ${JSON.stringify(ev)}`);
+    await page.keyboard.press('Control+d');
+    ev = await events();
+    check(ev.length === 1 && ev[0].kieu === 'nhan-ban' && ev[0].body.moHinh === house.id, `Ctrl+D → nhan-ban: ${JSON.stringify(ev[0]?.body)}`);
+    // chủ xoá thật (setPlacements không còn nha-4) → nhóm còn 5 = dưới ngưỡng → về chỗ đặt đơn, bỏ chọn
+    await page.evaluate(list => window.harness.layer.setPlacements(list), houses.filter(h => h.id !== 'nha-4'));
+    await loaded();
+    inst = await countInst();
+    ev = await events();
+    check(inst.n === 0 && inst.single === 5 && ev.some(e => e.kieu === 'chon' && e.id === null), `xoá còn 5 nhà → dưới ngưỡng 6, vẽ đơn, bỏ chọn (${JSON.stringify(inst)})`);
+    await page.evaluate(() => window.harness.recreate());
+    await page.evaluate(list => window.harness.layer.setPlacements(list), all.slice(0, 20));
+    await loaded();
+    await events();
+  }
+
   // ===== 7. mẫu hỏng: hộp lỗi, không chặn chỗ khác =====
   console.log('== mẫu hỏng ==');
   allow404 = true;

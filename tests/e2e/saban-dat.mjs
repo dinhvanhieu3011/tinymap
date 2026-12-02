@@ -137,7 +137,7 @@ let pageA, pageB;
 try {
   // ================= tab A =================
   console.log('== nạp ==');
-  pageA = await openPage('A', `${base}/saban.html?du-an=mau`);
+  pageA = await openPage('A', `${base}/saban.html?du-an=mau&nen=so-do`);
   const page = pageA;
   check(await page.locator('[role=tablist] [role=tab]').count() === 2, 'có hai tab Lô | Thư viện');
   check(await page.locator('#tab-lo').getAttribute('aria-selected') === 'true' && await page.locator('#tp-tv').isHidden(), 'mặc định tab Lô');
@@ -151,7 +151,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#library .lib-thumb img').length === 2, null, { timeout: 10_000 }).catch(() => {});
 
   // ================= tab B (mở sớm, sẽ cũ) =================
-  pageB = await openPage('B', `${base}/saban.html?du-an=mau`);
+  pageB = await openPage('B', `${base}/saban.html?du-an=mau&nen=so-do`);
   check(await pageB.evaluate(() => window.saban.placements().length) === 0, 'tab B: chưa có công trình');
 
   // ================= đặt bằng bấm =================

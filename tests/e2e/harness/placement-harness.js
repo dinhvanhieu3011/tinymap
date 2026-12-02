@@ -5,6 +5,7 @@ import { Stage } from '../../../src/scene/stage.js';
 import { buildSaban } from '../../../src/saban/scene.js';
 import { createGlbCache } from '../../../src/saban/glb.js';
 import { createPlacementLayer } from '../../../src/saban/placement.js';
+import { PAGE_MIN_INSTANCES } from '../../../src/saban/placement-logic.js';
 
 const harness = { ready: false, events: [], error: null };
 window.harness = harness;
@@ -19,11 +20,18 @@ async function main() {
   stage.setTime({ utcMs: Date.UTC(2026, 5, 1, 5, 0), lat: canh.duAn.goc.lat, lon: canh.duAn.goc.lon, hour: 12 });
   const assets = new Map(canh.thuVien.map(a => [a.id, a]));
   const glb = createGlbCache();
-  const layer = createPlacementLayer({
+  const make = (opts = {}) => createPlacementLayer({
     stage, proj: built.proj, glb, getAsset: aid => assets.get(aid),
-    onChange: ev => harness.events.push(ev),
+    onChange: ev => harness.events.push(ev), ...opts,
   });
+  const layer = make();
   layer.setPlacements(canh.congTrinh);
+  /** Dựng lại lớp với tuỳ chọn khác (vd. { page: true } → ngưỡng instancing của trang: mọi lớp từ 6 chỗ). */
+  harness.recreate = ({ page = false } = {}) => {
+    harness.layer.dispose();
+    harness.layer = make(page ? { minInstances: PAGE_MIN_INSTANCES } : {});
+    return true;
+  };
   Object.assign(harness, { stage, built, layer, glb, canh, assets, ready: true });
 }
 

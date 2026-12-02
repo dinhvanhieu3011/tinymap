@@ -113,6 +113,45 @@ Danh sách cố định trong script (xưởng mẫu S/M/L/XL, Tamagawa, nhà đ
 **Chưa có**: ghép/chia/khôi phục lô (đợt 4), trang chi tiết công trình (đợt 3), hệ VN2000 chính thức của dự án (hiện là
 giả định), xuất CityJSON; đăng nhập.
 
+### Trang demo (tự điền)
+
+Không cần đặt tay từng công trình, từng cây: script tự điền công trình theo lô (SHP), cây dọc đường/lô cây xanh/viền lô
+xưởng và cột đèn dọc đường, rồi trang hiện trên nền ảnh vệ tinh.
+
+```bash
+npm start                                              # 1. máy chủ (giữ chạy)
+node scripts/saban/auto-fill.mjs --du-an songkhoai     # 2. tự điền (= npm run saban:demo), ~10–60 s
+# 3. mở http://127.0.0.1:8080/saban.html?du-an=songkhoai
+```
+
+- Script **chỉ nói chuyện với máy chủ đang chạy qua HTTP** (`--may-chu http://127.0.0.1:8080` mặc định): kiểm hợp lệ, `rev`,
+  nhật ký và chặn Host vẫn áp dụng; ghi bằng lô nguyên tử `cong-trinh/lo-loat` (≤ 500 việc/lần, tự đọc lại `rev` khi 409).
+- **Quy tắc** nằm trong `scripts/saban/demo-quy-tac.json` (sửa số, chạy lại; khoá thiếu dùng mặc định trong
+  `auto-fill-lib.mjs`): mẫu xưởng theo cỡ lô (`CN-S/M/L/XL`), mật độ tối đa khi xếp nhiều xưởng (`matDoToiDa` 55 %; xưởng đầu
+  tiên được tới sát chỉ tiêu lô), khoảng lùi/khoảng cách, mã lô → trạm (`loDacBiet`: HT-01/04 xử lý nước thải, HT-06/08 trạm
+  biến áp, HT-02 cấp nước, CC-01 nhà điều hành; `null` = để trống), sân bóng ở lô cây xanh công cộng (ưu tiên lô có sân khảo
+  sát từ ảnh), cây (16 m dọc đường hai bên, lưới 14 m trong lô cây xanh, hàng 12 m viền lô xưởng; trần 9000), đèn (40 m xen
+  kẽ hai bên, cần đèn quay vào đường; trần 1200). Không dùng ngẫu nhiên: chạy lại cho kết quả y hệt.
+- **Mẫu "cả lô" được tách phần** (`demo-templates.mjs`): mỗi xưởng mẫu/trạm là cả một lô (nền, sân, hàng rào, cây, nhà), nên
+  đặt nguyên mẫu thì mật độ tính theo khối bao sẽ ≈ cả lô. Script tách mỗi mẫu thành các GLB cùng gốc — từng **khối nhà** (lớp
+  Công trình, tính mật độ) và **sân, cổng, cây** (lớp Khác, bỏ tấm nền) — rồi đặt chồng đúng một chỗ, ráp lại y như mẫu. Phần tách
+  tên `"<mẫu> · <phần> (demo)"`, tải qua API như mẫu thường (khử trùng theo băm). Mẫu gốc trong thư viện không bị đổi.
+- Hai mẫu tạm do hệ thống tự vẽ: **Cây tạm (demo)**, **Cột đèn tạm (demo)** (`make-demo-models.mjs`; gốc ở **tâm đáy**, khác
+  mẫu công trình gốc tây-nam).
+- **Nhãn**: mọi chỗ đặt do script tạo có `thuocTinh.nguon = "demo-tu-dong"` (+ `quyTac`). Mỗi lần chạy, script **xoá trước** các
+  chỗ đặt có nhãn này rồi đặt lại; công trình bạn đặt tay (không có nhãn) **không bị đụng tới**. Chỗ đặt demo vẫn là công trình
+  thường: chọn, dời, xoá được trên trang (dời rồi chạy lại script thì bị thay lại theo quy tắc).
+- `--xoa`: chỉ gỡ các chỗ đặt nhãn demo. `--khong-cay`, `--khong-den`: bỏ cây / đèn. `--cau-hinh <tệp>`: tệp quy tắc khác.
+- Cuối lần chạy in bảng tóm tắt: số công trình theo mẫu, cây, đèn, lô bỏ qua kèm lý do, mật độ min/tb/max lô công nghiệp,
+  lô vượt chỉ tiêu (do demo phải là 0; lô vượt vì công trình đặt tay được liệt kê riêng).
+- **Nền**: công tắc **Nền: Vệ tinh | Sơ đồ** ở thanh trên (mặc định Vệ tinh, nhớ trong phiên). Ảnh **Esri World Imagery** do
+  trình duyệt tải trực tiếp (cần Internet; dòng nguồn ảnh *"Ảnh vệ tinh: Esri, Maxar, Earthstar Geographics"* ở góc dưới trái).
+  Không tải được → báo một lần và tự về Sơ đồ. `?nen=so-do` / `?nen=ve-tinh` trên địa chỉ ép kiểu nền (kiểm thử chạy
+  `?nen=so-do`, không cần mạng). Ở nền vệ tinh mặt lô tô mờ, viền sáng để ảnh vẫn thấy qua lô.
+- Hiển thị ~10 000 chỗ đặt: mẫu có ≥ 6 chỗ đặt vẽ bằng InstancedMesh (mọi lớp), mẫu nhiều mảnh được gộp theo vật liệu; thẻ lô
+  chỉ liệt kê tối đa 50 công trình (*"… và N công trình khác"*), cây/đèn chỉ đếm theo mẫu.
+- Kiểm thử trên bản chép dữ liệu thật: `node tests/e2e/demo-fill.mjs` (không có `data/` thì bỏ qua).
+
 ## Sa bàn số KCN Sông Khoai (bản demo trong app OSM)
 
 Mở trang là tự dựng cụm GĐ1 phía tây KCN Sông Khoai (Quảng Yên, Quảng Ninh). Nút **KCN Sông Khoai** ở thanh trên dựng lại. Thêm `?noauto` vào địa chỉ để mở trang trống.

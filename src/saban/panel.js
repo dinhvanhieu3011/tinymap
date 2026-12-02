@@ -170,6 +170,43 @@ function placementButton(ct, getAsset, onPick, extraCls) {
   return li;
 }
 
+/** Số dòng nút công trình tối đa trong một danh sách (thẻ lô, Ngoài lô); phần còn lại gộp một dòng "… và N công trình khác". */
+export const LIST_MAX = 50;
+const COUNT_ONLY = new Set(['cay', 'den']);
+
+/** Cây/đèn cùng mẫu từ chừng này chỗ trở lên: chỉ một dòng đếm (ít hơn: vẫn từng nút để bấm chọn được). */
+export const COUNT_MIN = 6;
+
+/**
+ * Vẽ danh sách chỗ đặt vào ul: cây/đèn cùng mẫu ≥ COUNT_MIN chỗ chỉ đếm theo mẫu ("Cây tạm (demo): 112"); còn lại mỗi chỗ
+ * một nút, tối đa LIST_MAX, dư → một dòng "… và N công trình khác". Trả ul.
+ */
+function placementList(cts, getAsset, onPick) {
+  const ul = h('ul', 'lc-list');
+  const byAsset = new Map();
+  for (const ct of cts) {
+    const a = safeAsset(getAsset, ct);
+    if (a && COUNT_ONLY.has(a.loai)) {
+      const k = a.id ?? ct.moHinh;
+      if (!byAsset.has(k)) byAsset.set(k, { ten: a.ten || '(không tên)', loai: a.loai, list: [] });
+      byAsset.get(k).list.push(ct);
+    }
+  }
+  const counted = new Set();
+  const counts = [];
+  for (const c of byAsset.values()) if (c.list.length >= COUNT_MIN) { counts.push(c); for (const ct of c.list) counted.add(ct); }
+  const rest = cts.filter(ct => !counted.has(ct));
+  for (const c of counts) c.n = c.list.length;
+  for (const ct of rest.slice(0, LIST_MAX)) ul.append(placementButton(ct, getAsset, onPick));
+  if (rest.length > LIST_MAX) ul.append(h('li', 'lc-item lc-more', `… và ${rest.length - LIST_MAX} công trình khác`));
+  for (const c of counts) {
+    const li = h('li', 'lc-item lc-count');
+    li.append(h('span', 'lc-ct__ten', `${c.ten}: ${c.n}`), h('span', 'lc-ct__loai', LOAI_NHAN[c.loai] || ''));
+    ul.append(li);
+  }
+  return ul;
+}
+
 /** Ba mục thêm của thẻ lô (đợt 2): Công trình (N), Mật độ xây dựng, Chờ đặt lại (N). */
 function lotExtras(lot, ex, { getAsset, onPickPlacement }) {
   const cts = Array.isArray(ex.cts) ? ex.cts : [];
@@ -179,11 +216,8 @@ function lotExtras(lot, ex, { getAsset, onPickPlacement }) {
 
   const secCt = h('section', 'lc-sec lc-cts');
   secCt.append(h('h3', 'lc-h', `Công trình (${cts.length})`));
-  if (cts.length) {
-    const ul = h('ul', 'lc-list');
-    for (const ct of cts) ul.append(placementButton(ct, getAsset, onPickPlacement));
-    secCt.append(ul);
-  } else secCt.append(h('p', 'lc-empty', 'Chưa có công trình.'));
+  if (cts.length) secCt.append(placementList(cts, getAsset, onPickPlacement));
+  else secCt.append(h('p', 'lc-empty', 'Chưa có công trình.'));
   out.push(secCt);
 
   const secD = h('section', 'lc-sec lc-density');
@@ -233,7 +267,5 @@ export function renderOutsideList(el, cts, getAsset, onPickPlacement) {
   const list = cts || [];
   el.append(h('h3', 'lc-h', `Ngoài lô (${list.length})`));
   if (!list.length) { el.append(h('p', 'lc-empty', 'Không có')); return; }
-  const ul = h('ul', 'lc-list');
-  for (const ct of list) ul.append(placementButton(ct, getAsset, onPickPlacement));
-  el.append(ul);
+  el.append(placementList(list, getAsset, onPickPlacement));
 }

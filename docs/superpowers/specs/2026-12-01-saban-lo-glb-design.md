@@ -325,6 +325,13 @@ tên máy ngoài danh sách hoặc `Sec-Fetch-Site: cross-site` (chống DNS reb
 3. **Trang chi tiết.**
 4. **Ghép / chia / khôi phục.**
 
+**Mốc demo (sau đợt 2, 12/2026)** — theo yêu cầu chủ dự án "có trang demo trước, dữ liệu tự điền, theo SHP và hình ảnh":
+- `scripts/saban/auto-fill.mjs` (chỉ qua HTTP) điền công trình/cây/đèn theo quy tắc `demo-quy-tac.json`; mọi chỗ đặt mang
+  `thuocTinh.nguon = 'demo-tu-dong'`, chạy lại = xoá nhãn đó rồi đặt lại (chỗ đặt tay không bị đụng). Mẫu "cả lô" tách thành khối
+  nhà (cong-trinh) + sân (khac) cùng gốc để mật độ tính theo phần nhà; mẫu tạm cây/đèn tự vẽ (gốc tâm đáy).
+- `saban.html`: công tắc nền Vệ tinh (Esri, trình duyệt tải) | Sơ đồ, `?nen=`; instancing mọi lớp từ 6 chỗ cùng mẫu, gộp
+  mảnh theo vật liệu; thẻ lô ≤ 50 nút, cây/đèn chỉ đếm.
+
 Trước đợt 1: chốt mốc so sánh cho luồng OSM (working tree hiện có nhiều thay đổi chưa commit — hỏi người dùng có commit làm mốc không).
 
 ## 7. Để người làm tự quyết

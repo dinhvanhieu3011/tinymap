@@ -90,7 +90,7 @@ try {
   const { server, base } = await startServer(dataRoot);
   try {
     console.log('== mau ==');
-    const { page } = await openPage(browser, `${base}/saban.html?du-an=mau`);
+    const { page } = await openPage(browser, `${base}/saban.html?du-an=mau&nen=so-do`);
     await page.waitForFunction(() => window.saban?.ready === true, null, { timeout: 60_000 });
     check(await page.title() === 'Khu mẫu — Sa bàn', `tiêu đề trang: ${await page.title()}`);
     check(await page.locator('#ten-du-an').textContent() === 'Khu mẫu', 'tên dự án ở thanh trên');
@@ -203,7 +203,7 @@ try {
     // dự án không tồn tại → khung báo lỗi + nút thử lại
     console.log('== khong-co ==');
     const before = errors.length;
-    const { page: p2, pageErrors } = await openPage(browser, `${base}/saban.html?du-an=khong-co`, { allowHttpErrors: true });
+    const { page: p2, pageErrors } = await openPage(browser, `${base}/saban.html?du-an=khong-co&nen=so-do`, { allowHttpErrors: true });
     await p2.waitForSelector('.sb-status.is-error', { timeout: 30_000 });
     check(await p2.locator('#btn-retry').isVisible(), 'khung lỗi có nút "Thử lại"');
     const msg = await p2.locator('#status-msg').textContent();
@@ -228,7 +228,7 @@ try {
     const { server, base } = await startServer(root);
     try {
       const t0 = Date.now();
-      const { page } = await openPage(browser, `${base}/saban.html?du-an=songkhoai`);
+      const { page } = await openPage(browser, `${base}/saban.html?du-an=songkhoai&nen=so-do`);
       await page.waitForFunction(() => window.saban?.ready === true, null, { timeout: 60_000 });
       console.log(`  sẵn sàng sau ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       await setOnly(page, false);

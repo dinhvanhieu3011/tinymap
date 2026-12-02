@@ -20,27 +20,38 @@ export function loaiOf(asset) {
   return LOAI.includes(asset?.loai) ? asset.loai : 'khac';
 }
 
+/** Ngưỡng instancing của trang sa bàn (placement.js): mọi lớp, từ 6 chỗ đặt cùng mẫu. */
+export const PAGE_MIN_INSTANCES = { 'cong-trinh': 6, cay: 6, den: 6, khac: 6 };
+
 /**
  * Chia chỗ đặt (đã lọc 'cho-dat') thành nhóm vẽ InstancedMesh theo mô hình và nhóm đơn.
- * Chỉ asset lớp cay/den có ≥ minInstances chỗ đặt; `pinned` (chỗ đang chọn) luôn tách ra đơn nhưng vẫn tính vào ngưỡng
+ * minInstances: số (mặc định 20 — chỉ lớp cay/den được instancing, như đợt 2) HOẶC object theo lớp
+ * { 'cong-trinh': 6, cay: 6, … } — lớp có trong object được instancing khi mẫu có ≥ ngưỡng đó; lớp vắng mặt → không instancing.
+ * `pinned` (chỗ đang chọn) luôn tách ra đơn nhưng vẫn tính vào ngưỡng
  * (để chọn/bỏ chọn không làm cả nhóm nhảy qua lại giữa hai cách vẽ).
  * → { instanced: Map<assetId, ctId[]>, single: ctId[] }
  */
 export function groupForInstancing(cts, assetsById, { minInstances = 20, pinned = null } = {}) {
   const get = assetLookup(assetsById);
+  const perLayer = minInstances && typeof minInstances === 'object';
+  const thresholdOf = a => {
+    if (!a) return Infinity;
+    if (perLayer) { const t = minInstances[loaiOf(a)]; return Number.isFinite(t) && t >= 1 ? t : Infinity; }
+    return INSTANCED_LOAI.has(a.loai) ? minInstances : Infinity;
+  };
   const byAsset = new Map();
   const single = [];
   for (const ct of cts) {
     if (!shown(ct)) continue;
     const a = get(ct.moHinh);
-    if (a && INSTANCED_LOAI.has(a.loai)) {
+    if (thresholdOf(a) < Infinity) {
       if (!byAsset.has(ct.moHinh)) byAsset.set(ct.moHinh, []);
       byAsset.get(ct.moHinh).push(ct.id);
     } else single.push(ct.id);
   }
   const instanced = new Map();
   for (const [assetId, ids] of byAsset) {
-    if (ids.length >= minInstances) {
+    if (ids.length >= thresholdOf(get(assetId))) {
       const rest = ids.filter(id => id !== pinned);
       if (rest.length < ids.length) single.push(pinned);
       instanced.set(assetId, rest);
