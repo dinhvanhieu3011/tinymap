@@ -15,6 +15,10 @@ window.vn = vn;
 window.makeEllipsoidProjection = makeEllipsoidProjection;
 harness.release = (err) => { const h = harness.hold; harness.hold = null; if (h) (err ? h.rej(new Error(err)) : h.res()); };
 
+// harness.actionMode = 'hold' -> onDuplicate/onDelete tra Promise cho harness.releaseAction(); mac dinh tra undefined
+const actionPromise = () => (harness.actionMode === 'hold' ? new Promise(res => { harness.actionHold = res; }) : undefined);
+harness.releaseAction = () => { const h = harness.actionHold; harness.actionHold = null; if (h) h(); };
+
 async function main() {
   const q = new URLSearchParams(location.search);
   const canh = await (await fetch('/api/du-an/mau/canh')).json();
@@ -42,8 +46,8 @@ async function main() {
       if (harness.mode === 'reject') return Promise.reject(new Error('máy chủ từ chối'));
       return undefined;
     },
-    onDelete: id => { harness.calls.del.push(id); },
-    onDuplicate: id => { harness.calls.dup.push(id); },
+    onDelete: id => { harness.calls.del.push(id); return actionPromise(); },
+    onDuplicate: id => { harness.calls.dup.push(id); return actionPromise(); },
     onClose: () => { harness.calls.close++; },
     onOpenDetail: ct => { harness.calls.detail.push(ct.id); },
     snapAngle: () => harness.snap,

@@ -10,7 +10,7 @@ const round = (v, d) => { const k = 10 ** d; return Math.round(v * k) / k + 0; }
 /** '12,5' / '12.5' → 12.5; rỗng, chữ, tràn (1e999), NaN, hai dấu phân cách → null. */
 export function parseNum(text) {
   if (typeof text !== 'string') return null;
-  const t = text.trim().replace(',', '.');
+  const t = text.trim().replace(/[−–‒—]/g, '-').replace(',', '.'); // dấu trừ Unicode → '-'
   if (!NUM_RE.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
@@ -18,9 +18,9 @@ export function parseNum(text) {
 
 /** Góc → [0, 360). */
 export function normaliseXoay(v) {
-  let r = ((v % 360) + 360) % 360;
-  if (r >= 360) r = 0;
-  return round(r, 6);
+  let r = round(((v % 360) + 360) % 360, 6);
+  if (r >= 360) r = 0; // sau làm tròn: −1e-12 và 359,9999999 đều về 0, không bao giờ 360
+  return r;
 }
 
 const RANGES = {
@@ -43,12 +43,19 @@ export function validateField(name, value) {
 const DEC = { e: 3, n: 3, lon: 7, lat: 7, z: 3, xoay: 3, tiLe: 4 };
 const cur = ct => ({ lon: ct.lon, lat: ct.lat, z: ct.z ?? 0, xoay: normaliseXoay(ct.xoay ?? 0), tiLe: ct.tiLe ?? 1 });
 
+/** lon/lat → VN2000 hoặc null khi không hữu hạn / cách kinh tuyến trục từ 6° trở lên (ngoài miền đúng của hệ giả định). */
+function vnOf(lon, lat, params) {
+  if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon - params.lon0) >= 6 || Math.abs(lat) > 90) return null;
+  const v = lonLatToVn2000(lon, lat, params);
+  return Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null;
+}
+
 /** Chuỗi hiển thị cho các ô số. */
 export function fieldsFromPlacement(ct, params = VN2000_GIA_DINH) {
   const c = cur(ct);
   const s = (x, d) => String(round(x, d));
   const hasPos = Number.isFinite(c.lon) && Number.isFinite(c.lat); // cho-dat: chưa có vị trí
-  const v = hasPos ? lonLatToVn2000(c.lon, c.lat, params) : null;
+  const v = hasPos ? vnOf(c.lon, c.lat, params) : null; // ngoài miền hợp lệ: để trống, không in "NaN"
   return {
     e: v ? v.x.toFixed(DEC.e) : '', n: v ? v.y.toFixed(DEC.n) : '',
     lon: hasPos ? c.lon.toFixed(DEC.lon) : '', lat: hasPos ? c.lat.toFixed(DEC.lat) : '',
@@ -66,10 +73,11 @@ export function patchFromEdit(name, text, ct, params = VN2000_GIA_DINH) {
   const c = cur(ct);
   const r9 = v => Math.round(v * 1e9) / 1e9;
   if (name === 'e' || name === 'n') {
-    const v = lonLatToVn2000(c.lon, c.lat, params);
+    const v = vnOf(c.lon, c.lat, params);
+    if (!v) return { loi: 'Vị trí hiện tại ngoài miền VN2000 (giả định) — sửa bằng kinh/vĩ độ.' };
     if (round(num, DEC.e) === round(name === 'e' ? v.x : v.y, DEC.e)) return { patch: null };
     const ll = vn2000ToLonLat(name === 'e' ? num : v.x, name === 'n' ? num : v.y, params);
-    if (!Number.isFinite(ll.lon) || !Number.isFinite(ll.lat) || Math.abs(ll.lon - params.lon0) > 6 || Math.abs(ll.lat) > 90) {
+    if (!Number.isFinite(ll.lon) || !Number.isFinite(ll.lat) || Math.abs(ll.lon - params.lon0) >= 6 || Math.abs(ll.lat) > 90) {
       return { loi: 'Toạ độ ngoài miền hợp lệ của hệ VN2000 (giả định).' };
     }
     for (const k of ['lon', 'lat']) { const ok = validateField(k, ll[k]); if (!ok.ok) return { loi: ok.loi }; }

@@ -157,6 +157,13 @@ try {
     check(bad === 'true' && re.test(m) && /solid/.test(outline) && /255, 85, 70/.test(outline) && !(await msgOf(k).isHidden()), `${k}="${txt}": viền đỏ + "${m}"`);
   }
   check((await patches()).length === 0, 'chuỗi sai: không có patch nào');
+  const a11y = await page.evaluate(() => { const w = document.querySelector('.pc-f[data-field="e"]'); const i = w.querySelector('input'), m = w.querySelector('.pc-fmsg'); return { role: m.getAttribute('role'), desc: i.getAttribute('aria-describedby'), id: m.id, inv: i.getAttribute('aria-invalid') }; });
+  check(a11y.role === 'alert' && a11y.desc === a11y.id && a11y.inv === 'true', `ô lỗi: thông báo role=alert, aria-describedby trỏ tới nó (${JSON.stringify(a11y)})`);
+  await F('e').fill('1');
+  check(await F('e').getAttribute('aria-describedby') === null, 'gõ lại: bỏ aria-describedby');
+  await F('xoay').fill('\u221290'); await F('xoay').press('Enter');
+  check((await patches()).at(-1)?.patch.xoay === 270, 'dấu trừ Unicode "−90" → xoay 270');
+  await show(ct1); await reset();
   await F('z').fill('3');
   check(await F('z').getAttribute('aria-invalid') === null && await msgOf('z').isHidden(), 'gõ lại: bỏ viền đỏ + thông báo');
   await F('z').press('Escape');
@@ -189,6 +196,59 @@ try {
   check(await F('tiLe').inputValue() === '1' && !(await F('tiLe').isDisabled()), 'Promise từ chối: "lỗi: …", tiLe khôi phục 1, mở khoá');
   await reset(); await show(ct1);
 
+  // ===== đổi thẻ khi còn sửa dở: không gửi cho ai =====
+  console.log('== đổi thẻ giữa chừng ==');
+  const ct2 = { ...ct1, id: 'c2', ten: 'Xưởng B', z: 7, tiLe: 2, thuocTinh: { Ghi: 'c2' } };
+  await F('z').fill('9'); // chưa blur/Enter
+  await show(ct2);
+  check((await patches()).length === 0, 'gõ z=9 ở c1 (không blur) rồi show(c2): KHÔNG có patch nào');
+  check(await F('z').inputValue() === '7' && await page.locator('.pc-name').inputValue() === 'Xưởng B', 'c2 hiện giá trị của chính nó (z 7), không dính chữ gõ dở của c1');
+  await show(ct1);
+  check(await F('z').inputValue() === '1.5' && (await patches()).length === 0, 'quay lại c1: z là 1.5 (sửa dở đã bỏ), vẫn không patch');
+  await page.locator('.pc-name').fill('Tên dở'); // chưa blur
+  await show(ct2);
+  check((await patches()).length === 0 && await page.locator('.pc-name').inputValue() === 'Xưởng B', 'tên gõ dở ở c1 rồi show(c2): không patch, c2 giữ tên');
+  await show({ ...ct1, thuocTinh: { Ghi: 'c1' } });
+  await page.locator('.pc-prop__v').first().fill('sửa dở');
+  await show(ct2);
+  check((await patches()).length === 0 && await page.locator('.pc-prop__v').first().inputValue() === 'c2', 'giá trị thuộc tính gõ dở ở c1 rồi show(c2): không patch, c2 giữ "c2"');
+  await show({ ...ct1, thuocTinh: { Ghi: 'c1' } });
+  await page.locator('.pc-addk').fill('Khoá dở'); await page.locator('.pc-addv').fill('x');
+  await show(null);
+  check((await patches()).length === 0, 'ô thêm thuộc tính dở rồi show(null): không patch');
+  await show(ct1);
+
+  // ===== kết thúc muộn của công trình cũ không đụng thẻ mới =====
+  console.log('== patch muộn của thẻ cũ ==');
+  await page.evaluate(() => { window.harness.mode = 'hold'; });
+  await F('z').fill('9'); await F('z').press('Enter');
+  check(await F('z').isDisabled() && (await patches()).length === 1, 'c1: patch đang bay, c1 bị khoá');
+  await show(ct2);
+  check(!(await F('z').isDisabled()) && !(await page.locator('.pc-name').isDisabled()) && await page.locator('.pc-body').getAttribute('aria-busy') === 'false', 'show(c2) khi c1 còn bay: c2 KHÔNG bị khoá theo');
+  await F('tiLe').fill('5'); // c2 sửa dở, tiêu điểm đang ở ô tiLe
+  await page.evaluate(() => window.harness.release('c1 hỏng muộn'));
+  await page.waitForTimeout(150);
+  const late = await page.evaluate(() => ({ errHidden: document.querySelector('.pc-err').hidden, errText: document.querySelector('.pc-err').textContent, tiLe: document.querySelector('.pc-f[data-field="tiLe"] input').value, dis: document.querySelector('.pc-body').disabled, key: document.activeElement.dataset.focusKey, z: document.querySelector('.pc-f[data-field="z"] input').value, name: document.querySelector('.pc-name').value }));
+  check(late.errHidden && late.errText === '' && late.tiLe === '5' && !late.dis && late.key === 'tiLe' && late.z === '7' && late.name === 'Xưởng B', `c1 bị từ chối muộn: c2 không lỗi, giữ tiLe gõ dở "5", còn mở khoá, tiêu điểm ở tiLe (${JSON.stringify(late)})`);
+  check((await patches()).length === 1, 'chỉ có patch của c1, không patch cho c2');
+  await show(ct1);
+  check(!(await F('z').isDisabled()) && await page.locator('.pc-err').isHidden(), 'quay lại c1 sau khi patch kết thúc: mở khoá, không lỗi');
+  // c1 bay, sang c2, c2 cũng bay: kết thúc của c1 không mở khoá c2
+  await reset();
+  await page.evaluate(() => { window.harness.mode = 'hold'; });
+  await F('z').fill('8'); await F('z').press('Enter');
+  await page.evaluate(() => { window.harness.c1hold = window.harness.hold; window.harness.hold = null; });
+  await show(ct2);
+  await F('z').fill('6'); await F('z').press('Enter');
+  check(await F('z').isDisabled() && (await patches()).length === 2, 'c2 có patch bay riêng: bị khoá');
+  await page.evaluate(() => window.harness.c1hold.res());
+  await page.waitForTimeout(150);
+  check(await F('z').isDisabled(), 'patch c1 xong muộn: c2 vẫn khoá (theo yêu cầu của chính nó)');
+  await page.evaluate(() => window.harness.release());
+  await page.waitForFunction(() => !document.querySelector('.pc-body').disabled);
+  check(await F('z').inputValue() === '6', 'patch c2 xong: mở khoá, z = 6');
+  await reset(); await show(ct1);
+
   // ===== tên =====
   console.log('== tên ==');
   await page.locator('.pc-name').fill('Xưởng B'); await page.locator('.pc-name').press('Enter');
@@ -207,7 +267,7 @@ try {
 
   // ===== thuộc tính =====
   console.log('== thuộc tính ==');
-  const pmsg = () => page.locator('.pc-sec .pc-fmsg[role=alert]');
+  const pmsg = () => page.locator('.pc-add ~ .pc-fmsg');
   await page.locator('.pc-addk').fill('Chủ đầu tư'); await page.locator('.pc-addv').fill('Công ty X');
   await page.locator('.pc-addb').click();
   p = await patches();
@@ -252,6 +312,20 @@ try {
   check(JSON.stringify((await calls()).detail) === '["c1"]', 'Xem chi tiết: onOpenDetail(ct)');
   await page.locator('.pc-close').click();
   check((await calls()).close === 1, 'nút ✕: onClose');
+  // bấm đúp khi Promise của chủ chưa xong: gọi đúng một lần
+  await show(null); await show(ct1);
+  await page.evaluate(() => { window.harness.actionMode = 'hold'; window.harness.calls.dup.length = 0; window.harness.calls.del.length = 0; });
+  await page.locator('.pc-actions .pc-btn', { hasText: 'Nhân bản' }).dblclick();
+  check((await calls()).dup.length === 1 && await page.locator('.pc-actions .pc-btn', { hasText: 'Nhân bản' }).isDisabled(), 'bấm đúp Nhân bản: onDuplicate gọi 1 lần, nút khoá trong lúc chờ');
+  await page.evaluate(() => window.harness.releaseAction());
+  await page.waitForFunction(() => !document.querySelector('.pc-actions button:disabled'));
+  check(!(await page.locator('.pc-actions .pc-btn', { hasText: 'Nhân bản' }).isDisabled()), 'Promise xong: nút Nhân bản mở lại');
+  await xoaBtn().click();
+  await page.locator('.pc-actions .pc-btn--danger').dblclick();
+  check((await calls()).del.length === 1 && await page.locator('.pc-actions .pc-btn--danger').isDisabled(), 'bấm đúp xác nhận Xoá: onDelete gọi 1 lần, nút khoá');
+  await page.evaluate(() => { window.harness.releaseAction(); window.harness.actionMode = 'ok'; });
+  await page.waitForFunction(() => !document.querySelector('.pc-actions button:disabled'));
+  await show(null); await show(ct1);
   check(await page.locator('.pc-snap').isHidden(), 'snapAngle null: nút "Xoay song song" ẩn');
   await page.evaluate(() => { window.harness.snap = 33.5; });
   await show(ct1);
@@ -320,6 +394,9 @@ try {
   check((await lc().locator('.lc-density__n').innerText()) === '—' && await lc().locator('.lc-warn').count() === 0, 'density null → "—", không cảnh báo');
   await page.evaluate(() => { window.harness.extras['lo-0003'] = { cts: [], density: { matDo: 0.02, vuot: false }, choDat: [] }; window.harness.panel.refresh(); });
   check((await lc().locator('.lc-density__v').innerText()) === '2,0% / 5%' && await lc().locator('.lc-density.is-over').count() === 0, 'refresh() vẽ lại thẻ hiện tại: 2,0% / 5%, không đỏ');
+  await page.evaluate(() => { window.harness.extras['lo-0003'] = { cts: [{ id: 'cZ', moHinh: 'khong-co', ten: 'Mồ côi' }], density: { matDo: 0.01, vuot: false, dienTichDay: 10 }, choDat: [] }; window.harness.panel.refresh(); });
+  const t3 = await lc().innerText();
+  check(!/NaN|undefined/.test(t3) && await lc().locator('.lc-density__a').count() === 0 && /Mồ côi/.test(t3), 'dienTichLo thiếu: không in "NaN m²"; mẫu không có trong thư viện: nút vẫn vẽ');
   await page.evaluate(() => { window.harness.panel.select(null); window.harness.panel.refresh(); });
   check(await lc().isHidden(), 'refresh() khi không chọn lô: không mở thẻ');
   await page.evaluate(() => window.harness.renderOutside([]));

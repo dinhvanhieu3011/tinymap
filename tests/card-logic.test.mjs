@@ -139,3 +139,38 @@ test('giá trị thuộc tính: số giữ số khi sạch', () => {
   assert.equal(propValueText(null), '');
   assert.equal(propValueText({ a: 1 }), '{"a":1}');
 });
+
+test('normaliseXoay: không bao giờ trả 360 sau làm tròn', () => {
+  assert.equal(normaliseXoay(-1e-12), 0);
+  assert.equal(normaliseXoay(359.9999999), 0);
+  assert.equal(normaliseXoay(359.9999996), 0);
+  assert.equal(normaliseXoay(719.9999999), 0);
+  assert.equal(normaliseXoay(359.999999), 359.999999);
+  assert.ok(Object.is(normaliseXoay(-1e-12), 0));
+  for (const v of [-1e-9, 360 - 1e-9, 1e-13, -360, 1e9 + 0.0000004]) assert.ok(normaliseXoay(v) >= 0 && normaliseXoay(v) < 360, String(v));
+});
+test('parseNum: dấu trừ Unicode (− và –) thành ASCII', () => {
+  assert.equal(parseNum('\u221290'), -90);
+  assert.equal(parseNum('\u201312,5'), -12.5);
+  assert.equal(parseNum(' \u22123 '), -3);
+  assert.equal(parseNum('1\u22122'), null, 'dấu trừ giữa số vẫn không hợp lệ');
+  assert.equal(patchFromEdit('xoay', '\u221290', ct).patch.xoay, 270);
+});
+test('ngoài miền VN2000: ô E/N trống, không "NaN"; sửa E/N bị từ chối', () => {
+  const far = { ...ct, lon: 107.75 + 7, lat: 20 };
+  const f = fieldsFromPlacement(far);
+  assert.deepEqual([f.e, f.n], ['', '']);
+  assert.equal(f.lon, '114.7500000');
+  for (const v of Object.values(f)) assert.ok(!/NaN|Infinity/.test(v), v);
+  const r = patchFromEdit('e', '500000', far);
+  assert.ok(r.loi && !r.patch);
+  const nan = fieldsFromPlacement({ ...ct, lon: NaN, lat: 20 });
+  assert.deepEqual([nan.e, nan.n, nan.lon], ['', '', '']);
+  // sửa lon/lat vẫn được khi E/N không tính được
+  assert.deepEqual(patchFromEdit('lon', '107', far).patch, { lon: 107, lat: 20 });
+  // E/N dẫn tới lon cách trục ≥ 6° bị loại
+  assert.ok(patchFromEdit('e', '1000000000', ct).loi);
+  assert.ok(patchFromEdit('e', '5000000', ct).loi || patchFromEdit('e', '5000000', ct).patch, 'không ném');
+  const ok = patchFromEdit('e', String(Number(fieldsFromPlacement(ct).e) + 1000), ct);
+  assert.ok(Number.isFinite(ok.patch.lon) && Number.isFinite(ok.patch.lat));
+});

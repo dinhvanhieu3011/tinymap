@@ -30,8 +30,8 @@ const hasPosition = ct => Number.isFinite(ct?.lon) && Number.isFinite(ct?.lat);
 const fmtAngle = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 
 const FIELDS = [
-  { k: 'e', label: 'Đông (E)', unit: 'm', tip: 'VN2000 (giả định). Quy ước trắc địa Việt Nam: X = Bắc, Y = Đông — ở đây E = Đông, N = Bắc.' },
-  { k: 'n', label: 'Bắc (N)', unit: 'm', tip: 'VN2000 (giả định). Quy ước trắc địa Việt Nam: X = Bắc, Y = Đông — ở đây E = Đông, N = Bắc.' },
+  { k: 'e', label: 'Đông (E)', unit: 'm', tip: 'VN2000 (giả định). Quy ước trắc địa Việt Nam: X = Bắc, Y = Đông — ở đây E = Đông, N = Bắc. Chỉ đúng khi cách kinh tuyến trục 107°45′ dưới 6°.' },
+  { k: 'n', label: 'Bắc (N)', unit: 'm', tip: 'VN2000 (giả định). Quy ước trắc địa Việt Nam: X = Bắc, Y = Đông — ở đây E = Đông, N = Bắc. Chỉ đúng khi cách kinh tuyến trục 107°45′ dưới 6°.' },
   { k: 'lon', label: 'Kinh độ', unit: '°', tip: 'WGS84, độ thập phân' },
   { k: 'lat', label: 'Vĩ độ', unit: '°', tip: 'WGS84, độ thập phân' },
   { k: 'z', label: 'Cao độ z', unit: 'm', tip: 'Cao độ so với mặt nền sa bàn' },
@@ -50,7 +50,9 @@ export function mountPlacementCard(el, deps = {}) {
   const ns = `pc${++uid}`;
   let disposed = false;
   let cur = null;           // công trình đang hiển thị (bản mới nhất)
-  let busy = false;
+  const busyIds = new Set(); // id công trình có patch đang bay (theo từng yêu cầu: thẻ khác không bị ảnh hưởng)
+  let rebuilding = false;   // đang thay DOM: blur do replaceChildren gây ra KHÔNG được commit
+  const actionIds = new Set(); // id công trình có Nhân bản / Xoá đang chờ Promise của chủ
   let confirming = false;
   let lotsById = new Map();
   let propsSig = null;
@@ -65,13 +67,19 @@ export function mountPlacementCard(el, deps = {}) {
 
   // ---------- gửi patch (một lần, khoá bảng khi Promise chưa xong) ----------
   /** Trả Promise<boolean> (true = đã áp). focusKey: ô lấy lại tiêu điểm khi xong (nếu tiêu điểm đã rơi về body). */
+  /** DOM đang có còn đúng công trình đang hiển thị và không đang dựng lại? Sửa dở dang khi chủ đổi thẻ bị BỎ (không gửi cho ai). */
+  const live = () => !rebuilding && !disposed && !!cur && !!ui && cur.id === ui.id;
+  // Mọi đường kết thúc (thành công / từ chối / ném đồng bộ / finally) chỉ động vào DOM, trạng thái, tiêu điểm khi
+  // cur?.id còn đúng id đã gửi; thẻ đã chuyển sang công trình khác thì chỉ gỡ dấu "đang gửi" của chính yêu cầu đó.
+  const isBusy = () => !!cur && busyIds.has(cur.id);
   async function send(patch, focusKey) {
-    if (!cur || busy) return false;
+    if (!cur || isBusy()) return false;
     const id = cur.id;
     let r;
-    try { r = deps.onPatch(id, patch); } catch (e) { fail(e); return false; }
+    try { r = deps.onPatch(id, patch); } catch (e) { fail(id, e); return false; }
     if (!isThenable(r)) { applyLocal(id, patch); return true; }
-    setBusy(true);
+    busyIds.add(id);
+    syncBusy();
     try {
       await r;
       if (disposed) return false;
@@ -79,11 +87,12 @@ export function mountPlacementCard(el, deps = {}) {
       return true;
     } catch (e) {
       if (disposed) return false;
-      fail(e);
+      fail(id, e);
       return false;
     } finally {
-      if (!disposed) {
-        setBusy(false);
+      busyIds.delete(id);
+      if (!disposed && cur?.id === id) {
+        syncBusy();
         if (focusKey) refocus(focusKey);
       }
     }
@@ -94,12 +103,13 @@ export function mountPlacementCard(el, deps = {}) {
     showErr('');
     refreshAll(true);
   }
-  function fail(e) {
+  function fail(id, e) {
+    if (!cur || cur.id !== id) return; // thẻ đã sang công trình khác: bỏ qua, không đụng thẻ mới
     showErr(`lỗi: ${errText(e)}`);
     refreshAll(true); // khôi phục giá trị cũ
   }
-  function setBusy(b) {
-    busy = b;
+  function syncBusy() {
+    const b = isBusy();
     if (ui) { ui.body.disabled = b; ui.name.disabled = b; ui.snap.disabled = b; ui.body.setAttribute('aria-busy', String(b)); }
   }
   function showErr(text) {
@@ -117,21 +127,29 @@ export function mountPlacementCard(el, deps = {}) {
     findKey(key)?.focus();
   }
   const nextKey = e => (e?.relatedTarget && el.contains(e.relatedTarget) ? e.relatedTarget.dataset?.focusKey : null) || null;
-  async function guard(fn) { // nút Nhân bản / Xoá: lỗi hiện "lỗi: …", không khoá bảng sửa
+  /** Nút Nhân bản / Xoá: lỗi hiện "lỗi: …"; nút khoá tới khi Promise của chủ xong (bấm đúp chỉ gọi một lần). */
+  async function guard(fn) {
+    if (!cur || actionIds.has(cur.id)) return false;
+    const id = cur.id;
+    actionIds.add(id);
+    const lock = v => { if (cur?.id === id) for (const b of ui?.actions?.querySelectorAll('button') || []) b.disabled = v; };
     try {
       const r = fn();
-      if (isThenable(r)) await r;
+      if (isThenable(r)) { lock(true); await r; }
       return true;
     } catch (e) {
-      if (!disposed) showErr(`lỗi: ${errText(e)}`);
+      if (!disposed && cur?.id === id) showErr(`lỗi: ${errText(e)}`);
       return false;
+    } finally {
+      actionIds.delete(id);
+      if (!disposed) lock(false);
     }
   }
 
   // ---------- dựng khung (khi đổi công trình) ----------
   function build() {
+    ui = { id: cur.id, fields: {} }; // mọi trình nghe của DOM này gắn với công trình ui.id (xem live())
     el.replaceChildren();
-    ui = { fields: {} };
     const head = h('div', 'pc-head');
     ui.img = h('div', 'pc-thumb');
     const titleBox = h('div', 'pc-title');
@@ -190,7 +208,7 @@ export function mountPlacementCard(el, deps = {}) {
       const msg = h('div', 'pc-fmsg');
       msg.id = `${id}-msg`;
       msg.hidden = true;
-      input.setAttribute('aria-describedby', msg.id);
+      msg.setAttribute('role', 'alert');
       const rec = { k: f.k, input, msg, wrap, dirty: false };
       ui.fields[f.k] = rec;
       input.addEventListener('input', () => { rec.dirty = true; clearInvalid(rec); });
@@ -233,14 +251,16 @@ export function mountPlacementCard(el, deps = {}) {
     ui.propMsg = h('div', 'pc-fmsg');
     ui.propMsg.setAttribute('role', 'alert');
     ui.propMsg.hidden = true;
+    const owner = ui;
     const doAdd = async () => {
-      const key = ui.addK.value.trim();
+      if (!live() || isBusy() || ui !== owner) return;
+      const key = owner.addK.value.trim();
       const existing = Object.keys(cur?.thuocTinh || {});
-      const v = validateProp(key, ui.addV.value, existing);
-      if (!v.ok) { setPropMsg(v.loi); ui.addK.setAttribute('aria-invalid', 'true'); return; }
+      const v = validateProp(key, owner.addV.value, existing);
+      if (!v.ok) { setPropMsg(v.loi); owner.addK.setAttribute('aria-invalid', 'true'); return; }
       setPropMsg('');
-      const next = Object.fromEntries([...Object.entries(cur.thuocTinh || {}), [key, parsePropValue(ui.addV.value)]]);
-      if (await send({ thuocTinh: next }, 'add-k')) { ui.addK.value = ''; ui.addV.value = ''; }
+      const next = Object.fromEntries([...Object.entries(cur.thuocTinh || {}), [key, parsePropValue(owner.addV.value)]]);
+      if (await send({ thuocTinh: next }, 'add-k')) { owner.addK.value = ''; owner.addV.value = ''; }
     };
     ui.addB.addEventListener('click', doAdd);
     for (const i of [ui.addK, ui.addV]) {
@@ -275,7 +295,7 @@ export function mountPlacementCard(el, deps = {}) {
     ui.name.removeAttribute('aria-invalid');
   }
   function commitName(fromEnter, key = null) {
-    if (!cur || busy || !ui.name.dataset.dirty) return;
+    if (!live() || isBusy() || !ui.name.dataset.dirty) return;
     const t = ui.name.value.trim();
     if (!t) {
       ui.nameMsg.textContent = 'Tên không được để trống.';
@@ -291,12 +311,14 @@ export function mountPlacementCard(el, deps = {}) {
   // ---------- ô số ----------
   function setInvalid(rec, loi) {
     rec.input.setAttribute('aria-invalid', 'true');
+    rec.input.setAttribute('aria-describedby', rec.msg.id);
     rec.wrap.classList.add('is-bad');
     rec.msg.textContent = loi;
     rec.msg.hidden = false;
   }
   function clearInvalid(rec) {
     rec.input.removeAttribute('aria-invalid');
+    rec.input.removeAttribute('aria-describedby');
     rec.wrap.classList.remove('is-bad');
     rec.msg.hidden = true;
     rec.msg.textContent = '';
@@ -308,7 +330,7 @@ export function mountPlacementCard(el, deps = {}) {
     rec.input.value = formatted(rec.k);
   }
   function commitField(rec, fromEnter, key = null) {
-    if (!cur || busy || !rec.dirty || rec.input.disabled) return;
+    if (!live() || isBusy() || !rec.dirty || rec.input.disabled) return;
     const r = patchFromEdit(rec.k, rec.input.value, cur, params);
     if (r.loi) { setInvalid(rec, r.loi); return; }
     rec.dirty = false;
@@ -349,7 +371,7 @@ export function mountPlacementCard(el, deps = {}) {
       del.dataset.focusKey = `x:${k}`;
       val.addEventListener('input', () => { val.dataset.dirty = '1'; });
       const commit = (fromEnter, key = null) => {
-        if (!val.dataset.dirty || busy || !cur) return;
+        if (!val.dataset.dirty || isBusy() || !live()) return;
         delete val.dataset.dirty;
         if (val.value === propValueText(cur.thuocTinh?.[k])) return;
         const next = Object.fromEntries(Object.entries(cur.thuocTinh || {}).map(([kk, vv]) => [kk, kk === k ? parsePropValue(val.value) : vv]));
@@ -418,7 +440,7 @@ export function mountPlacementCard(el, deps = {}) {
       no.addEventListener('click', () => { confirming = false; renderActions(); findKey('del')?.focus(); });
       ok.addEventListener('click', () => guard(() => deps.onDelete?.(cur.id)));
       ui.actions.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); confirming = false; renderActions(); findKey('del')?.focus(); } };
-      ok.focus();
+      if (actionIds.has(cur.id)) { ok.disabled = true; no.disabled = true; } else ok.focus();
       return;
     }
     ui.actions.classList.remove('is-confirm');
@@ -431,6 +453,7 @@ export function mountPlacementCard(el, deps = {}) {
     dup.addEventListener('click', () => guard(() => deps.onDuplicate?.(cur.id)));
     del.addEventListener('click', () => { confirming = true; renderActions(); });
     ui.actions.append(detail, dup, del);
+    if (actionIds.has(cur.id)) for (const b of [dup, del]) b.disabled = true;
   }
 
   // ---------- đồng bộ ----------
@@ -450,19 +473,30 @@ export function mountPlacementCard(el, deps = {}) {
     renderProps(force);
   }
 
+  /**
+   * Đổi công trình hiển thị. Sửa dở dang (ô đã gõ nhưng chưa commit) của công trình cũ bị BỎ im lặng: không gửi cho
+   * công trình cũ lẫn mới. Gỡ DOM cũ TRƯỚC khi gán cur mới, và chặn commit trong lúc gỡ (blur do replaceChildren gây ra).
+   */
   function show(ct) {
     if (disposed) return;
     if (!ct) {
-      cur = null; ui = null; busy = false; confirming = false;
-      el.replaceChildren();
+      rebuilding = true;
+      try { el.replaceChildren(); } finally { rebuilding = false; }
+      cur = null; ui = null; confirming = false;
       el.hidden = true;
       return;
     }
     const same = cur && ui && cur.id === ct.id;
-    cur = ct;
-    el.hidden = false;
-    if (!same) { build(); setBusy(false); renderActions(); refreshAll(true); }
-    else refreshAll(false);
+    if (same) { cur = ct; el.hidden = false; refreshAll(false); return; }
+    rebuilding = true;
+    try {
+      el.replaceChildren(); // blur của ô đang có tiêu điểm xảy ra ở đây — live() trả false
+      cur = ct;
+      ui = null;
+      el.hidden = false;
+      build();
+      syncBusy(); renderActions(); refreshAll(true);
+    } finally { rebuilding = false; }
   }
 
   return {

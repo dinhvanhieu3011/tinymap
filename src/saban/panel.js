@@ -153,12 +153,17 @@ export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null, ge
 
 const fmtPct = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+/** getAsset có thể thiếu / ném lỗi / không biết mẫu (đã xoá) → null. */
+function safeAsset(getAsset, ct) {
+  try { return typeof getAsset === 'function' ? getAsset(ct?.moHinh) || null : null; } catch { return null; }
+}
+
 function placementButton(ct, getAsset, onPick, extraCls) {
   const li = h('li', 'lc-item');
   const b = h('button', `lc-ct${extraCls ? ' ' + extraCls : ''}`);
   b.type = 'button';
   b.dataset.id = ct.id;
-  const asset = getAsset ? getAsset(ct.moHinh) : null;
+  const asset = safeAsset(getAsset, ct);
   b.append(h('span', 'lc-ct__ten', ct.ten || '(không tên)'), h('span', 'lc-ct__loai', asset ? (LOAI_NHAN[asset.loai] || 'Khác') : ''));
   if (onPick) b.addEventListener('click', () => onPick(ct.id));
   li.append(b);
@@ -192,7 +197,7 @@ function lotExtras(lot, ex, { getAsset, onPickPlacement }) {
   const cur = known ? `${fmtPct.format(d.matDo * 100)}%` : '—';
   val.append(h('b', 'lc-density__n', cur), h('span', 'lc-density__lim', Number.isFinite(limit) ? ` / ${fmtNum.format(limit)}%` : ' / —'));
   secD.append(val);
-  if (known && Number.isFinite(d.dienTichDay)) secD.append(h('div', 'lc-density__a', `${fmtNum.format(Math.round(d.dienTichDay))} m² / ${fmtNum.format(Math.round(d.dienTichLo))} m²`));
+  if (known && Number.isFinite(d.dienTichDay) && Number.isFinite(d.dienTichLo)) secD.append(h('div', 'lc-density__a', `${fmtNum.format(Math.round(d.dienTichDay))} m² / ${fmtNum.format(Math.round(d.dienTichLo))} m²`));
   secD.append(h('small', 'lc-note', 'ước tính theo khối bao'));
   if (over) {
     const w = h('p', 'lc-warn', 'Vượt chỉ tiêu mật độ');
@@ -208,7 +213,7 @@ function lotExtras(lot, ex, { getAsset, onPickPlacement }) {
     for (const ct of cho) {
       // chưa có vị trí trên cảnh → không chọn được; chỗ giữ cho thao tác "Đặt lại" của đợt 4 (chưa có hành động)
       const li = h('li', 'lc-item lc-wait__row');
-      const asset = getAsset ? getAsset(ct.moHinh) : null;
+      const asset = safeAsset(getAsset, ct);
       li.dataset.id = ct.id;
       const ph = h('span', 'lc-ph', 'Đặt lại');
       ph.setAttribute('aria-hidden', 'true');
