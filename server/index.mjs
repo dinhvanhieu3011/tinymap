@@ -19,10 +19,63 @@ const MODEL_TYPES = { glb: 'model/gltf-binary', png: 'image/png' };
 const SEC = { 'X-Content-Type-Options': 'nosniff' };
 
 class HttpError extends Error {
-  constructor(status, loi) {
+  /** close: đóng kết nối sau phản hồi (thân yêu cầu chưa đọc hết). extra: trường thêm vào thân JSON lỗi. */
+  constructor(status, loi, { close = false, extra } = {}) {
     super(loi);
     this.status = status;
     this.loi = loi;
+    this.close = close;
+    this.extra = extra;
+  }
+}
+
+const READ_METHODS = ['GET', 'HEAD'];
+const ROUTE_METHODS = new Set(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']);
+const DEFAULT_JSON_LIMIT = 1_048_576;
+
+/**
+ * Đọc thân yêu cầu thành Buffer, đếm byte khi nhận. Vượt `limit` → HttpError(413, close) và ngừng đọc
+ * (trình xử lý lỗi trả 413 rồi đóng kết nối). Không treo: client ngắt giữa chừng → HttpError(400).
+ */
+export function readBody(req, { limit = DEFAULT_JSON_LIMIT } = {}) {
+  return new Promise((resolve, reject) => {
+    const tooLarge = () => new HttpError(413, `Thân yêu cầu quá lớn (tối đa ${limit} byte).`, { close: true });
+    const cl = req.headers['content-length'];
+    if (cl !== undefined && Number(cl) > limit) { reject(tooLarge()); return; }
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const settle = (fn, v) => {
+      if (done) return;
+      done = true;
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', onGone);
+      req.off('close', onGone);
+      fn(v);
+    };
+    const onData = c => {
+      size += c.length;
+      if (size > limit) { req.pause(); settle(reject, tooLarge()); } else chunks.push(c);
+    };
+    const onEnd = () => settle(resolve, Buffer.concat(chunks));
+    const onGone = () => { if (!req.complete) settle(reject, new HttpError(400, 'Yêu cầu bị ngắt giữa chừng.', { close: true })); };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onGone);
+    req.on('close', onGone);
+  });
+}
+
+/** Đọc thân JSON: Content-Type phải application/json (415), rỗng/hỏng → 400, vượt limit → 413. */
+export async function readJsonBody(req, { limit = DEFAULT_JSON_LIMIT } = {}) {
+  const ct = String(req.headers['content-type'] ?? '').trim().toLowerCase();
+  if (!ct.startsWith('application/json')) throw new HttpError(415, 'Content-Type phải là application/json.', { close: true });
+  const buf = await readBody(req, { limit });
+  try {
+    return JSON.parse(buf.toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'Thân yêu cầu không phải JSON hợp lệ.');
   }
 }
 
@@ -56,8 +109,10 @@ async function sendJson(req, res, status, value, { compress = false } = {}) {
 
 // Lỗi → { status, loi }. Không lộ stack hay đường dẫn đĩa ra ngoài.
 function describeError(e) {
-  if (e instanceof HttpError) return { status: e.status, loi: e.loi };
+  if (e instanceof HttpError) return { status: e.status, loi: e.loi, extra: e.extra };
   if (e instanceof StoreError) {
+    if (e.code === 'CONFLICT') return { status: 409, loi: 'Dữ liệu đã bị đổi ở nơi khác — tải lại rồi thử lại.', extra: { revHienTai: e.revHienTai } };
+    if (e.code === 'TOO_LARGE') return { status: 413, loi: 'Dữ liệu quá lớn.' };
     if (e.code === 'BAD_ID') return { status: 400, loi: 'Mã dự án không hợp lệ.' };
     if (e.code === 'NOT_FOUND') return { status: 404, loi: 'Không tìm thấy dự án.' };
     if (e.code === 'CORRUPT') return { status: 500, loi: `Dữ liệu dự án bị hỏng hoặc thiếu: ${e.file ?? 'không rõ file'}.` };
@@ -66,7 +121,7 @@ function describeError(e) {
   return { status: 500, loi: 'Lỗi máy chủ nội bộ.' };
 }
 
-export function createServer({ dataRoot, distRoot, dev = false, log = console.error } = {}) {
+export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [] } = {}) {
   if (!dataRoot || !distRoot) throw new TypeError('createServer cần dataRoot và distRoot');
   const store = createStore(dataRoot);
   const modelDir = path.resolve(dataRoot, 'mo-hinh');
@@ -120,11 +175,35 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
     });
   }
 
-  async function route(req, res) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('Allow', 'GET, HEAD');
-      throw new HttpError(405, 'Phương thức không được hỗ trợ (chỉ GET, HEAD).');
+  const ctx = { store, readBody, readJsonBody, sendJson, HttpError };
+
+  // Bảng route: { method, match(seg) → boolean, handler(req, res, ctx, seg) }. Route GET phục vụ cả HEAD.
+  // Route ghi của các task sau thêm vào bảng này (hoặc qua `extraRoutes`).
+  const apiDuAn = (s, n, tail) => s.length === n && s[0] === 'api' && s[1] === 'du-an' && (tail === undefined || s[3] === tail);
+  const routes = [
+    { method: 'GET', match: s => s.length === 1 && s[0] === '', handler: (req, res) => {
+      res.writeHead(302, { ...SEC, Location: '/saban.html', 'Cache-Control': 'no-store' });
+      res.end();
+    } },
+    { method: 'GET', match: s => s.length === 1 && s[0].endsWith('.html') && PAGE_NAMES.includes(s[0].slice(0, -5)),
+      handler: (req, res, c, s) => servePage(req, res, s[0].slice(0, -5)) },
+    { method: 'GET', match: s => apiDuAn(s, 2),
+      handler: async (req, res) => sendJson(req, res, 200, await store.listProjects(), { compress: true }) },
+    { method: 'GET', match: s => apiDuAn(s, 4, 'canh'),
+      handler: async (req, res, c, s) => sendJson(req, res, 200, await store.readCanh(s[2]), { compress: true }) },
+    { method: 'GET', match: s => apiDuAn(s, 4, 'lo-goc'),
+      handler: async (req, res, c, s) => sendJson(req, res, 200, await store.readLoGoc(s[2]), { compress: true }) },
+    { method: 'GET', match: s => s.length === 3 && s[0] === 'files' && s[1] === 'mo-hinh' && MODEL_FILE_RE.test(s[2]),
+      handler: (req, res, c, s) => serveModel(req, res, s[2]) },
+    ...extraRoutes,
+  ];
+  for (const r of routes) {
+    if (!ROUTE_METHODS.has(r.method) || typeof r.match !== 'function' || typeof r.handler !== 'function') {
+      throw new TypeError('route cần method (GET/POST/PATCH/PUT/DELETE), match(seg), handler(req, res, ctx, seg)');
     }
+  }
+
+  async function route(req, res) {
     const rawUrl = req.url ?? '';
     if (!rawUrl.startsWith('/')) throw new HttpError(400, 'Đường dẫn không hợp lệ.');
     const rawPath = rawUrl.split(/[?#]/, 1)[0];
@@ -136,36 +215,35 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
       throw new HttpError(400, 'Đường dẫn mã hoá sai.');
     }
 
-    if (seg.length === 1 && seg[0] === '') {
-      res.writeHead(302, { ...SEC, Location: '/saban.html', 'Cache-Control': 'no-store' });
-      res.end();
-      return;
-    }
-    if (seg.length === 1 && seg[0].endsWith('.html')) {
-      const name = seg[0].slice(0, -5);
-      if (PAGE_NAMES.includes(name)) return servePage(req, res, name);
-    }
-    if (seg[0] === 'api' && seg[1] === 'du-an') {
-      if (seg.length === 2) return sendJson(req, res, 200, await store.listProjects(), { compress: true });
-      if (seg.length === 4 && seg[3] === 'canh') return sendJson(req, res, 200, await store.readCanh(seg[2]), { compress: true });
-      if (seg.length === 4 && seg[3] === 'lo-goc') return sendJson(req, res, 200, await store.readLoGoc(seg[2]), { compress: true });
-    }
-    if (seg.length === 3 && seg[0] === 'files' && seg[1] === 'mo-hinh' && MODEL_FILE_RE.test(seg[2])) {
-      return serveModel(req, res, seg[2]);
-    }
-    throw new HttpError(404, 'Không tìm thấy đường dẫn.');
+    const matched = routes.filter(r => r.match(seg));
+    if (!matched.length) throw new HttpError(404, 'Không tìm thấy đường dẫn.');
+    const method = req.method === 'HEAD' ? 'GET' : req.method;
+    const hit = matched.find(r => r.method === method);
+    if (hit) return hit.handler(req, res, ctx, seg);
+    const allow = [...new Set(matched.map(r => r.method))].flatMap(m => (m === 'GET' ? READ_METHODS : [m])).join(', ');
+    res.setHeader('Allow', allow);
+    throw new HttpError(405, `Phương thức không được hỗ trợ (cho phép: ${allow}).`);
   }
 
   const server = http.createServer((req, res) => {
     route(req, res).catch(async e => {
-      const { status, loi } = describeError(e);
+      const { status, loi, extra } = describeError(e);
       if (status >= 500) {
         const where = String(req.url ?? '').split(/[?#]/, 1)[0];
         log(`[saban] ${req.method} ${where} → ${status}: ${e?.name ?? 'Error'} ${e?.code ?? ''} ${e?.message ?? e}`);
       }
       try {
         if (res.headersSent) { res.destroy(); return; }
-        await sendJson(req, res, status, { loi });
+        if (e instanceof HttpError && e.close) {
+          // Thân yêu cầu chưa đọc hết: bỏ phần còn lại (không lưu) để client nhận được phản hồi thay vì bị RST;
+          // quá 2 giây mà client vẫn chưa gửi xong thì ngắt hẳn kết nối.
+          req.resume();
+          const t = setTimeout(() => { if (!req.complete) req.socket?.destroy(); }, 2000);
+          t.unref();
+          res.once('close', () => clearTimeout(t));
+          req.once('end', () => clearTimeout(t));
+        }
+        await sendJson(req, res, status, { loi, ...extra });
       } catch {
         res.destroy();
       }

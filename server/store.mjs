@@ -124,22 +124,17 @@ export function createStore(root) {
     return v;
   }
 
-  function writeJson(relPath, value) {
-    const abs = path.resolve(base, relPath);
-    if (abs !== base && !abs.startsWith(base + path.sep)) {
-      return Promise.reject(new StoreError('BAD_PATH', `đường dẫn ngoài root: ${relPath}`));
+  /** relPath → đường dẫn tuyệt đối, bảo đảm nằm trong root (ném BAD_PATH). */
+  function resolveInside(relPath) {
+    const abs = path.resolve(base, String(relPath));
+    if (abs === base || !abs.startsWith(base + path.sep)) {
+      throw new StoreError('BAD_PATH', `đường dẫn ngoài root: ${relPath}`);
     }
-    const run = async () => {
-      await fs.mkdir(path.dirname(abs), { recursive: true });
-      const tmp = `${abs}.tmp-${process.pid}-${++tmpSeq}`;
-      try {
-        await fs.writeFile(tmp, JSON.stringify(value, null, 2));
-        await fs.rename(tmp, abs);
-      } catch (e) {
-        await fs.rm(tmp, { force: true });
-        throw e;
-      }
-    };
+    return abs;
+  }
+
+  /** Xếp `run` vào hàng đợi của tệp `abs` (mọi thao tác ghi cùng tệp dùng chung một hàng). */
+  function enqueue(abs, run) {
     const prev = queues.get(abs) ?? Promise.resolve();
     const next = prev.then(run, run);
     const tail = next.catch(() => {});
@@ -148,5 +143,79 @@ export function createStore(root) {
     return next;
   }
 
-  return { listProjects, readCanh, readLoGoc, writeJson };
+  /** Ghi nguyên tử: tmp cùng thư mục rồi rename; lỗi thì dọn tmp. */
+  async function atomicWrite(abs, data) {
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    const tmp = `${abs}.tmp-${process.pid}-${++tmpSeq}`;
+    try {
+      await fs.writeFile(tmp, data);
+      await fs.rename(tmp, abs);
+    } catch (e) {
+      await fs.rm(tmp, { force: true });
+      throw e;
+    }
+  }
+
+  function writeJson(relPath, value) {
+    let abs;
+    try { abs = resolveInside(relPath); } catch (e) { return Promise.reject(e); }
+    return enqueue(abs, () => atomicWrite(abs, JSON.stringify(value, null, 2)));
+  }
+
+  function writeBytes(relPath, buf) {
+    let abs;
+    try { abs = resolveInside(relPath); } catch (e) { return Promise.reject(e); }
+    return enqueue(abs, () => atomicWrite(abs, buf));
+  }
+
+  async function readBytes(relPath) {
+    return fs.readFile(resolveInside(relPath));
+  }
+
+  async function statPath(relPath) {
+    try {
+      return await fs.stat(resolveInside(relPath));
+    } catch (e) {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+      throw e;
+    }
+  }
+
+  /** Đọc JSON trong root; thiếu → undefined, hỏng → CORRUPT. */
+  async function readJsonSafe(relPath) {
+    return readJsonFile(resolveInside(relPath), String(relPath), { optional: true });
+  }
+
+  /**
+   * Đọc–sửa–ghi một tài liệu JSON có `rev`, tuần tự theo tệp. Thiếu tệp → bắt đầu từ bản sao `defaults` (rev 0).
+   * `rev` truyền vào và ≠ doc.rev → CONFLICT (kèm revHienTai). `mutate` ném → tệp giữ nguyên.
+   */
+  function updateDoc(relPath, mutate, { rev, defaults } = {}) {
+    let abs;
+    try { abs = resolveInside(relPath); } catch (e) { return Promise.reject(e); }
+    return enqueue(abs, async () => {
+      let doc = await readJsonFile(abs, String(relPath), { optional: true });
+      if (doc === undefined) doc = structuredClone(defaults ?? {});
+      if (!isObj(doc)) throw corrupt(String(relPath), 'không phải object');
+      const cur = Number.isFinite(doc.rev) ? doc.rev : 0;
+      if (rev !== undefined && rev !== cur) {
+        throw new StoreError('CONFLICT', `rev cũ: ${rev}, hiện tại: ${cur}`, { revHienTai: cur });
+      }
+      const out = (await mutate(doc)) ?? doc;
+      if (!isObj(out)) throw new StoreError('BAD_DOC', 'mutate phải trả object');
+      out.rev = cur + 1;
+      await atomicWrite(abs, JSON.stringify(out, null, 2));
+      return { doc: out, rev: out.rev };
+    });
+  }
+
+  /** Thêm đúng một dòng JSON `{ t, ...entry }` vào du-an/<id>/nhat-ky.jsonl, tuần tự theo tệp. */
+  async function appendLog(id, entry) {
+    const dir = await projectDir(id);
+    const abs = path.join(dir, 'nhat-ky.jsonl');
+    const line = JSON.stringify({ t: new Date().toISOString(), ...entry }) + '\n';
+    return enqueue(abs, () => fs.appendFile(abs, line));
+  }
+
+  return { listProjects, readCanh, readLoGoc, readJsonSafe, writeJson, updateDoc, appendLog, writeBytes, readBytes, statPath };
 }
