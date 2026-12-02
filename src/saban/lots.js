@@ -127,6 +127,31 @@ export function footprintRing(ct, bbox, proj) {
     .map(([px, py]) => [ox + px * c + py * s, oy - px * s + py * c]);
 }
 
+/**
+ * Đáy đa giác riêng của chỗ đặt (thuocTinh.day = "dx,dy;dx,dy;…", mét Đông/Bắc quanh gốc mẫu, chưa xoay/tiLe) — khối nhà dựng
+ * theo hình lô của trang demo mang sẵn đáy thật (hộp bao của nó là hình chữ nhật thẳng trục, to hơn lô khi lô xiên).
+ * → mảng [dx, dy] (≥ 3 điểm) hoặc null.
+ */
+export function parseDay(s) {
+  if (typeof s !== 'string' || !s) return null;
+  const pts = s.split(';').map(p => p.split(',').map(Number));
+  if (pts.length < 3 || pts.some(p => p.length !== 2 || !p.every(Number.isFinite))) return null;
+  return pts;
+}
+
+/**
+ * Đáy (mét cục bộ, CCW nếu đáy gốc CCW) của chỗ đặt: thuocTinh.day nếu có (cùng phép xoay/tiLe như footprintRing),
+ * không thì hộp đáy của Asset.bbox.
+ */
+export function footprintOf(ct, asset, proj) {
+  const day = parseDay(ct?.thuocTinh?.day);
+  if (!day) return footprintRing(ct, asset.bbox, proj);
+  const k = ct.tiLe ?? 1;
+  const th = (ct.xoay || 0) * D2R, c = Math.cos(th), s = Math.sin(th);
+  const [ox, oy] = proj.toXY(ct.lon, ct.lat);
+  return day.map(([dx, dy]) => { const px = dx * k, py = dy * k; return [ox + px * c + py * s, oy - px * s + py * c]; });
+}
+
 const closed = r => [...r.map(p => [p[0], p[1]]), [r[0][0], r[0][1]]];
 
 /** Vành → polygon-clipping Polygon: [[ [x,y]… khép kín ]]. */
@@ -185,7 +210,7 @@ export function densityOf(lot, localLot, cts, assetsById, proj) {
     if (ct.trangThai !== 'da-dat') continue;
     const asset = assetsById instanceof Map ? assetsById.get(ct.moHinh) : assetsById?.[ct.moHinh];
     if (!asset || asset.loai !== 'cong-trinh' || !asset.bbox) continue;
-    const ring = footprintRing(ct, asset.bbox, proj);
+    const ring = footprintOf(ct, asset, proj);
     if (localLot.bbox && !overlap(ringBox(ring), localLot.bbox)) continue;
     const mp = polygonClipping.intersection(polyOf(ring), lotMp);
     if (mp.length) pieces.push(mp);

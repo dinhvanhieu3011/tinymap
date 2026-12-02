@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { Document, Logger } from '@gltf-transform/core';
 import {
   orientedRectOf, packLot, framesOf, insideShare, rectInfo, rectsOverlap, sampleAlong, lampXoay, splitTagged, planFill,
-  mergeConfig, footprintAt, NGUON, thin,
+  mergeConfig, footprintAt, NGUON, thin, fitScale, blockItem, blockName, convexHull,
 } from '../scripts/saban/auto-fill-lib.mjs';
-import { buildTreeDoc, buildLampDoc, buildTreeGlb, buildLampGlb } from '../scripts/saban/make-demo-models.mjs';
-import { lotToLocal } from '../src/saban/lots.js';
+import { insetToCoverage, setbackOf, simplifyRing, massingParams, lotClass } from '../scripts/saban/massing.mjs';
+import { buildTreeDoc, buildLampDoc, buildTreeGlb, buildLampGlb, buildBlockDoc, buildBlockGlb, earClip } from '../scripts/saban/make-demo-models.mjs';
+import { demoModelsToRemove } from '../scripts/saban/auto-fill.mjs';
+import { lotToLocal, ringIntersectionArea, footprintOf } from '../src/saban/lots.js';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import { ringArea, pointInPolygon } from '../src/geo.js';
 
@@ -137,6 +139,121 @@ test('lampXoay: cần đèn (+x mẫu) hướng về tim đường — đường
   }
 });
 
+// ───── khối theo hình lô: co đa giác tới mật độ mục tiêu ─────
+const lshape = [[0, 0], [300, 0], [300, 120], [120, 120], [120, 300], [0, 300]];
+const tri = [[0, 0], [320, 0], [60, 260]];
+// chữ nhật 260×180 có một "gai" (đỉnh nhô ra 40 m, đáy gai 8 m) ở cạnh trên
+const spike = [[0, 0], [260, 0], [260, 180], [134, 180], [130, 220], [126, 180], [0, 180]];
+const CASES = [['chữ nhật 240×160', [[0, 0], [240, 0], [240, 160], [0, 160]]], ['chữ L', lshape], ['tam giác', tri], ['lô có gai', spike], ['chữ nhật xoay 33°', rot([[0, 0], [240, 0], [240, 160], [0, 160]], 33)]];
+
+function checkBlock(name, ring, target, r) {
+  assert.ok(r.ring, `${name}: có đáy (${r.lyDo})`);
+  const lotA = Math.abs(ringArea(ring));
+  near(r.coverage, target, 0.02, `${name}: phủ`);
+  assert.ok(r.inside >= 0.995, `${name}: trong lô ${r.inside}`);
+  const inter = ringIntersectionArea(r.ring, ring) / Math.abs(ringArea(r.ring));
+  assert.ok(inter >= 0.995, `${name}: ringIntersectionArea trong lô ${inter}`);
+  near(ringIntersectionArea(r.ring, ring) / lotA, r.coverage, 1e-6, `${name}: coverage = giao / lô`);
+  assert.ok(setbackOf(r.ring, [ring]) >= 6 - 1e-6, `${name}: lùi ${setbackOf(r.ring, [ring])}`);
+  assert.ok(r.ring.length >= 3 && r.ring.length <= 24, `${name}: ${r.ring.length} đỉnh`);
+  assert.ok(ringArea(r.ring) > 0, `${name}: CCW`);
+}
+
+for (const [name, ring] of CASES) {
+  test(`insetToCoverage: ${name} → phủ 45 % ±2 %, trong lô ≥ 99,5 %, lùi ≥ 6 m, ≤ 24 đỉnh, tất định`, () => {
+    const r = insetToCoverage([ring], 0.45);
+    checkBlock(name, ring, 0.45, r);
+    assert.deepEqual(insetToCoverage([ring], 0.45).ring, r.ring, 'tất định');
+  });
+}
+
+test('insetToCoverage: chữ L → đáy vẫn hình chữ L (lõm), không phải hình chữ nhật bao', () => {
+  const r = insetToCoverage([lshape], 0.4);
+  const hull = convexHull(r.ring);
+  assert.ok(Math.abs(ringArea(hull)) > Math.abs(ringArea(r.ring)) * 1.15, 'đáy lõm (bao lồi lớn hơn rõ)');
+});
+
+test('insetToCoverage: lô hẹp 40 m → mục tiêu không đạt, khối chạy dọc lô với lùi đúng 6 m; lô 10 m → bỏ qua có lý do', () => {
+  const thin = [[0, 0], [400, 0], [400, 40], [0, 40]];
+  const r = insetToCoverage([thin], 0.9);
+  assert.ok(r.ring && r.setback >= 6 - 1e-6 && r.coverage < 0.75, `phủ ${r.coverage}`);
+  const none = insetToCoverage([[[0, 0], [400, 0], [400, 10], [0, 10]]], 0.45);
+  assert.equal(none.ring, null);
+  assert.ok(none.lyDo);
+});
+
+test('insetToCoverage: vật cản đặt tay trong lô bị tránh', () => {
+  const lot = [[0, 0], [300, 0], [300, 200], [0, 200]];
+  const ob = [[[200, 50], [300, 50], [300, 150], [200, 150], [200, 50]]];
+  const r = insetToCoverage([lot], 0.35, { obstacles: [ob] });
+  assert.ok(r.ring);
+  assert.ok(ringIntersectionArea(r.ring, ob[0].slice(0, 4)) < 1, 'không đè vật cản');
+});
+
+test('simplifyRing: Douglas–Peucker ≤ 1 m bỏ điểm gần thẳng hàng', () => {
+  const r = [[0, 0], [50, 0.3], [100, 0], [100, 100], [50, 99.6], [0, 100]];
+  assert.equal(simplifyRing(r, 1).length, 4);
+});
+
+test('massingParams: tất định theo id lô, mật độ ≤ 55 % trong khoảng hạng, cao trong khoảng hạng', () => {
+  for (const [cls, [c0, c1], [h0, h1]] of [['S', [0.45, 0.55], [10, 14]], ['XL', [0.35, 0.45], [16, 24]], ['CC', [0.35, 0.5], [12, 30]]]) {
+    for (let i = 0; i < 30; i++) {
+      const p = massingParams('lo-' + i, cls);
+      assert.ok(p.coverage >= c0 - 1e-9 && p.coverage <= Math.min(0.55, c1) + 1e-9 && p.height >= h0 && p.height <= h1, JSON.stringify(p));
+      assert.deepEqual(massingParams('lo-' + i, cls), p);
+    }
+  }
+  assert.equal(lotClass('CN-XL-04'), 'XL'); assert.equal(lotClass('CC-02'), 'CC'); assert.equal(lotClass('HT-01'), null);
+});
+
+// ───── GLB khối đùn ─────
+test('buildBlockDoc: đáy chữ L lõm → GLB hợp lệ (inspectGlb), hộp bao đúng, diện tích mái = diện tích đáy ±1 %', async () => {
+  const { inspectGlb } = await import('../server/models.mjs');
+  const ring = lshape.map(([x, y]) => [x + 1000, y - 500]);
+  const origin = [1100, -400];
+  const doc = buildBlockDoc({ ring, height: 14, origin, ma: 'CN-M-08', extras: { lo: 'CN-M-08', cao_m: 14 } });
+  const glb = await buildBlockGlb({ ring, height: 14, origin, ma: 'CN-M-08', extras: { lo: 'CN-M-08', cao_m: 14 } });
+  inspectGlb(glb);
+  assert.ok(glb.length < 8000, `${glb.length} byte`);
+  const root = doc.getRoot().listScenes()[0].listChildren()[0];
+  assert.equal(root.getName(), 'khoi_CN-M-08');
+  assert.deepEqual(root.getExtras(), { lo: 'CN-M-08', cao_m: 14 });
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (const a of doc.getRoot().listAccessors()) { const lo = a.getMin([]), hi = a.getMax([]); mn = mn.map((v, i) => Math.min(v, lo[i])); mx = mx.map((v, i) => Math.max(v, hi[i])); }
+  near(mx[0] - mn[0], 300, 1e-3); near(mx[2] - mn[2], 300, 1e-3); near(mn[1], 0, 1e-6); near(mx[1], 14, 1e-6);
+  near(mn[0], 1000 - origin[0], 1e-3, 'x từ gốc = trọng tâm'); near(mx[2], -(-500 - origin[1]), 1e-3, 'z = −Bắc');
+  // mái: tổng diện tích tam giác (đều hướng lên) = diện tích chữ L
+  const mai = doc.getRoot().listMeshes().find(m => m.getName() === 'mai').listPrimitives()[0].getAttribute('POSITION').getArray();
+  let A = 0, up = true;
+  for (let i = 0; i < mai.length; i += 9) {
+    const ax = mai[i + 3] - mai[i], az = mai[i + 5] - mai[i + 2], bx = mai[i + 6] - mai[i], bz = mai[i + 8] - mai[i + 2];
+    const ny = az * bx - ax * bz; // (b−a)×(c−a) thành phần y
+    if (ny <= 0) up = false;
+    A += Math.abs(ny) / 2;
+  }
+  near(A, Math.abs(ringArea(lshape)), Math.abs(ringArea(lshape)) * 0.01, 'diện tích mái');
+  assert.ok(up, 'mọi tam giác mái hướng lên');
+});
+
+test('earClip: đa giác lõm 7 đỉnh → 5 tam giác, tổng diện tích đúng', () => {
+  const t = earClip(spike);
+  assert.equal(t.length, spike.length - 2);
+  const A = t.reduce((s, [a, b, c]) => s + Math.abs(ringArea([spike[a], spike[b], spike[c]])), 0);
+  near(A, Math.abs(ringArea(spike)), 1e-6);
+});
+
+// ───── mẫu thật thu nhỏ cho vừa lô ─────
+test('fitScale: mẫu 120×120 vào lô 100×100 → tiLe ≈ 0,83 (nhị phân), đáy ≥ 98 % trong lô; vừa sẵn → 1; quá to → null', () => {
+  const ll = lotOf([rect(0, 0, 100, 100)]);
+  const a = { id: 'm', ten: 'Trạm', bbox: bboxOf(120, 120) };
+  const r = fitScale(ll, { asset: a, id: 'm' }, { minScale: 0.5, minInside: 0.98 });
+  assert.ok(r && r.s > 0.8 && r.s < 0.86, `tiLe ${r?.s}`);
+  assert.ok(insideShare(r.item.ring, mpOf(ll)) >= 0.98 - 1e-9);
+  near(Math.abs(ringArea(r.item.ring)), 120 * 120 * r.s * r.s, 1, 'đáy thu nhỏ đúng tiLe');
+  assert.equal(fitScale(lotOf([rect(0, 0, 200, 200)]), { asset: a, id: 'm' }, {}).s, 1);
+  assert.equal(fitScale(lotOf([rect(0, 0, 40, 40)]), { asset: a, id: 'm' }, { minScale: 0.5 }), null);
+});
+
 // ───── kế hoạch trên dự án nhỏ (lon/lat thật) ─────
 function miniProject() {
   const goc = { lon: 106.8, lat: 20.97 };
@@ -144,76 +261,75 @@ function miniProject() {
   const ll = ring => ring.map(([x, y]) => pj.toLL(x, y));
   const lo = [
     { id: 'lo-cn', ma: 'CN-M-01', geom: { type: 'Polygon', coordinates: [ll(rect(20, 20, 220, 320))] }, chiTieu: { matDo: 70, phanLop: 'DAT_SX_Congnghiep_HT' } },
+    { id: 'lo-cc', ma: 'CC-09', geom: { type: 'Polygon', coordinates: [ll([...lshape.map(([x, y]) => [x + 260, y + 20]), [260, 20]])] }, chiTieu: { matDo: 70, phanLop: 'DAT_Dichvu_HT' } },
+    { id: 'lo-ht', ma: 'HT-01', geom: { type: 'Polygon', coordinates: [ll(rect(-220, 160, -120, 260))] }, chiTieu: { matDo: 70, phanLop: 'DAT_HTKT_Hatangkhac_HT' } },
     { id: 'lo-cx', ma: 'CX-01', geom: { type: 'Polygon', coordinates: [ll(rect(-220, 20, -20, 120))] }, chiTieu: { phanLop: 'DAT_Cayxanhchuyendung_HT' } },
+    { id: 'lo-vg', ma: 'CX-02', geom: { type: 'Polygon', coordinates: [ll(rect(-34, -170, -4, -20))] }, chiTieu: { phanLop: 'DAT_Cayxanhchuyendung_HT' } }, // dải xanh ven trục Bắc–Nam (lộ giới 20 → cây cách tim 14 m)
   ];
   const nen = {
     duong: { type: 'FeatureCollection', features: [
-      { type: 'Feature', properties: { logioi: 20 }, geometry: { type: 'LineString', coordinates: ll([[0, -200], [0, 600]]) } }, // Bắc–Nam
-      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ll([[-300, 0], [300, 0]]) } },            // Đông–Tây, 12 m
+      { type: 'Feature', properties: { logioi: 20 }, geometry: { type: 'LineString', coordinates: ll([[0, -200], [0, 600]]) } },
+      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ll([[-300, 0], [600, 0]]) } },
     ] },
     nuoc: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ll(rect(-200, -150, -100, -60))] } }] },
+    ranh: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ll(rect(-260, -180, 620, 360))] } },
   };
   const assets = [
-    { id: 'mh-M', ten: 'Xưởng mẫu M (150×200 m)', loai: 'cong-trinh', bbox: bboxOf(150, 200), tris: 100 },
-    { id: 'mh-cay', ten: 'Cây tạm (demo)', loai: 'cay', bbox: { x: 6, y: 9, z: 6, min: [-3, 0, -3], max: [3, 9, 3] } },
+    { id: 'mh-tram', ten: 'Trạm xử lý nước thải số 2', loai: 'cong-trinh', bbox: bboxOf(120, 110), tris: 100 },
+    { id: 'mh-cay', ten: 'Cây tạm (demo)', loai: 'cay', bbox: { x: 5.2, y: 6, z: 5.2, min: [-2.6, 0, -2.6], max: [2.6, 6, 2.6] } },
     { id: 'mh-den', ten: 'Cột đèn tạm (demo)', loai: 'den', bbox: { x: 2.4, y: 10, z: 0.5, min: [-0.2, 0, -0.25], max: [2.2, 10, 0.25] } },
   ];
-  const canh = { duAn: { goc, loXayDung: ['DAT_SX_Congnghiep_HT'] }, lo, nen, congTrinh: [] };
+  const canh = { duAn: { goc, loXayDung: ['DAT_SX_Congnghiep_HT', 'DAT_Dichvu_HT', 'DAT_HTKT_Hatangkhac_HT'] }, lo, nen, congTrinh: [] };
   return { canh, assets, pj };
 }
 
-test('planFill: xưởng, cây (đường / lô xanh / viền lô), đèn; nhãn nguon; lo tính sẵn; không cây trong lô CN dọc đường, không trong nước', () => {
+test('planFill: một khối theo hình lô cho mỗi lô CN/CC (CC chữ L giữ hình L), trạm thu nhỏ vừa lô, cây (lô xanh/đường/ranh), không đèn mặc định; tất định', () => {
   const { canh, assets, pj } = miniProject();
   const cfg = mergeConfig({});
-  const { items, summary } = planFill(canh, assets, cfg);
-  assert.ok(items.every(it => it.thuocTinh.nguon === NGUON && typeof it.thuocTinh.quyTac === 'string'));
-  const xs = items.filter(i => i.moHinh === 'mh-M');
-  assert.equal(xs.length, 1, 'một xưởng M trong lô 200×300');
-  assert.deepEqual(xs[0].lo, ['lo-cn']);
-  assert.equal(xs[0].tiLe, 1);
-  const lo = canh.lo.map(l => lotToLocal(l, pj));
-  const inLot = (id, x, y) => lo.find(l => l.id === id).rings.some(p => pointInPolygon(x, y, p));
-  const trees = items.filter(i => i.moHinh === 'mh-cay');
-  const roadTrees = trees.filter(t => t.thuocTinh.quyTac === 'cay-duong');
-  assert.ok(roadTrees.length > 40, `cây đường: ${roadTrees.length}`);
-  for (const t of roadTrees) {
-    const [x, y] = pj.toXY(t.lon, t.lat);
-    assert.ok(!inLot('lo-cn', x, y), 'cây đường không nằm trong lô CN');
-    assert.ok(!(x > -200 && x < -100 && y > -150 && y < -60), 'không trong nước');
-    // cách tim đường: Bắc–Nam (lòng 20·0,6 = 12 m) → 6 + 4 = 10 m; Đông–Tây (mặc định 12 m) → 10 m
-    const d = Math.min(Math.abs(x), Math.abs(y));
-    assert.ok(d >= 9.9, `cây cách tim ${d.toFixed(2)} m`);
+  const p = planFill(canh, assets, cfg);
+  assert.deepEqual(p.blocks.map(b => b.ma).sort(), ['CC-09', 'CN-M-01']);
+  const lots = new Map(canh.lo.map(l => [l.id, lotToLocal(l, pj)]));
+  for (const b of p.blocks) {
+    const lot = lots.get(b.lotId).rings[0][0];
+    assert.ok(b.coverage >= 0.3 && b.coverage <= 0.55 + 1e-9, `${b.ma} phủ ${b.coverage}`);
+    assert.ok(ringIntersectionArea(b.ring, lot) / Math.abs(ringArea(b.ring)) >= 0.995);
+    assert.ok(setbackOf(b.ring, [lot]) >= 6 - 1e-6);
+    const it = blockItem(b, { id: 'mh-k', ten: blockName(b.ma) }, pj);
+    assert.equal(it.tiLe, 1); assert.equal(it.xoay, 0); assert.deepEqual(it.lo, [b.lotId]);
+    assert.equal(it.thuocTinh.nguon, NGUON); assert.equal(it.ten, `Khối xưởng ${b.ma} (demo)`);
+    const [x, y] = pj.toXY(it.lon, it.lat);
+    near(x, b.origin[0], 1e-3); near(y, b.origin[1], 1e-3);
+    // footprintOf (trang) dựng lại đúng đáy từ thuocTinh.day
+    const fp = footprintOf(it, { bbox: bboxOf(1, 1) }, pj);
+    near(Math.abs(ringArea(fp)), Math.abs(ringArea(b.ring)), 1, 'đáy thật (day) — không phải hộp bao');
   }
+  assert.ok(Math.abs(ringArea(convexHull(p.blocks.find(b => b.ma === 'CC-09').ring))) > Math.abs(ringArea(p.blocks.find(b => b.ma === 'CC-09').ring)) * 1.1, 'CC chữ L: khối lõm');
+  const tram = p.items.filter(i => i.moHinh === 'mh-tram');
+  assert.equal(tram.length, 1);
+  assert.ok(tram[0].tiLe < 1 && tram[0].tiLe >= 0.5, `trạm thu nhỏ: ${tram[0].tiLe}`);
+  assert.deepEqual(p.summary.dacBiet.map(d => d.ma), ['HT-01']);
+  const trees = p.items.filter(i => i.moHinh === 'mh-cay');
   assert.ok(trees.some(t => t.thuocTinh.quyTac === 'cay-lo-xanh' && t.lo[0] === 'lo-cx'), 'cây trong lô xanh');
-  assert.ok(trees.every(t => t.tiLe >= 0.8 && t.tiLe <= 1.25));
-  // cây viền lô CN: trong lô, không trong đáy xưởng (+3 m)
-  const fp = rectInfo(footprintAt(...pj.toXY(xs[0].lon, xs[0].lat), xs[0].xoay, assets[0].bbox));
-  for (const t of trees.filter(t => t.thuocTinh.quyTac === 'cay-vien-lo')) {
+  assert.ok(trees.some(t => t.thuocTinh.quyTac === 'cay-ranh'), 'cây dọc ranh');
+  assert.ok(trees.some(t => t.thuocTinh.quyTac === 'cay-duong'), 'cây dọc đường');
+  const cnLL = lots.get('lo-cn');
+  for (const t of trees) {
     const [x, y] = pj.toXY(t.lon, t.lat);
-    assert.ok(inLot('lo-cn', x, y));
-    const dx = x - fp.c[0], dy = y - fp.c[1];
-    assert.ok(Math.abs(dx * fp.e1[0] + dy * fp.e1[1]) > fp.h1 + 2.9 || Math.abs(dx * fp.e2[0] + dy * fp.e2[1]) > fp.h2 + 2.9, 'cây viền không trong đáy xưởng');
+    assert.ok(!pointInPolygon(x, y, cnLL.rings[0]), 'không cây trong lô CN (bản tham chiếu để trống)');
+    assert.ok(!(x > -200 && x < -100 && y > -150 && y < -60), 'không trong nước');
   }
-  // đèn: 40 m, cần hướng về tim
-  const lamps = items.filter(i => i.moHinh === 'mh-den');
-  assert.ok(lamps.length >= 10, `đèn: ${lamps.length}`);
-  assert.equal(summary.den, lamps.length);
-  for (const l of lamps) {
-    const [x, y] = pj.toXY(l.lon, l.lat), t = l.xoay * Math.PI / 180, arm = [Math.cos(t), -Math.sin(t)];
-    const onNS = Math.abs(x) < Math.abs(y) ? Math.abs(x) < 15 : false;
-    const toward = onNS ? [-Math.sign(x), 0] : [0, -Math.sign(y)];
-    near(arm[0] * toward[0] + arm[1] * toward[1], 1, 1e-6, `đèn (${x.toFixed(1)}, ${y.toFixed(1)}) cần hướng tim`);
-  }
-  // tất định
-  assert.deepEqual(planFill(canh, assets, cfg).items, items);
+  assert.equal(p.items.filter(i => i.moHinh === 'mh-den').length, 0, 'không đèn mặc định');
+  assert.ok(planFill(canh, assets, cfg, { den: true }).items.some(i => i.moHinh === 'mh-den'), '--den bật đèn');
+  assert.deepEqual(planFill(canh, assets, cfg).items, p.items, 'tất định');
+  assert.deepEqual(planFill(canh, assets, cfg).blocks, p.blocks, 'tất định (khối)');
 });
 
-test('planFill: --khong-cay/--khong-den; trần cây tỉa tất định; lô đặc biệt không có mẫu → "chưa có mẫu"', () => {
+test('planFill: lô đặc biệt không có mẫu → "chưa có mẫu"; trần cây tỉa tất định', () => {
   const { canh, assets } = miniProject();
-  canh.lo.push({ ...canh.lo[1], id: 'lo-ht', ma: 'HT-03', chiTieu: { phanLop: 'DAT_HTKT_Hatangkhac_HT', matDo: 70 } });
-  const r = planFill(canh, assets, mergeConfig({}), { cay: false, den: false });
-  assert.ok(r.items.every(i => i.moHinh === 'mh-M'));
+  canh.lo.push({ ...canh.lo[2], id: 'lo-ht3', ma: 'HT-03' });
+  const r = planFill(canh, assets, mergeConfig({}), { cay: false });
   assert.deepEqual(r.summary.chuaCoMau, ['HT-03']);
+  assert.ok(r.items.every(i => i.moHinh === 'mh-tram'));
   const capped = planFill(canh, assets, mergeConfig({ cay: { toiDa: 25 } }));
   assert.equal(capped.items.filter(i => i.moHinh === 'mh-cay').length, 25);
   assert.deepEqual(thin([1, 2, 3, 4, 5, 6], 3), [2, 4, 6]);
@@ -226,27 +342,35 @@ test('splitTagged: --xoa chỉ lấy chỗ đặt nhãn demo, giữ chỗ đặt
   assert.deepEqual(r.giu.map(c => c.id), ['b', 'c', 'd']);
 });
 
+test('demoModelsToRemove: chỉ mẫu "(demo)" không được chỗ đặt không nhãn dùng; giữ mẫu gốc và mẫu cây/đèn', () => {
+  const lib = [{ id: 'g', ten: 'Trạm biến áp' }, { id: 'p', ten: 'Xưởng mẫu S · nhà xưởng (demo)' }, { id: 'u', ten: 'Xưởng mẫu M · văn phòng (demo)' }, { id: 't', ten: 'Cây tạm (demo)' }];
+  const r = demoModelsToRemove(lib, [{ moHinh: 'u' }, { moHinh: 'g' }], ['Cây tạm (demo)']);
+  assert.deepEqual(r.map(a => a.id), ['p']);
+});
+
 // ───── mẫu tạm ─────
 function triCount(doc) {
   let n = 0;
   for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) n += p.getAttribute('POSITION').getCount() / 3;
   return n;
 }
-test('mẫu tạm: cây ≤ 300 tam giác, cao ~9 m, gốc tâm đáy; đèn ≤ 200, cao 10 m, cần theo +x', async () => {
+test('mẫu tạm: cây ≤ 300 tam giác, cao ~6 m, tán r ≈ 2,6 m, hai sắc xanh, gốc tâm đáy; đèn ≤ 200, cao 10 m, cần theo +x', async () => {
   const tree = buildTreeDoc(), lamp = buildLampDoc();
   assert.ok(triCount(tree) <= 300, `cây ${triCount(tree)}`);
   assert.ok(triCount(lamp) <= 200, `đèn ${triCount(lamp)}`);
   const bounds = doc => { let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]; for (const a of doc.getRoot().listAccessors()) { const lo = a.getMin([]), hi = a.getMax([]); mn = mn.map((v, i) => Math.min(v, lo[i])); mx = mx.map((v, i) => Math.max(v, hi[i])); } return { mn, mx }; };
   const t = bounds(tree), l = bounds(lamp);
-  near(t.mn[1], 0, 1e-6); near(t.mx[1], 9, 1e-6); near(t.mn[0], -3, 0.01); near(t.mx[0], 3, 0.01);
+  near(t.mn[1], 0, 1e-6); near(t.mx[1], 6, 0.2); near(t.mn[0], -2.6, 0.2); near(t.mx[0], 2.6, 0.2);
   near(l.mn[1], 0, 1e-6); near(l.mx[1], 10, 1e-6); assert.ok(l.mx[0] >= 2 && l.mn[0] > -0.5, 'cần vươn theo +x');
-  assert.deepEqual(tree.getRoot().listNodes().map(n => n.getName()).sort(), ['CayTam', 'Tan', 'Than']);
+  assert.deepEqual(tree.getRoot().listNodes().map(n => n.getName()).sort(), ['CayTam', 'Tan', 'Tan2', 'Than']);
+  const greens = tree.getRoot().listMaterials().filter(m => /la-cay/.test(m.getName())).map(m => m.getBaseColorFactor());
+  assert.equal(greens.length, 2);
   assert.ok((await buildTreeGlb()).equals(await buildTreeGlb()), 'byte ổn định (khử trùng theo băm)');
   assert.ok((await buildLampGlb()).length > 100);
 });
 
-// ───── HTTP thật: idempotent, giữ chỗ đặt tay, --xoa ─────
-test('auto-fill qua HTTP: chạy 2 lần như nhau, chỗ đặt tay còn nguyên, --xoa chỉ gỡ nhãn demo', async () => {
+// ───── HTTP thật: idempotent, giữ chỗ đặt tay, --don-thu-vien an toàn, --xoa ─────
+test('auto-fill qua HTTP: khối từng lô, chạy 2 lần như nhau, chỗ đặt tay còn, --don-thu-vien không xoá mẫu gốc/mẫu đang dùng tay, --xoa', async () => {
   const { createServer } = await import('../server/index.mjs');
   const { runAutoFill } = await import('../scripts/saban/auto-fill.mjs');
   const { addBox, toGlb } = await import('./helpers/make-glb.mjs');
@@ -254,7 +378,6 @@ test('auto-fill qua HTTP: chạy 2 lần như nhau, chỗ đặt tay còn nguyê
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-autofill-'));
   const distRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-autofill-dist-'));
   await fs.cp(FIX, dataRoot, { recursive: true });
-  // thêm một đường Bắc–Nam vào BẢN CHÉP (không sửa fixture đã commit)
   const nenP = path.join(dataRoot, 'du-an/mau/nen.json');
   const nen = JSON.parse(await fs.readFile(nenP, 'utf8'));
   nen.duong.features.push({ type: 'Feature', properties: { logioi: 16 }, geometry: { type: 'LineString', coordinates: [[106.8102, 20.9736], [106.8102, 20.9762]] } });
@@ -263,11 +386,12 @@ test('auto-fill qua HTTP: chạy 2 lần như nhau, chỗ đặt tay còn nguyê
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const quiet = () => {};
+  const J = async (p, o) => (await fetch(base + p, o)).json();
   try {
-    const boxGlb = async ([w, h, d]) => {
+    const boxGlb = async ([w, h, d], name = 'Nha') => {
       const doc = new Document(); doc.setLogger(new Logger(Logger.Verbosity.SILENT));
       const buf = doc.createBuffer();
-      doc.createScene('s').addChild(doc.createNode('Nha').setMesh(addBox(doc, buf, [w, h, d], 'nha')).setTranslation([0, 0, -d]));
+      doc.createScene('s').addChild(doc.createNode(name).setMesh(addBox(doc, buf, [w, h, d], 'nha')).setTranslation([0, 0, -d]));
       return toGlb(doc);
     };
     const up = async (ten, glb) => {
@@ -275,42 +399,66 @@ test('auto-fill qua HTTP: chạy 2 lần như nhau, chỗ đặt tay còn nguyê
       assert.equal(r.status, 201);
       return (await r.json()).mh;
     };
-    const S = await up('Xưởng mẫu S (40×30 m)', await boxGlb([40, 8, 30]));
-    // chỗ đặt tay
-    const canh0 = await (await fetch(`${base}/api/du-an/mau/canh`)).json();
-    const hand = await fetch(`${base}/api/du-an/mau/cong-trinh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: canh0.revCongTrinh, moHinh: S.id, lon: 106.8086, lat: 20.9737, ten: 'Đặt tay' }) });
-    assert.equal(hand.status, 201);
-    const handId = (await hand.json()).ct.id;
+    const goc = await up('Mẫu gốc của chủ', await boxGlb([20, 8, 20]));
+    const oldPart = await up('Xưởng mẫu S · nhà xưởng (demo)', await boxGlb([30, 8, 30], 'P1'));     // phần cũ: phải bị dọn
+    const usedPart = await up('Xưởng mẫu M · văn phòng (demo)', await boxGlb([12, 8, 12], 'P2'));    // phần cũ, đang được đặt tay: giữ
+    const canh0 = await J('/api/du-an/mau/canh');
+    const post = async body => {
+      const c = await J('/api/du-an/mau/canh');
+      const r = await fetch(`${base}/api/du-an/mau/cong-trinh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: c.revCongTrinh, ...body }) });
+      assert.equal(r.status, 201);
+      return (await r.json()).ct.id;
+    };
+    const handId = await post({ moHinh: goc.id, lon: 106.8086, lat: 20.9737, ten: 'Đặt tay' });
+    const handPart = await post({ moHinh: usedPart.id, lon: 106.8092, lat: 20.9757, ten: 'Đặt tay phần' });
+    // chỗ đặt có nhãn trỏ vào phần cũ: xoá theo dây chuyền khi dọn
+    await post({ moHinh: oldPart.id, lon: 106.8095, lat: 20.9745, thuocTinh: { nguon: NGUON } });
+    assert.ok(canh0);
 
-    const cfg = mergeConfig({ mauXuong: { S: 'Xưởng mẫu S' } });
-    const r1 = await runAutoFill({ base, duAn: 'mau', cfg, log: quiet });
-    assert.ok(r1.created > 10, `tạo ${r1.created}`);
-    const after1 = await (await fetch(`${base}/api/du-an/mau/canh`)).json();
-    const lib = await (await fetch(`${base}/api/mo-hinh`)).json();
-    const byTen = t => lib.mh.find(a => a.ten === t);
-    assert.ok(byTen('Cây tạm (demo)')?.loai === 'cay' && byTen('Cột đèn tạm (demo)')?.loai === 'den', 'tải mẫu tạm');
+    const cfg = mergeConfig({});
+    const r1 = await runAutoFill({ base, duAn: 'mau', cfg, donThuVien: true, log: quiet });
+    const lib1 = (await J('/api/mo-hinh')).mh;
+    const has = id => lib1.some(a => a.id === id);
+    assert.ok(!has(oldPart.id), 'phần "(demo)" cũ bị dọn');
+    assert.ok(has(usedPart.id), 'phần "(demo)" đang được đặt tay: giữ');
+    assert.ok(has(goc.id), 'mẫu gốc giữ');
+    assert.equal(r1.deletedModels, 1);
+    const after1 = await J('/api/du-an/mau/canh');
+    assert.ok(after1.congTrinh.some(c => c.id === handId) && after1.congTrinh.some(c => c.id === handPart), 'chỗ đặt tay còn');
+    assert.ok(!after1.congTrinh.some(c => c.moHinh === oldPart.id), 'chỗ đặt nhãn của phần cũ đã gỡ');
     const demo1 = after1.congTrinh.filter(c => c.thuocTinh?.nguon === NGUON);
     assert.equal(demo1.length, r1.created);
-    assert.ok(demo1.some(c => c.moHinh === S.id), 'có xưởng');
-    assert.ok(demo1.some(c => c.moHinh === byTen('Cây tạm (demo)').id) && demo1.some(c => c.moHinh === byTen('Cột đèn tạm (demo)').id));
-    assert.ok(after1.congTrinh.some(c => c.id === handId), 'chỗ đặt tay còn');
+    // mỗi lô CN có đúng một khối
+    const blocks = demo1.filter(c => /^khoi:/.test(c.thuocTinh.quyTac));
+    const cn = after1.lo.filter(l => /^CN-/.test(l.ma));
+    assert.equal(blocks.length, cn.length, `khối ${blocks.length} / lô CN ${cn.length}`);
+    for (const l of cn) assert.equal(blocks.filter(b => b.lo[0] === l.id).length, 1, `lô ${l.ma}: 1 khối`);
+    for (const b of blocks) {
+      const a = lib1.find(x => x.id === b.moHinh);
+      assert.match(a.ten, /^Khối xưởng CN-\d+ \(demo\)$/);
+      assert.equal(a.loai, 'cong-trinh');
+      assert.ok(b.thuocTinh.cao_m >= 10 && typeof b.thuocTinh.day === 'string');
+    }
+    assert.ok(demo1.some(c => c.thuocTinh.quyTac?.startsWith('cay-')), 'có cây');
     assert.equal(r1.density.over.length, 0, 'không lô nào vượt mật độ do demo');
 
-    const r2 = await runAutoFill({ base, duAn: 'mau', cfg, log: quiet });
+    const r2 = await runAutoFill({ base, duAn: 'mau', cfg, donThuVien: true, log: quiet });
     assert.equal(r2.removed, r1.created, 'lần 2 gỡ đúng số chỗ đặt lần 1');
-    const after2 = await (await fetch(`${base}/api/du-an/mau/canh`)).json();
+    const after2 = await J('/api/du-an/mau/canh');
     const key = c => `${c.moHinh}|${c.lon.toFixed(9)}|${c.lat.toFixed(9)}|${c.xoay}|${c.tiLe}|${c.lo.join()}`;
     const demo2 = after2.congTrinh.filter(c => c.thuocTinh?.nguon === NGUON);
     assert.deepEqual(demo2.map(key).sort(), demo1.map(key).sort(), 'lần 2 cho kết quả y hệt');
-    assert.ok(after2.congTrinh.some(c => c.id === handId), 'chỗ đặt tay còn sau lần 2');
-    assert.equal(lib.mh.length, (await (await fetch(`${base}/api/mo-hinh`)).json()).mh.length, 'không nhân đôi mẫu');
+    const lib2 = (await J('/api/mo-hinh')).mh;
+    assert.deepEqual(lib2.map(a => a.id).sort(), lib1.map(a => a.id).sort(), 'thư viện như lần 1 (khối cùng byte → cùng mẫu)');
+    assert.ok(lib2.some(a => a.id === usedPart.id) && lib2.some(a => a.id === goc.id));
 
-    const r3 = await runAutoFill({ base, duAn: 'mau', cfg, xoa: true, log: quiet });
+    const r3 = await runAutoFill({ base, duAn: 'mau', cfg, xoa: true, donThuVien: true, log: quiet });
     assert.equal(r3.created, 0);
-    const after3 = await (await fetch(`${base}/api/du-an/mau/canh`)).json();
-    assert.deepEqual(after3.congTrinh.map(c => c.id), [handId], '--xoa chỉ còn chỗ đặt tay');
-    const log = (await fs.readFile(path.join(dataRoot, 'du-an/mau/nhat-ky.jsonl'), 'utf8')).split('\n').filter(Boolean).map(l => JSON.parse(l));
-    assert.ok(log.some(l => l.lenh === 'ct.loat'), 'ghi qua lô nguyên tử (có nhật ký)');
+    const after3 = await J('/api/du-an/mau/canh');
+    assert.deepEqual(after3.congTrinh.map(c => c.id).sort(), [handId, handPart].sort(), '--xoa chỉ còn chỗ đặt tay');
+    const lib3 = (await J('/api/mo-hinh')).mh;
+    assert.ok(!lib3.some(a => /^Khối xưởng/.test(a.ten)), '--xoa --don-thu-vien dọn cả khối');
+    assert.ok(lib3.some(a => a.id === usedPart.id) && lib3.some(a => a.id === goc.id) && lib3.some(a => a.ten === 'Cây tạm (demo)'));
   } finally {
     server.closeAllConnections();
     await new Promise(r => server.close(r));

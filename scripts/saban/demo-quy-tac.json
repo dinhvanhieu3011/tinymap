@@ -1,12 +1,9 @@
 {
-  "_ghiChu": "Quy tắc tự điền trang demo sa bàn (scripts/saban/auto-fill.mjs). Sửa số ở đây rồi chạy lại script — không cần sửa mã. Khoá thiếu lấy giá trị mặc định trong auto-fill-lib.mjs.",
+  "_ghiChu": "Quy tắc tự điền trang demo sa bàn (scripts/saban/auto-fill.mjs). Sửa số ở đây rồi chạy lại script — không cần sửa mã. Khoá thiếu lấy giá trị mặc định trong auto-fill-lib.mjs. Lô CN-*/CC-*: MỘT khối đùn theo hình lô (khoi.matDo = mật độ mục tiêu [min, max] theo hạng, khoi.cao = chiều cao m). Lô đặc biệt: mẫu thật, thu nhỏ đều tới tiLeToiThieu cho vừa lô.",
   "matDoToiDa": 0.55,
-  "luiTruoc": 12,
-  "luiBen": 8,
-  "khoangCach": 15,
-  "tyLeTrongLo": 0.98,
+  "tyLeTrongLoDacBiet": 0.98,
+  "tiLeToiThieu": 0.5,
   "banKinhTimDuong": 150,
-  "mauXuong": { "S": "Xưởng mẫu S", "M": "Xưởng mẫu M", "L": "Xưởng mẫu L", "XL": "Xưởng mẫu XL" },
   "loDacBiet": {
     "HT-01": "Trạm xử lý nước thải số 2",
     "HT-04": "Trạm xử lý nước thải số 1",
@@ -20,17 +17,25 @@
     "CC-02": null,
     "CC-03": null
   },
-  "tamagawa": { "mau": "Nhà máy Tamagawa", "lo": null },
   "sanBong": { "mau": "Sân bóng đá 7 người", "phanLop": "DAT_HTXH_CayxanhCC_HT", "khaoSat": "src/assets/songkhoai.json" },
   "duong": { "rongMacDinh": 12, "heSoLoGioi": 0.6, "rongMin": 6, "rongMax": 48 },
+  "khoi": {
+    "matDo": { "S": [0.45, 0.55], "M": [0.42, 0.52], "L": [0.38, 0.48], "XL": [0.35, 0.45], "CC": [0.35, 0.5] },
+    "cao": { "S": [10, 14], "M": [12, 16], "L": [14, 20], "XL": [16, 24], "CC": [12, 30] },
+    "matDoTran": 0.55,
+    "luiToiThieu": 6,
+    "saiSoRutGon": 1,
+    "toiDaDinh": 24
+  },
   "cay": {
     "mau": "Cây tạm (demo)",
-    "duong": { "buoc": 16, "cachMep": 4, "tranhMaLo": "^(CN|CC)-" },
-    "loXanh": { "phanLop": ["DAT_Cayxanhchuyendung_HT", "DAT_HTXH_CayxanhCC_HT"], "buoc": 14, "rung": 3, "tyLe": 0.6 },
-    "vienLo": { "buoc": 12, "lui": 5, "tranhNha": 3 },
-    "toiDaMoiLo": 400,
-    "toiDa": 9000,
-    "tiLe": [0.8, 1.25]
+    "duong": { "buoc": 22, "cachMep": 4, "tranhMaLo": "^(CN|CC|HT)-" },
+    "loXanh": { "phanLop": ["DAT_Cayxanhchuyendung_HT", "DAT_HTXH_CayxanhCC_HT"], "buoc": 26, "rung": 4, "tyLe": 0.25, "vien": { "buoc": 11, "lui": 3 } },
+    "ranh": { "buoc": 12, "lui": 4 },
+    "vienLo": null,
+    "toiDaMoiLo": 160,
+    "toiDa": 3400,
+    "tiLe": [0.8, 1.2]
   },
   "den": { "mau": "Cột đèn tạm (demo)", "buoc": 40, "cachMep": 2, "toiDa": 1200 }
 }

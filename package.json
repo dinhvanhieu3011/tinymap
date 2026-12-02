@@ -10,7 +10,7 @@
     "start": "node build.mjs && node server/index.mjs",
     "saban:dev": "node server/index.mjs --dev",
     "saban:seed": "node scripts/saban/seed-models.mjs",
-    "saban:demo": "node scripts/saban/auto-fill.mjs --du-an songkhoai"
+    "saban:demo": "node scripts/saban/auto-fill.mjs --du-an songkhoai --don-thu-vien"
   },
   "license": "ISC",
   "dependencies": {

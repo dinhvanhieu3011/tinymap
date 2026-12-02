@@ -6,6 +6,8 @@ import polygonClipping from 'polygon-clipping';
 import { orientedRect, pointInPolygon, ringArea, distToSegment, hashSeed, rng, Grid, cleanRing } from '../../src/geo.js';
 import { lotToLocal, lotAt, lotsOfFootprint, footprintRing, multiPolygonArea } from '../../src/saban/lots.js';
 import { makeEllipsoidProjection } from '../../src/saban/proj.js';
+import { insetToCoverage, massingParams, lotClass, centroid, MASSING_DEFAULTS } from './massing.mjs';
+export { insetToCoverage, massingParams, lotClass, MASSING_DEFAULTS };
 
 export const NGUON = 'demo-tu-dong';
 /** Dấu ngăn trong tên mẫu-phần: "<tên mẫu> · <phần> (demo)". */
@@ -33,17 +35,23 @@ export const DEFAULTS = {
   },
   luiDacBiet: 0,
   dacBietVuotMatDo: false,
+  // mẫu thật ở lô đặc biệt/sân bóng: thu nhỏ đều tới tiLeToiThieu cho vừa lô (≥ tyLeTrongLoDacBiet đáy trong lô)
+  tiLeToiThieu: 0.5,
   tamagawa: { mau: 'Nhà máy Tamagawa', lo: null },
   sanBong: { mau: 'Sân bóng đá 7 người', phanLop: 'DAT_HTXH_CayxanhCC_HT' },
   duong: { rongMacDinh: 12, heSoLoGioi: 0.6, rongMin: 6, rongMax: 48 },
+  // khối theo hình lô (massing.mjs): mật độ/chiều cao theo hạng lô, khoảng lùi tối thiểu, rút gọn
+  khoi: structuredClone(MASSING_DEFAULTS),
   cay: {
     mau: 'Cây tạm (demo)',
-    duong: { buoc: 16, cachMep: 4, tranhMaLo: '^(CN|CC)-' },
-    loXanh: { phanLop: ['DAT_Cayxanhchuyendung_HT', 'DAT_HTXH_CayxanhCC_HT'], buoc: 14, rung: 3, tyLe: 0.6 },
-    vienLo: { buoc: 12, lui: 5, tranhNha: 3 },
-    toiDaMoiLo: 400,
-    toiDa: 9000,
-    tiLe: [0.8, 1.25],
+    cachToiThieu: 5,
+    duong: { buoc: 22, cachMep: 4, tranhMaLo: '^(CN|CC|HT)-' },
+    loXanh: { phanLop: ['DAT_Cayxanhchuyendung_HT', 'DAT_HTXH_CayxanhCC_HT'], buoc: 26, rung: 4, tyLe: 0.25, vien: { buoc: 11, lui: 3 } },
+    ranh: { buoc: 12, lui: 4 },
+    vienLo: null,
+    toiDaMoiLo: 160,
+    toiDa: 3400,
+    tiLe: [0.8, 1.2],
   },
   den: { mau: 'Cột đèn tạm (demo)', buoc: 40, cachMep: 2, toiDa: 1200 },
 };
@@ -54,7 +62,7 @@ export function mergeConfig(user = {}, base = DEFAULTS) {
   const out = structuredClone(base);
   for (const [k, v] of Object.entries(user || {})) {
     if (k.startsWith('_')) continue;
-    out[k] = isObj(v) && isObj(out[k]) && k !== 'loDacBiet' && k !== 'mauXuong' ? mergeConfig(v, out[k]) : structuredClone(v);
+    out[k] = isObj(v) && isObj(out[k]) && k !== 'loDacBiet' && k !== 'mauXuong' && k !== 'matDo' && k !== 'cao' ? mergeConfig(v, out[k]) : structuredClone(v);
   }
   return out;
 }
@@ -441,23 +449,62 @@ export function splitTagged(cts) {
 }
 
 // ───────── kế hoạch tự điền ─────────
-const r7 = v => Math.round(v * 1e7) / 1e7;
+const r2 = v => Math.round(v * 100) / 100 + 0;
+
+/** Chỉ mục đáy đa giác (khối nhà theo hình lô) để cây/đèn tránh: hit(x, y, m) = trong đa giác hoặc cách biên < m. */
+function polyIndex() {
+  const grid = new Grid(100);
+  return {
+    add(ring) { const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]); grid.insert(ring, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]); },
+    hit(x, y, m = 0) {
+      for (const r of grid.query([x - m, y - m, x + m, y + m])) {
+        if (pointInPolygon(x, y, [r])) return true;
+        for (let i = 0, n = r.length, j = n - 1; i < n; j = i++) if (distToSegment(x, y, r[j][0], r[j][1], r[i][0], r[i][1]) < m) return true;
+      }
+      return false;
+    },
+  };
+}
+
+/**
+ * Tỉ lệ thu nhỏ lớn nhất s ∈ [minScale, 1] để mẫu (hộp bbox, phủ `cover` m² khi s = 1) đặt được trong lô ll với ≥ minInside
+ * đáy trong lô (packLot một công trình, căn giữa, khung theo cạnh lô). Tìm nhị phân `iters` bước. → { s, item } | null.
+ */
+export function fitScale(ll, unit, opts) {
+  const { minScale = 0.5, iters = 10, minInside = 0.98, cap = 10, roadIdx, radius = 150, obstacles = [] } = opts;
+  const bb0 = unit.bbox ?? unit.asset.bbox, cov0 = unit.cover ?? bb0.x * bb0.z;
+  const tryS = s => {
+    const bb = { x: bb0.x * s, y: bb0.y * s, z: bb0.z * s, min: bb0.min.map(v => v * s), max: bb0.max.map(v => v * s) };
+    const r = packLot(ll, [{ ...unit, bbox: bb, cover: cov0 * s * s }], { front: 0, side: 0, gap: 0, minInside, cap, capOne: cap, roadIdx, radius, obstacles, single: true });
+    return r.items.length ? r.items[0] : null;
+  };
+  const at1 = tryS(1);
+  if (at1) return { s: 1, item: at1 };
+  let ok = tryS(minScale);
+  if (!ok) return null;
+  let lo = minScale, hi = 1;
+  for (let k = 0; k < iters; k++) { const m = (lo + hi) / 2, it = tryS(m); if (it) { lo = m; ok = it; } else hi = m; }
+  // item của lần thử đạt cuối cùng ứng với lo; làm tròn xuống 3 chữ số (≤ lo) rồi đặt lại cho khớp
+  const s = Math.floor(lo * 1000) / 1000;
+  return { s, item: tryS(s) ?? ok };
+}
 
 /**
  * Lập kế hoạch tự điền cho một dự án. canh = GET /canh; assets = thư viện (mảng Asset); cfg = mergeConfig(...).
- * flags: { cay = true, den = true, khaoSat (GeoJSON features khảo sát sân bóng, tuỳ chọn) }.
- * → { items: [{ op:'them', moHinh, ten, lon, lat, z, xoay, tiLe, lo, thuocTinh }], summary }.
+ * flags: { cay = true, den = false, khaoSat (GeoJSON features sân bóng khảo sát), units (Map id mẫu → phần đã tách) }.
+ * → { items: [{ op:'them', … }] (mẫu có sẵn: lô đặc biệt, sân bóng, cây, đèn),
+ *     blocks: [{ lotId, ma, cls, ring (cục bộ, CCW), origin [x, y], height, coverage, setback, method }] (khối theo hình lô:
+ *       script dựng GLB riêng rồi đặt một chỗ ở origin), summary, proj, localLots, industrial, service }.
  * Không dùng Math.random: mọi biến thiên theo PRNG gieo từ id lô / số thứ tự đường.
  */
 export function planFill(canh, assets, cfg = DEFAULTS, flags = {}) {
-  const { cay = true, den = true, khaoSat = [] } = flags;
+  const { cay = true, den = false, khaoSat = [] } = flags;
   const proj = makeEllipsoidProjection(canh.duAn.goc.lat, canh.duAn.goc.lon);
   const lots = canh.lo || [];
   const localLots = lots.map(l => lotToLocal(l, proj));
   const llById = new Map(localLots.map(l => [l.id, l]));
   const byName = new Map();
   for (const a of assets || []) if (a?.ten && !byName.has(a.ten)) byName.set(a.ten, a);
-  // tên khớp đúng, hoặc tên thư viện bắt đầu bằng tên cấu hình + " (" (vd. "Xưởng mẫu S" ↔ "Xưởng mẫu S (100×150 m)")
   const assetBy = name => {
     if (!name) return undefined;
     if (byName.has(name)) return byName.get(name);
@@ -470,19 +517,21 @@ export function planFill(canh, assets, cfg = DEFAULTS, flags = {}) {
   const roadIdx = roadIndex(roads);
   const water = waterIndex(canh.nen, proj);
   const fps = footprintIndex();
-  const items = [];
-  const summary = { mau: {}, boQua: [], chuaCoMau: [], cay: { duong: 0, loXanh: 0, vienLo: 0, tia: 0 }, den: 0, matDo: [], tam: 0 };
+  const blockIdx = polyIndex();
+  const items = [], blocks = [];
+  const summary = { mau: {}, khoi: 0, dacBiet: [], boQua: [], chuaCoMau: [], cay: { duong: 0, loXanh: 0, vienLo: 0, ranh: 0, tia: 0 }, den: 0, tam: 0 };
   const assetsById = new Map((assets || []).map(a => [a.id, a]));
 
-  // công trình người dùng đặt tay (không nhãn demo): là vật cản
-  const obstacles = [];
+  // công trình người dùng đặt tay (không nhãn demo): vật cản
+  const obstacles = [], handRings = [];
   for (const ct of canh.congTrinh || []) {
     if (isDemo(ct) || ct.trangThai === 'cho-dat' || !Number.isFinite(ct.lon)) continue;
     const a = assetsById.get(ct.moHinh);
     if (!okBbox(a)) continue;
-    const R = rectInfo(footprintRing(ct, a.bbox, proj));
+    const ring = footprintRing(ct, a.bbox, proj);
+    const R = rectInfo(ring);
     obstacles.push(R);
-    if (a.loai === 'cong-trinh') fps.add(R);
+    if (a.loai === 'cong-trinh') { fps.add(R); handRings.push(ring); }
   }
 
   const push = (asset, x, y, xoay, tiLe, quyTac, lo) => {
@@ -495,61 +544,46 @@ export function planFill(canh, assets, cfg = DEFAULTS, flags = {}) {
       return id ? [id] : [];
     }
   };
-  // mẫu tách phần (flags.units: Map id mẫu → { parts: Asset[], bbox, cover }): đặt chồng mọi phần cùng điểm/xoay
   const units = flags.units instanceof Map ? flags.units : new Map();
-  // xưởng: xếp theo khung lô của mẫu (hàng rào ở mép lô, mẫu đã có khoảng lùi trong); lô đặc biệt: theo hộp bao các phần
-  const unitOf = (a, kind = 'xuong') => {
+  const unitOf = a => {
     const u = units.get(a.id);
-    if (!u) return { asset: a, id: a.id };
-    const bbox = kind === 'xuong' ? (u.lotBbox ?? u.partsBbox) : u.partsBbox;
-    return { asset: a, id: a.id, bbox, cover: u.cover, parts: u.parts };
-  };
-  const addBuilding = (it, quyTac) => {
-    // vật cản cho chỗ sau: khung lô của mẫu "đủ lô" chỉ tính phần khối nhà (hàng rào hai lô kề nhau được phép sát nhau)
-    const ob = it.unit?.bien === 'du-lo' && units.get(it.asset.id)?.bldBbox;
-    const R = rectInfo(ob ? footprintAt(it.x, it.y, it.xoay, ob) : it.ring);
-    fps.add(R);
-    obstacles.push(R);
-    const parts = it.unit?.parts?.length ? it.unit.parts : [it.asset];
-    for (const p of parts) {
-      const ring = footprintAt(it.x, it.y, it.xoay, p.bbox);
-      push(p, it.x, it.y, it.xoay, 1, quyTac, loOfFootprint(ring));
-    }
-    summary.mau[it.asset.ten] = (summary.mau[it.asset.ten] || 0) + 1;
-    summary.tam += parts.reduce((s, p) => s + (p.tris || 0), 0);
+    return u ? { asset: a, id: a.id, bbox: u.partsBbox, cover: u.cover, parts: u.parts } : { asset: a, id: a.id };
   };
   const limitOf = lot => { const m = Number(lot?.chiTieu?.matDo); return lot?.chiTieu?.matDo == null || lot.chiTieu.matDo === '' || !Number.isFinite(m) ? null : m / 100; };
 
-  // 1) lô đặc biệt theo mã (+ Tamagawa nếu cấu hình có lô)
-  const special = Object.entries(cfg.loDacBiet || {});
-  if (cfg.tamagawa?.lo) special.push([cfg.tamagawa.lo, cfg.tamagawa.mau]);
-  const specialCodes = new Set(special.map(([k]) => k));
-  for (const [ma, mauTen] of special) {
+  /** Mẫu thật (có thể đã tách phần) thu nhỏ vừa lô → đặt mọi phần cùng điểm/xoay/tiLe. → { s } | null. */
+  const placeModel = (lot, a, quyTac) => {
+    const ll = llById.get(lot.id), u = unitOf(a), lim = limitOf(lot);
+    const fit = fitScale(ll, u, { minScale: cfg.tiLeToiThieu, minInside: cfg.tyLeTrongLoDacBiet, cap: cfg.dacBietVuotMatDo ? 10 : (lim ?? 1) - 0.005, roadIdx, radius: cfg.banKinhTimDuong, obstacles });
+    if (!fit) return null;
+    const it = fit.item, s = fit.s;
+    fps.add(rectInfo(it.ring));
+    obstacles.push(rectInfo(it.ring));
+    const parts = u.parts?.length ? u.parts : [a];
+    for (const p of parts) push(p, it.x, it.y, it.xoay, s, quyTac, loOfFootprint(footprintAt(it.x, it.y, it.xoay, p.bbox, s)));
+    summary.mau[a.ten] = (summary.mau[a.ten] || 0) + 1;
+    summary.tam += parts.reduce((t, p) => t + (p.tris || 0), 0);
+    summary.dacBiet.push({ ma: lot.ma, mau: a.ten, tiLe: s });
+    return { s };
+  };
+
+  // 1) lô đặc biệt theo mã: mẫu thật của chủ dự án, thu nhỏ đều (tiLe) cho vừa lô nếu cần — chỗ DUY NHẤT được đổi tỉ lệ
+  const specialDone = new Set();
+  for (const [ma, mauTen] of Object.entries(cfg.loDacBiet || {})) {
     const lot = lots.find(l => l.ma === ma);
     if (!lot) continue;
     if (!mauTen) { summary.chuaCoMau.push(ma); continue; }
     const a = assetBy(mauTen);
     if (!okBbox(a)) { summary.boQua.push({ ma, lyDo: `không có mẫu "${mauTen}" trong thư viện` }); continue; }
-    const lim = limitOf(lot);
-    const cap = cfg.dacBietVuotMatDo ? 10 : (lim ?? 1) - 0.005;
-    const u = unitOf(a, 'dac-biet');
-    const r = packLot(llById.get(lot.id), [u], {
-      front: cfg.luiDacBiet, side: cfg.luiDacBiet, gap: cfg.khoangCach, minInside: u.parts ? cfg.tyLeTrongLoDacBiet : cfg.tyLeTrongLo, cap,
-      roadIdx, radius: cfg.banKinhTimDuong, obstacles, single: true,
-    });
-    if (!r.items.length) {
-      const pct = Math.round((u.cover ?? a.bbox.x * a.bbox.z) / Math.max(1, lotArea(llById.get(lot.id))) * 100);
-      summary.boQua.push({ ma, lyDo: `${mauTen} không vừa lô (${r.lyDo}; đáy mẫu = ${pct}% diện tích lô${lim != null ? `, chỉ tiêu ${Math.round(lim * 100)}%` : ''})` });
-      continue;
-    }
-    addBuilding(r.items[0], `lo-dac-biet:${ma}`);
+    if (placeModel(lot, a, `lo-dac-biet:${ma}`)) specialDone.add(ma);
+    else summary.boQua.push({ ma, lyDo: `${mauTen} không vừa lô kể cả thu nhỏ còn ${Math.round(cfg.tiLeToiThieu * 100)} %${lotClass(ma) === 'CC' ? ' → khối theo hình lô' : ''}` });
   }
 
-  // 2) sân bóng: lô CXCC (ưu tiên lô chứa sân khảo sát từ ảnh), rồi lô lớn nhất vừa
+  // 2) sân bóng: lô CXCC (ưu tiên lô chứa sân khảo sát), rồi lô lớn nhất vừa
   {
     const a = assetBy(cfg.sanBong?.mau);
     if (okBbox(a)) {
-      const cands = lots.filter(l => l.chiTieu?.phanLop === cfg.sanBong.phanLop && !specialCodes.has(l.ma));
+      const cands = lots.filter(l => l.chiTieu?.phanLop === cfg.sanBong.phanLop && !(l.ma in (cfg.loDacBiet || {})));
       const ks = [];
       for (const f of khaoSat) {
         const ring = f.geometry?.type === 'Polygon' ? f.geometry.coordinates[0] : null;
@@ -561,70 +595,49 @@ export function planFill(canh, assets, cfg = DEFAULTS, flags = {}) {
       }
       const order = cands.slice().sort((p, q) => (ks.includes(q.id) - ks.includes(p.id)) || lotArea(llById.get(q.id)) - lotArea(llById.get(p.id)));
       let done = false;
-      for (const lot of order) {
-        const u = unitOf(a, 'dac-biet');
-        const r = packLot(llById.get(lot.id), [u], {
-          front: cfg.luiDacBiet, side: cfg.luiDacBiet, gap: cfg.khoangCach, minInside: u.parts ? cfg.tyLeTrongLoDacBiet : cfg.tyLeTrongLo, cap: (limitOf(lot) ?? 1) - 0.005,
-          roadIdx, radius: cfg.banKinhTimDuong, obstacles, single: true,
-        });
-        if (r.items.length) { addBuilding(r.items[0], `san-bong:${lot.ma}`); done = true; break; }
-      }
+      for (const lot of order) if (placeModel(lot, a, `san-bong:${lot.ma}`)) { done = true; break; }
       if (!done) summary.boQua.push({ ma: '(sân bóng)', lyDo: 'không lô cây xanh công cộng nào vừa sân' });
     }
   }
 
-  // 3) lô công nghiệp
+  // 3) khối theo hình lô: mọi lô CN-* và CC-* (trừ lô đặc biệt đã có mẫu thật)
   const cnRe = new RegExp(cfg.maCongNghiep);
-  const tplNames = cfg.mauXuong || {};
-  // Mỗi mẫu xưởng có tối đa hai biến thể (thử theo thứ tự, cùng điểm thì biến thể trước thắng):
-  //  1) "đủ lô" (mẫu đã tách phần): khung = khung lô của mẫu (hàng rào; mẫu có sẵn khoảng lùi 9–12 m bên trong) → đặt khung sát
-  //     ranh lô (lùi 0), hai khung cạnh nhau cách khoangKhung; đủ nhà + sân/cổng/cây;
-  //  2) "gọn": chỉ các khối nhà, khung = hộp bao khối nhà, lùi luiTruoc/luiBen, cách khoangCach (lô nhỏ/hẹp hơn khung lô mẫu).
-  // Mẫu chưa tách: một biến thể, nguyên mẫu, lùi theo cấu hình.
-  const templates = [];
-  for (const a of [...new Set(Object.values(tplNames))].map(n => assetBy(n)).filter(okBbox)) {
-    const u = units.get(a.id);
-    if (!u) { templates.push({ asset: a, id: a.id }); continue; }
-    if (u.lotBbox) templates.push({ asset: a, id: a.id, bbox: u.lotBbox, cover: u.cover, parts: u.parts, front: 0, side: 0, gap: cfg.khoangKhung, minInside: cfg.tyLeTrongLoKhung, bien: 'du-lo' });
-    const bld = u.parts.filter(p => p.loai === 'cong-trinh');
-    if (bld.length && u.bldBbox) templates.push({ asset: a, id: a.id, bbox: u.bldBbox, cover: u.cover, parts: bld, bien: 'gon' });
-    // 3) "chỉ nhà xưởng": khối lớn nhất (lô hẹp/nhỏ không chứa nổi văn phòng + nhà bảo vệ phía trước)
-    const big = bld.slice().sort((p, q) => q.bbox.x * q.bbox.z - p.bbox.x * p.bbox.z)[0];
-    if (big && bld.length > 1) templates.push({ asset: a, id: a.id, bbox: big.bbox, cover: big.bbox.x * big.bbox.z, parts: [big], bien: 'nha-xuong' });
-  }
-  const tArea = t => (t.bbox ?? t.asset.bbox).x * (t.bbox ?? t.asset.bbox).z;
-  const BIEN = { 'du-lo': 0, gon: 1, 'nha-xuong': 2 };
-  templates.sort((p, q) => (q.cover ?? tArea(q)) - (p.cover ?? tArea(p)) || (BIEN[p.bien] ?? 0) - (BIEN[q.bien] ?? 0));
-  summary.bienThe = { 'du-lo': 0, gon: 0, 'nha-xuong': 0 };
-  const hasOwnTrees = new Set();
-  const industrial = lots.filter(l => (l.chiTieu?.phanLop === cfg.phanLopCongNghiep || cnRe.test(String(l.ma ?? ''))) && !specialCodes.has(l.ma));
-  for (const lot of industrial) {
+  const K = { ...MASSING_DEFAULTS, ...(cfg.khoi || {}) };
+  const industrial = lots.filter(l => (l.chiTieu?.phanLop === cfg.phanLopCongNghiep || cnRe.test(String(l.ma ?? ''))) && !specialDone.has(l.ma));
+  const service = lots.filter(l => lotClass(l.ma) === 'CC' && !specialDone.has(l.ma) && !industrial.includes(l));
+  for (const lot of [...industrial, ...service]) {
     const ll = llById.get(lot.id);
-    if (!templates.length) { summary.boQua.push({ ma: lot.ma, lyDo: 'thư viện thiếu mẫu xưởng' }); continue; }
-    const cls = /^CN-(XL|L|M|S)-/i.exec(String(lot.ma ?? ''))?.[1]?.toUpperCase();
-    const pref = cls ? assetBy(tplNames[cls]) : null;
+    if (!ll?.rings.length) { summary.boQua.push({ ma: lot.ma, lyDo: 'lô rỗng' }); continue; }
+    let part = ll.rings[0], pa = -1;
+    for (const p of ll.rings) { const ar = Math.abs(ringArea(p[0])); if (ar > pa) { pa = ar; part = p; } }
+    const cls = lotClass(lot.ma) ?? 'M';
+    const { coverage, height } = massingParams(lot.id, cls, K);
     const lim = limitOf(lot);
-    const cap = Math.min(cfg.matDoToiDa, lim != null ? lim - 0.005 : cfg.matDoToiDa);
-    // "ít nhất 1 công trình khi đặt vừa": công trình đầu tiên được tới sát chỉ tiêu lô (−0,5 %); từ cái thứ hai giữ ≤ matDoToiDa
-    const capOne = lim != null ? lim - 0.005 : cap;
-    // thử từng bậc biến thể: đủ lô → chỉ khối nhà → chỉ nhà xưởng (bậc trước xếp được thì dùng, kể cả ít diện tích hơn)
-    let r = { items: [], lyDo: 'thư viện thiếu mẫu xưởng' };
-    for (const tier of [...new Set(templates.map(t => t.bien ?? ''))].sort((p, q) => (BIEN[p] ?? 0) - (BIEN[q] ?? 0))) {
-      r = packLot(ll, templates.filter(t => (t.bien ?? '') === tier), {
-        front: cfg.luiTruoc, side: cfg.luiBen, gap: cfg.khoangCach, minInside: cfg.tyLeTrongLo, cap, capOne,
-        roadIdx, radius: cfg.banKinhTimDuong, obstacles, preferId: pref?.id ?? null,
-      });
-      if (r.items.length) break;
+    const target = Math.min(coverage, lim != null ? lim - 0.005 : coverage);
+    // công trình đặt tay giao lô: trừ khỏi lô (nới thêm khoảng lùi) trước khi co
+    const obs = [];
+    const e = K.luiToiThieu, b = ll.bbox;
+    for (const hr of handRings) {
+      const xs = hr.map(p => p[0]), ys = hr.map(p => p[1]);
+      if (Math.max(...xs) < b[0] - e || Math.min(...xs) > b[2] + e || Math.max(...ys) < b[1] - e || Math.min(...ys) > b[3] + e) continue;
+      const R = rectInfo(hr);
+      const big = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [R.c[0] + u * (R.h1 + e) * R.e1[0] + v * (R.h2 + e) * R.e2[0], R.c[1] + u * (R.h1 + e) * R.e1[1] + v * (R.h2 + e) * R.e2[1]]);
+      obs.push([[...big, big[0]]]);
     }
-    if (!r.items.length) { summary.boQua.push({ ma: lot.ma, lyDo: r.lyDo }); continue; }
-    for (const it of r.items) {
-      addBuilding(it, `xuong:${cls ?? '?'}${it.unit?.bien ? ':' + it.unit.bien : ''}`);
-      if (it.unit?.bien) summary.bienThe[it.unit.bien]++;
-      if (it.unit?.bien === 'du-lo') hasOwnTrees.add(lot.id); // mẫu đủ lô đã có hàng rào + hàng cây riêng
+    const r = insetToCoverage(part, target, { minSetback: K.luiToiThieu, tol: K.saiSoRutGon, maxVerts: K.toiDaDinh, obstacles: obs });
+    if (!r.ring) { summary.boQua.push({ ma: lot.ma, lyDo: r.lyDo + (obs.length ? ' (lô có công trình đặt tay)' : '') }); continue; }
+    if (obs.length && r.coverage < (K.matDoToiThieuTay ?? 0.15)) {
+      summary.boQua.push({ ma: lot.ma, lyDo: `công trình đặt tay chiếm gần hết lô (khối còn lại chỉ ${(r.coverage * 100).toFixed(0)} %) — để trống` });
+      continue;
     }
+    const ring = r.ring.map(([x, y]) => [r2(x), r2(y)]);
+    const origin = centroid(ring).map(r2);
+    blocks.push({ lotId: lot.id, ma: lot.ma, cls, ring, origin, height, coverage: r.coverage, target, setback: r.setback, method: r.method, hand: obs.length > 0 });
+    blockIdx.add(ring);
+    summary.khoi++;
   }
 
-  // 4) đèn đường (trước cây để cây tránh cột)
+  // 4) đèn đường (mặc định tắt: bản tham chiếu không có đèn; bật bằng --den)
   const builtSet = new Set(canh.duAn?.loXayDung || []);
   const builtIdx = lotIndex(localLots.filter((l, i) => builtSet.has(lots[i].chiTieu?.phanLop)));
   const lamps = [];
@@ -632,7 +645,7 @@ export function planFill(canh, assets, cfg = DEFAULTS, flags = {}) {
   if (den && lampA) {
     roads.forEach((r, ri) => {
       for (const s of sampleAlong(r.pts, cfg.den.buoc, r.width / 2 + cfg.den.cachMep, { alternate: true })) {
-        if (builtIdx.at(s.x, s.y) || water.has(s.x, s.y) || fps.hit(s.x, s.y, 1)) continue;
+        if (builtIdx.at(s.x, s.y) || water.has(s.x, s.y) || fps.hit(s.x, s.y, 1) || blockIdx.hit(s.x, s.y, 1)) continue;
         if (roadIdx.onCarriageway(s.x, s.y, 0.5)) continue;
         if (lamps.some(l => Math.abs(l.x - s.x) < 8 && Math.abs(l.y - s.y) < 8)) continue;
         lamps.push({ x: s.x, y: s.y, xoay: lampXoay(-s.nx, -s.ny), ri });
@@ -645,75 +658,105 @@ export function planFill(canh, assets, cfg = DEFAULTS, flags = {}) {
     summary.den = Math.min(lamps.length, cfg.den.toiDa);
   }
 
-  // 5) cây
+  // 5) cây: lô cây xanh (hàng viền + lưới so le), dọc đường, dọc ranh khu; tuỳ chọn hàng viền trong lô CN
   const treeA = assetBy(cfg.cay?.mau);
   if (cay && treeA) {
     const C = cfg.cay, trees = [];
-    const sp = spacing(5);
+    const sp = spacing(C.cachToiThieu ?? 5);
     for (const l of lamps) sp.add(l.x, l.y);
     const avoidRe = new RegExp(C.duong.tranhMaLo);
     const avoidIdx = lotIndex(localLots.filter((l, i) => avoidRe.test(String(lots[i].ma ?? ''))));
-    const ok = (x, y) => !water.has(x, y) && !fps.hit(x, y, 3) && !roadIdx.onCarriageway(x, y, 1) && sp.free(x, y);
+    const waterLots = lotIndex(localLots.filter((l, i) => /^DAT_KHAC_(Honuoc|Songsuoi)/.test(lots[i].chiTieu?.phanLop || '')));
+    const ok = (x, y) => !water.has(x, y) && !waterLots.at(x, y) && !fps.hit(x, y, 3) && !blockIdx.hit(x, y, 3) && !roadIdx.onCarriageway(x, y, 1) && sp.free(x, y);
     const add = (x, y, rnd, rule, perLot) => {
-      if (perLot && perLot.n >= C.toiDaMoiLo) return;
+      if (perLot && perLot.n >= perLot.max) return;
       if (!ok(x, y)) return;
       sp.add(x, y);
       trees.push({ x, y, xoay: Math.round(rnd() * 360 * 1000) / 1000 % 360, tiLe: Math.round((C.tiLe[0] + rnd() * (C.tiLe[1] - C.tiLe[0])) * 1000) / 1000, rule });
       if (perLot) perLot.n++;
     };
-    // (a) dọc đường
-    roads.forEach((r, ri) => {
-      const rnd = rng(hashSeed('duong-' + ri));
-      for (const s of sampleAlong(r.pts, C.duong.buoc, r.width / 2 + C.duong.cachMep)) {
-        if (avoidIdx.at(s.x, s.y)) continue;
-        add(s.x, s.y, rnd, 'cay-duong');
+    const ringRow = (ring, step, inset, rnd, rule, inside, perLot) => {
+      const r = ringArea(ring) < 0 ? ring.slice().reverse() : ring;
+      for (const s of sampleAlong([...r, r[0]], step, inset)) {
+        if (s.side !== 1) continue; // CCW: bên trái = phía trong
+        if (inside && !inside(s.x, s.y)) continue;
+        add(s.x, s.y, rnd, rule, perLot);
       }
-    });
-    // (b) lô cây xanh: lưới so le có rung
+    };
+    // (a) lô cây xanh: hàng viền + lưới thưa bên trong
     const green = new Set(C.loXanh.phanLop);
     lots.forEach((lot, i) => {
       if (!green.has(lot.chiTieu?.phanLop)) return;
-      const ll = localLots[i], rnd = rng(hashSeed(lot.id)), per = { n: 0 };
+      const ll = localLots[i], rnd = rng(hashSeed(lot.id));
+      const per = { n: 0, max: Math.min(C.toiDaMoiLo, Math.max(0, Math.floor((C.loXanh.tyLe * lotArea(ll)) / (Math.PI * 9)))) };
+      const inLot = (x, y) => ll.rings.some(part => pointInPolygon(x, y, part));
+      if (C.loXanh.vien?.buoc) for (const part of ll.rings) ringRow(part[0], C.loXanh.vien.buoc, C.loXanh.vien.lui, rnd, 'cay-lo-xanh', inLot, per);
       const step = C.loXanh.buoc, j = C.loXanh.rung;
-      const area = lotArea(ll), maxN = Math.max(0, Math.floor((C.loXanh.tyLe * area) / (Math.PI * 9)));
       const [x0, y0, x1, y1] = ll.bbox;
       for (let y = y0 + step / 2, row = 0; y < y1; y += step, row++) {
         for (let x = x0 + step / 2 + (row % 2 ? step / 2 : 0); x < x1; x += step) {
+          if (per.n >= per.max) break;
           const px = x + (rnd() * 2 - 1) * j, py = y + (rnd() * 2 - 1) * j;
-          if (per.n >= maxN) break;
-          if (!ll.rings.some(part => pointInPolygon(px, py, part))) continue;
+          if (!inLot(px, py)) continue;
           add(px, py, rnd, 'cay-lo-xanh', per);
         }
       }
     });
-    // (c) hàng cây viền trong lô công nghiệp
-    for (const lot of industrial) {
-      if (hasOwnTrees.has(lot.id)) continue;
-      const ll = llById.get(lot.id), rnd = rng(hashSeed('vien-' + lot.id)), per = { n: 0 };
-      for (const part of ll.rings) {
-        let ring = part[0];
-        if (ringArea(ring) < 0) ring = ring.slice().reverse();
-        for (const s of sampleAlong([...ring, ring[0]], C.vienLo.buoc, C.vienLo.lui)) {
-          if (s.side !== 1) continue; // CCW: bên trái = trong lô
-          if (!pointInPolygon(s.x, s.y, part)) continue;
-          let dmin = Infinity;
-          for (const r of part) for (let k = 0, n = r.length, m = n - 1; k < n; m = k++) dmin = Math.min(dmin, distToSegment(s.x, s.y, r[m][0], r[m][1], r[k][0], r[k][1]));
-          if (dmin < C.vienLo.lui - 0.5) continue;
-          if (fps.hit(s.x, s.y, C.vienLo.tranhNha)) continue;
-          add(s.x, s.y, rnd, 'cay-vien-lo', per);
+    // (b) dọc đường: lệch theo bề rộng MẶT ĐƯỜNG TRANG VẼ (lộ giới đầy đủ, như src/saban/scene.js); trong ranh chỉ trồng trên
+    // lô cây xanh (phần còn lại trong ranh là mặt nhựa); ngoài ranh không trồng (bản tham chiếu để đất trống)
+    const ranhPolys = featuresOf(canh.nen?.ranh).flatMap(f => {
+      const gm = f.geometry;
+      return gm?.type === 'Polygon' ? [gm.coordinates] : gm?.type === 'MultiPolygon' ? gm.coordinates : [];
+    }).map(p => p.map(r => cleanRing(r.map(c => proj.toXY(c[0], c[1])))).filter(r => r.length >= 3));
+    const inRanh = (x, y) => ranhPolys.some(p => pointInPolygon(x, y, p));
+    const greenIdx = lotIndex(localLots.filter((l, i) => green.has(lots[i].chiTieu?.phanLop)));
+    const drawn = roadLines(canh.nen, proj, { rongMacDinh: 12, heSoLoGioi: 1, rongMin: 6, rongMax: 120 });
+    drawn.forEach((r, ri) => {
+      const rnd = rng(hashSeed('duong-' + ri));
+      for (const s of sampleAlong(r.pts, C.duong.buoc, r.width / 2 + C.duong.cachMep)) {
+        if (avoidIdx.at(s.x, s.y)) continue;
+        if (!inRanh(s.x, s.y) || !greenIdx.at(s.x, s.y)) continue; // ngoài ranh: đất trống như bản tham chiếu
+        if (drawn.some(q => q !== r && q.pts.some((p, k) => k > 0 && distToSegment(s.x, s.y, q.pts[k - 1][0], q.pts[k - 1][1], p[0], p[1]) < q.width / 2 + 1))) continue;
+        add(s.x, s.y, rnd, 'cay-duong');
+      }
+    });
+    // (c) dọc ranh khu, phía trong, ngoài lô xây dựng
+    if (C.ranh?.buoc) {
+      const rnd = rng(hashSeed('ranh'));
+      for (const g of featuresOf(canh.nen?.ranh)) {
+        const gm = g.geometry, polys = gm?.type === 'Polygon' ? [gm.coordinates] : gm?.type === 'MultiPolygon' ? gm.coordinates : [];
+        for (const poly of polys) {
+          const ring = cleanRing(poly[0].map(c => proj.toXY(c[0], c[1])));
+          if (ring.length >= 3) ringRow(ring, C.ranh.buoc, C.ranh.lui, rnd, 'cay-ranh', (x, y) => !builtIdx.at(x, y));
         }
       }
     }
+    // (d) hàng cây viền trong lô CN (mặc định tắt — bản tham chiếu để lô xưởng trống)
+    if (C.vienLo?.buoc) for (const lot of industrial) {
+      const ll = llById.get(lot.id), rnd = rng(hashSeed('vien-' + lot.id)), per = { n: 0, max: C.toiDaMoiLo };
+      for (const part of ll.rings) ringRow(part[0], C.vienLo.buoc, C.vienLo.lui, rnd, 'cay-vien-lo', (x, y) => pointInPolygon(x, y, part) && !blockIdx.hit(x, y, C.vienLo.tranhNha), per);
+    }
     const kept = thin(trees, C.toiDa);
     summary.cay.tia = trees.length - kept.length;
+    const key = { 'cay-duong': 'duong', 'cay-lo-xanh': 'loXanh', 'cay-vien-lo': 'vienLo', 'cay-ranh': 'ranh' };
     for (const t of kept) {
       const id = lotAt(t.x, t.y, localLots);
       push(treeA, t.x, t.y, t.xoay, t.tiLe, t.rule, id ? [id] : []);
-      summary.cay[t.rule === 'cay-duong' ? 'duong' : t.rule === 'cay-lo-xanh' ? 'loXanh' : 'vienLo']++;
+      summary.cay[key[t.rule]]++;
     }
   }
 
-  summary.congTrinh = Object.values(summary.mau).reduce((s, n) => s + n, 0);
-  summary.choDat = items.filter(it => it.thuocTinh.quyTac !== 'den-duong' && !String(it.thuocTinh.quyTac).startsWith('cay-')).length;
-  return { items, summary, proj, localLots, industrial };
+  summary.congTrinh = Object.values(summary.mau).reduce((s, n) => s + n, 0) + summary.khoi;
+  return { items, blocks, summary, proj, localLots, industrial, service };
 }
+
+/** Khối → việc 'them' (sau khi tải GLB khối lên thư viện). thuocTinh.day = đáy quanh gốc, mét Đông/Bắc "dx,dy;…". */
+export function blockItem(b, asset, proj) {
+  const [lon, lat] = proj.toLL(b.origin[0], b.origin[1]);
+  const day = b.ring.map(([x, y]) => `${r2(x - b.origin[0])},${r2(y - b.origin[1])}`).join(';');
+  return {
+    op: 'them', moHinh: asset.id, ten: asset.ten, lon, lat, z: 0, xoay: 0, tiLe: 1, lo: [b.lotId],
+    thuocTinh: { nguon: NGUON, quyTac: `khoi:${b.cls}`, lo: b.ma, cao_m: b.height, mat_do_pct: Math.round(b.coverage * 1000) / 10, day },
+  };
+}
+export const blockName = ma => `Khối xưởng ${ma} (demo)`;
