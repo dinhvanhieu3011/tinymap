@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import {
   groupForInstancing, diffPlacements, nextDuplicate, keyAction, placeholderBox, yawOf, isClick, loaiOf, isMeaningfulChange, shouldWrite,
+  assetSignature,
 } from '../src/saban/placement-logic.js';
 import { objectToPlacementPatch } from '../src/saban/transform.js';
 
@@ -248,4 +249,20 @@ test('keyAction: thanh công cụ / tab / nút đầu trang (trong [data-no-shor
   const zone = { tagName: 'BUTTON', closest: s => (s === '[data-no-shortcuts]' ? { id: 'tools' } : null) };
   for (const k of ['Delete', 'g', 'r']) assert.equal(keyAction(K(k, { target: zone }), SEL), null, k);
   assert.equal(keyAction(K('Escape', { target: zone }), { selected: 'a', placing: true }), null, 'Esc trong vùng: chủ tự xử lý');
+});
+
+// ── chữ ký asset (dựng lại khi heSo/bbox đổi dù cùng file) ──
+test('assetSignature: cùng file, heSo/bbox khác → khác; giống hệt → bằng; thiếu asset → chuỗi rỗng', () => {
+  const a = { id: 'm', file: 'abc.glb', heSo: 1, bbox: { x: 10, y: 4, z: 20, min: [0, 0, 0], max: [10, 4, 20] } };
+  const sig = assetSignature(a);
+  assert.equal(assetSignature({ ...a, bbox: structuredClone(a.bbox) }), sig);
+  assert.equal(assetSignature({ ...a, ten: 'tên khác', anh: 'x.png' }), sig); // không phải trường hình
+  const b = { ...a, heSo: 0.01, bbox: { x: 0.1, y: 0.04, z: 0.2, min: [0, 0, 0], max: [0.1, 0.04, 0.2] } };
+  assert.notEqual(assetSignature(b), sig);
+  assert.notEqual(assetSignature({ ...a, heSo: 0.01 }), sig);
+  assert.notEqual(assetSignature({ ...a, bbox: { ...a.bbox, min: [0, -1, 0] } }), sig);
+  assert.notEqual(assetSignature({ ...a, file: 'def.glb' }), sig);
+  assert.equal(assetSignature({ ...a, heSo: undefined }), assetSignature({ ...a, heSo: 1 }));
+  assert.equal(assetSignature(undefined), '');
+  assert.equal(typeof assetSignature({ id: 'x' }), 'string');
 });

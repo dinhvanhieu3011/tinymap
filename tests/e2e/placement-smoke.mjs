@@ -46,7 +46,8 @@ function makeTree() {
 const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'placement-e2e-'));
 await fs.cp(path.join(ROOT, 'tests/fixtures/saban'), dataRoot, { recursive: true });
 const store = createStore(dataRoot);
-const house = await saveModel({ store, buf: await toGlb(makeHouse()), ten: 'Nhà thử', loai: 'cong-trinh' });
+const houseBuf = await toGlb(makeHouse());
+const house = await saveModel({ store, buf: houseBuf, ten: 'Nhà thử', loai: 'cong-trinh' });
 const tree = await saveModel({ store, buf: await toGlb(makeTree()), ten: 'Cây thử', loai: 'cay' });
 console.log('mẫu:', house.id, JSON.stringify(house.bbox), '|', tree.id, JSON.stringify(tree.bbox));
 
@@ -137,6 +138,42 @@ try {
   // setPlacements cùng danh sách: không dựng lại
   const same = await page.evaluate(ct => { const { layer } = window.harness; const a = layer.objectOf('ct-1'); layer.setPlacements([{ ...ct }]); layer.setPlacements([{ ...ct, ten: 'đổi tên' }]); return a === layer.objectOf('ct-1'); }, ct1);
   check(same, 'setPlacements lặp lại cùng hình: giữ nguyên đối tượng');
+
+  // ===== 1b. đổi heSo qua API thật (PUT /file cùng byte) → cùng `file`, bbox mới: dựng lại, nhỏ 100×, vẫn chạm đất =====
+  console.log('== đổi heSo ==');
+  {
+    const sizeNow = () => page.evaluate(() => {
+      const o = window.harness.layer.objectOf('ct-1');
+      o.updateWorldMatrix(true, true);
+      let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+      o.traverse(m => { if (!m.isMesh) return; m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld); mn = mn.map((v, i) => Math.min(v, b.min.getComponent(i))); mx = mx.map((v, i) => Math.max(v, b.max.getComponent(i))); });
+      return { w: mx[0] - mn[0], h: mx[1] - mn[1], d: mx[2] - mn[2], minY: mn[1], obj: o.uuid };
+    });
+    const before = await sizeNow();
+    const lib = await (await fetch(`${base}/api/mo-hinh`)).json();
+    const put = async heSo => {
+      const r = await fetch(`${base}/api/mo-hinh/${house.id}/file?rev=${(await (await fetch(`${base}/api/mo-hinh`)).json()).rev}&heSo=${heSo}`, {
+        method: 'PUT', headers: { 'Content-Type': 'model/gltf-binary' }, body: houseBuf,
+      });
+      return { status: r.status, body: await r.json() };
+    };
+    const r1 = await put(0.01);
+    check(r1.status === 200 && r1.body.mh.file === lib.mh.find(a => a.id === house.id).file && r1.body.mh.heSo === 0.01, `PUT /file cùng byte, heSo 0,01 → cùng file (${r1.status})`);
+    // làm mới nguồn asset (như onChanged của thư viện trong main.js) rồi setPlacements CÙNG danh sách
+    await page.evaluate(([mh, ct]) => { window.harness.assets.set(mh.id, mh); window.harness.layer.setPlacements([ct]); }, [r1.body.mh, ct1]);
+    await loaded();
+    const after = await sizeNow();
+    check(after.obj !== before.obj, 'heSo đổi (cùng file) → đối tượng dựng lại');
+    check(near(after.w * 100, before.w, 0.05) && near(after.h * 100, before.h, 0.05) && near(after.d * 100, before.d, 0.05),
+      `kích thước nhỏ 100× (${before.w.toFixed(2)}×${before.h.toFixed(2)}×${before.d.toFixed(2)} → ${after.w.toFixed(4)}×${after.h.toFixed(4)}×${after.d.toFixed(4)})`);
+    check(near(after.minY, 0, 1e-4), `đáy vẫn chạm đất sau đổi heSo (y = ${after.minY.toFixed(5)})`);
+    // trả về heSo 1 cho các bước sau
+    const r2 = await put(1);
+    await page.evaluate(([mh, ct]) => { window.harness.assets.set(mh.id, mh); window.harness.layer.setPlacements([ct]); }, [r2.body.mh, ct1]);
+    await loaded();
+    const back = await sizeNow();
+    check(r2.status === 200 && near(back.w, before.w, 0.01) && near(back.minY, 0, 1e-3), `heSo về 1 → kích thước cũ (${back.w.toFixed(3)})`);
+  }
 
   // xoay 90 (chiều kim đồng hồ từ Bắc): Bắc mẫu → Đông, Đông mẫu → Nam ⇒ tháp ở (Đông 18, Bắc −38)
   await page.evaluate(() => window.harness.layer.update('ct-1', { xoay: 90 }));

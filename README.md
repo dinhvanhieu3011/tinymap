@@ -19,8 +19,13 @@ npm run build    # xuất 3 trang vào dist/: index.html (app OSM, ~1,7 MB), sab
 Kiểm thử:
 
 ```bash
-npm test         # kiểm thử lõi (node --test "tests/**/*.test.mjs")
+npm test           # kiểm thử lõi, nhanh, không cần trình duyệt (node --test "tests/**/*.test.mjs")
+npm run test:e2e   # kiểm thử trình duyệt (Playwright): chạy tay trước khi merge; in bảng tóm tắt, thoát ≠ 0 nếu có script hỏng
 ```
+
+`npm run test:e2e` chạy lần lượt sáu script trong `tests/e2e/` (`saban`, `saban-dat`, `placement-smoke`, `library-smoke`,
+`card-smoke`, `osm-smoke fix`), mỗi script tự dựng máy chủ trên thư mục tạm (không đụng `data/`), ảnh chụp ra `tests/out/`.
+Cần cài trình duyệt một lần: `npx playwright install chromium`.
 
 Đưa lên mạng: chép `dist/index.html` lên GitHub Pages, Netlify, Cloudflare Pages hay bất kỳ hosting tĩnh nào.
 
@@ -41,6 +46,9 @@ node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkho
 - `--du-an`: mã dự án (a-z, 0-9, gạch ngang). Kết quả nằm ở `data/du-an/<mã>/`.
 - Lớp `lo` và `ranh` là bắt buộc; thiếu một trong hai thì lệnh dừng.
 - Nhập lại dự án đã có sẽ bị từ chối. Thêm `--ghi-de` để thay: thư mục cũ được đổi tên thành `<mã>.bak-<ngày-giờ>`. Ghi qua thư mục tạm nên lỗi giữa chừng không làm hỏng dự án cũ.
+- `--ghi-de` **giữ công trình đã đặt**: `cong-trinh.json` và `nhat-ky.jsonl` được chép nguyên vẹn sang bản mới (in *"Giữ lại N công
+  trình đặt sẵn"*; nhật ký thêm dòng `nhap-lai`). Mã lô không còn trong lớp mới thì được máy chủ bỏ khỏi `lo` ở lần ghi sau;
+  công trình vẫn còn, có thể nằm ngoài lô. Muốn bỏ hết công trình: thêm `--bo-cong-trinh` (bản cũ vẫn còn trong `.bak`).
 - **Trước khi chạy `--ghi-de` trên Windows: dừng máy chủ và đóng các tab trình duyệt đang mở sa bàn.** Đổi tên thư mục dự án sẽ lỗi `EPERM` nếu còn tiến trình giữ tệp trong đó.
 
 **Chạy**:
@@ -50,7 +58,17 @@ npm start          # đóng gói rồi mở máy chủ: http://127.0.0.1:8080/sa
 npm run saban:dev  # chỉ mở máy chủ, đóng gói lại mỗi lần tải trang
 ```
 
-- Biến môi trường: `PORT` (mặc định 8080; `0` = cổng bất kỳ), `HOST` (mặc định `127.0.0.1`, chỉ máy này truy cập; đặt `0.0.0.0` để mở cho cả mạng, hiện chưa có đăng nhập), `SABAN_DATA` (thư mục dữ liệu, mặc định `data`; dùng cho cả máy chủ, lệnh nhập và `saban:seed`), `SABAN_MAX_UPLOAD_MB` (giới hạn một tệp GLB tải lên, mặc định 200).
+- Biến môi trường: `PORT` (mặc định 8080; `0` = cổng bất kỳ), `HOST` (mặc định `127.0.0.1`, chỉ máy này truy cập), `SABAN_DATA` (thư mục dữ liệu, mặc định `data`; dùng cho cả máy chủ, lệnh nhập và `saban:seed`), `SABAN_MAX_UPLOAD_MB` (giới hạn một tệp GLB tải lên, mặc định 200), `SABAN_ALLOWED_HOSTS` (xem dưới).
+- **Chặn trang lạ**: máy chủ chỉ trả lời khi tiêu đề `Host` là `localhost`, `127.0.0.1`, `[::1]` (cổng nào cũng được), giá trị
+  `HOST` (nếu không phải `0.0.0.0`/`::`) hoặc một tên trong `SABAN_ALLOWED_HOSTS` (phân cách dấu phẩy, ví dụ
+  `SABAN_ALLOWED_HOSTS=192.168.1.20,saban.lan`); Host khác hoặc thiếu → 403. Lệnh ghi (POST/PUT/PATCH/DELETE) còn bị từ chối khi
+  `Origin` thuộc tên khác hoặc `Sec-Fetch-Site: cross-site`. Việc này chặn trang web lạ (DNS rebinding) gọi API của máy chủ
+  đang chạy trên máy bạn.
+- **`HOST=0.0.0.0` mở cho cả mạng LAN mà CHƯA có đăng nhập: ai vào được địa chỉ đó đều sửa/xoá được thư viện và công trình**,
+  trừ khi tường lửa chặn. Máy khác trong LAN phải mở bằng tên/IP đã khai trong `SABAN_ALLOWED_HOSTS` (máy chủ in cảnh báo này
+  khi khởi động).
+- Tối ưu một GLB tải lên chạy trên luồng chính của máy chủ: tệp rất lớn làm các yêu cầu khác chờ vài giây trong lúc tối ưu.
+  GLB có cấu trúc bất thường (accessor khổng lồ, buffer cụt, quá nhiều node/mesh/ảnh…) bị từ chối ngay trước khi tối ưu.
 - **Không mở `dist/saban.html` bằng `file://`**: trang gọi API (`/api/du-an/…`) nên phải mở qua máy chủ. Địa chỉ `/` tự chuyển sang `saban.html`.
 - **Sao lưu** = chép cả thư mục `data/` (git bỏ qua thư mục này).
 
@@ -59,6 +77,9 @@ npm run saban:dev  # chỉ mở máy chủ, đóng gói lại mỗi lần tải 
 ```bash
 npm run saban:seed   # = node scripts/saban/seed-models.mjs — nạp 13 mẫu trong models/ vào data/mo-hinh/
 ```
+
+**Chạy `npm run saban:seed` khi máy chủ đang dừng** (script và máy chủ ghi thư viện độc lập, chạy song song sẽ đè nhau). Script
+tự dò `http://127.0.0.1:<PORT|8080>/api/du-an`: thấy máy chủ trả lời thì báo và thoát mã 2; thêm `--ca-khi-may-chu-chay` để vẫn chạy.
 
 Danh sách cố định trong script (xưởng mẫu S/M/L/XL, Tamagawa, nhà điều hành Amata, sân bóng 7 người, trạm bơm, trạm cấp nước,
 2 trạm biến áp 110 kV, 2 trạm xử lý nước thải); **không** nạp `kcn_song_khoai_full.glb` và `kcn_song_khoai_masterplan.glb`
@@ -198,7 +219,7 @@ src/
   saban/                  trang sa bàn KCN theo lô (nền, lô, thư viện GLB, đặt công trình, thẻ, gọi API)
   chitiet/                trang chi tiết công trình (hiện là trang chờ đợt 3)
   assets/songkhoai.json   dữ liệu KCN Sông Khoai (lô, đường, công trình hiện trạng)
-tests/                    kiểm thử lõi (*.test.mjs); tests/e2e/ kiểm thử trình duyệt (Playwright, chạy tay)
+tests/                    kiểm thử lõi (*.test.mjs); tests/e2e/ kiểm thử trình duyệt (Playwright, npm run test:e2e)
 server/                   máy chủ Node cho sa bàn: trang tĩnh, API dự án, thư viện mô hình, công trình
 scripts/saban/            nhập lớp quy hoạch (PostGIS/Shapefile) vào data/; seed-models.mjs nạp mẫu GLB
 data/                     dữ liệu sa bàn khi chạy (git bỏ qua; sao lưu = chép thư mục này)

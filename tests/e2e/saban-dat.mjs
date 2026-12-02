@@ -56,7 +56,8 @@ function makeKho() { // tệp nhập qua giao diện: kho 12 × 6 × 8
 const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-dat-e2e-'));
 await fs.cp(path.join(ROOT, 'tests/fixtures/saban'), dataRoot, { recursive: true });
 const store = createStore(dataRoot);
-const house = await saveModel({ store, buf: await toGlb(makeHouse()), ten: 'Nhà thử', loai: 'cong-trinh' });
+const houseBuf = await toGlb(makeHouse());
+const house = await saveModel({ store, buf: houseBuf, ten: 'Nhà thử', loai: 'cong-trinh' });
 const tree = await saveModel({ store, buf: await toGlb(makeTree()), ten: 'Cây thử', loai: 'cay' });
 const khoBuf = await toGlb(makeKho());
 
@@ -400,6 +401,8 @@ try {
   await page.locator('#pc-card .pc-btn--danger').click();
   c = await waitServer(x => x.congTrinh.length === nDel - 1, 'xoá');
   check(!c.congTrinh.some(x => x.id === dup.id), 'xác nhận → máy chủ bớt một công trình (bản sao)');
+  // máy chủ đã bớt trước khi trang nhận 204 và đóng thẻ: chờ (tối đa 5 s) thay vì kiểm ngay
+  await page.locator('#pc-card').waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
   check(await page.locator('#pc-card').isHidden(), 'thẻ đóng sau khi xoá');
 
   // ================= nhập GLB qua thư viện + tệp rác =================
@@ -488,6 +491,40 @@ try {
     await p2.goto(`${base}/chitiet.html?du-an=mau&ct=${ct1.id}`);
     check((await p2.locator('#ct').textContent()) === ct1.id && (await p2.locator('#du-an').textContent()) === 'mau', 'chitiet.html hiện du-an/ct');
     await p2.close();
+  }
+
+  // ================= đổi hệ số trong thư viện (thay file CÙNG byte) → công trình đã đặt đổi cỡ, không cần tải lại =================
+  console.log('== đổi hệ số ==');
+  {
+    const sizeOf = id => page.evaluate(id => {
+      const o = window.saban.layer.objectOf(id);
+      o.updateWorldMatrix(true, true);
+      let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+      o.traverse(m => { if (!m.isMesh) return; m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld); mn = mn.map((v, i) => Math.min(v, b.min.getComponent(i))); mx = mx.map((v, i) => Math.max(v, b.max.getComponent(i))); });
+      return { w: mx[0] - mn[0], h: mx[1] - mn[1], minY: mn[1] };
+    }, id);
+    const replaceVia = async heSo => {
+      await page.locator('#tab-tv').click();
+      await page.locator('#library .lib-item', { has: page.locator('.lib-name', { hasText: /^Nhà thử$/ }) }).locator('.lib-menu-btn').click();
+      await page.locator('#library .lib-mi', { hasText: 'Thay file' }).click();
+      await page.locator('#library .lib-form select').selectOption(String(heSo));
+      await page.locator('#library .lib-form input[type=file]').setInputFiles({ name: 'nha-thu.glb', mimeType: 'model/gltf-binary', buffer: houseBuf });
+      await page.waitForFunction(() => !document.querySelector('#library .lib-form'), null, { timeout: 30_000 });
+      await waitServer(c => c.thuVien.find(a => a.id === house.id)?.heSo === heSo, `heSo ${heSo} trên máy chủ`);
+      await page.waitForFunction(([id, h]) => window.saban.state.assets.get(id)?.heSo === h, [house.id, heSo], { timeout: 10_000 });
+      await loaded(page);
+      await settle(page);
+    };
+    const fileBefore = (await canhNow()).thuVien.find(a => a.id === house.id).file;
+    const s0 = await sizeOf(ct1.id);
+    await replaceVia(0.01);
+    const s1 = await sizeOf(ct1.id);
+    check((await canhNow()).thuVien.find(a => a.id === house.id).file === fileBefore, 'thay cùng byte: file (sha) không đổi');
+    check(near(s1.w * 100, s0.w, 0.05) && near(s1.h * 100, s0.h, 0.05), `heSo 0,01 → công trình đã đặt nhỏ 100× ngay (cao ${s0.h.toFixed(2)} → ${s1.h.toFixed(4)} m, không tải lại)`);
+    check(near(s1.minY, 0, 1e-3), `đáy vẫn chạm đất (y ${s1.minY.toFixed(5)})`);
+    await replaceVia(1);
+    const s2 = await sizeOf(ct1.id);
+    check(near(s2.h, s0.h, 0.02) && near(s2.minY, 0, 0.01), `heSo về 1 → cỡ cũ (cao ${s2.h.toFixed(2)} m)`);
   }
 
   // ================= thẻ công trình nổi trên màn rộng: góc phải trên, trong khung, không đè thẻ lô =================

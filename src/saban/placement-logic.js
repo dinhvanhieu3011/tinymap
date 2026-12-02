@@ -114,6 +114,19 @@ export function keyAction(ev, { selected = null, placing = false } = {}) {
   return null;
 }
 
+/**
+ * Chữ ký hình của một Asset trên cảnh: file + heSo + bbox (đã nhân heSo). Thay file cùng byte với heSo khác giữ nguyên `file`
+ * nhưng đổi heSo/bbox → chữ ký khác → lớp dựng lại (tỉ lệ + nâng mới). Thiếu asset → ''.
+ */
+export function assetSignature(asset) {
+  if (!asset) return '';
+  const b = asset.bbox;
+  const bb = b && typeof b === 'object'
+    ? `${b.x},${b.y},${b.z},${Array.isArray(b.min) ? b.min.join() : ''},${Array.isArray(b.max) ? b.max.join() : ''}`
+    : '';
+  return `${asset.file ?? ''}|${asset.heSo ?? 1}|${bb}`;
+}
+
 /** bbox có min/max số hữu hạn? */
 export function validBbox(bbox) {
   return !!bbox && Array.isArray(bbox.min) && Array.isArray(bbox.max) && bbox.min.length === 3 && bbox.max.length === 3

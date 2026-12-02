@@ -13,7 +13,7 @@ import { placementToObject, objectToPlacementPatch } from './transform.js';
 import { groundOffset } from './glb-util.js';
 import {
   LOAI, loaiOf, groupForInstancing, diffPlacements, visualChanged, nextDuplicate, keyAction,
-  placeholderBox, validBbox, yawOf, isClick,
+  placeholderBox, validBbox, yawOf, isClick, assetSignature,
 } from './placement-logic.js';
 
 const ACCENT = 0xff7a45;
@@ -107,7 +107,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     lift.name = 'nâng';
     r.add(lift);
     applyTransform(r, ct);
-    const it = { id: ct.id, root: r, lift, content: null, moHinh: ct.moHinh, file: asset?.file, token: 0, state: 'loading', layer: loaiOf(asset) };
+    const it = { id: ct.id, root: r, lift, content: null, moHinh: ct.moHinh, sig: assetSignature(asset), token: 0, state: 'loading', layer: loaiOf(asset) };
     items.set(ct.id, it);
     layers[it.layer].add(r);
     if (!asset) {
@@ -202,7 +202,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     const group = new THREE.Group();
     group.name = 'Nhóm ' + (asset?.ten ?? assetId);
     group.userData.assetId = assetId;
-    const g = { assetId, group, ids: ids.slice(), meshes: [], parts: partsOfBox(asset, tempMat), lift: liftOf(asset), file: asset?.file, capacity: 0, token: 1, state: 'loading', layer: loaiOf(asset) };
+    const g = { assetId, group, ids: ids.slice(), meshes: [], parts: partsOfBox(asset, tempMat), lift: liftOf(asset), sig: assetSignature(asset), capacity: 0, token: 1, state: 'loading', layer: loaiOf(asset) };
     groups.set(assetId, g);
     layers[g.layer].add(group);
     buildMeshes(g);
@@ -244,12 +244,13 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
       const ct = cts.get(id), it = items.get(id);
       const asset = assetOf(ct.moHinh);
       if (!it) buildItem(ct);
-      else if (it.moHinh !== ct.moHinh || it.file !== asset?.file || it.layer !== loaiOf(asset)) { removeItem(id); buildItem(ct); }
+      // chữ ký gồm file + heSo + bbox: thay file cùng byte với heSo khác cũng dựng lại (tỉ lệ + nâng mới)
+      else if (it.moHinh !== ct.moHinh || it.sig !== assetSignature(asset) || it.layer !== loaiOf(asset)) { removeItem(id); buildItem(ct); }
       else if (changed.has(id)) applyTransform(it.root, ct);
     }
     for (const aid of [...groups.keys()]) {
       const g = groups.get(aid);
-      if (!instanced.has(aid) || g.file !== assetOf(aid)?.file) removeGroup(aid);
+      if (!instanced.has(aid) || g.sig !== assetSignature(assetOf(aid))) removeGroup(aid);
     }
     for (const [aid, ids] of instanced) {
       const g = groups.get(aid);

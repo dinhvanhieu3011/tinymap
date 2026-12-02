@@ -197,13 +197,20 @@ Toạ độ lưu kinh/vĩ độ; trình duyệt đổi sang mét cục bộ theo
 bán kính cục bộ ellipsoid WGS84 (M cho Bắc–Nam, N·cos φ cho Đông–Tây). Không dùng `makeProjection` của `src/geo.js`
 (một bán kính cầu, dư ~0,5% Bắc–Nam ở 21°; giữ nguyên cho luồng OSM). Công cụ nhập tính `dienTichM2` và khoảng cách
 gán bề rộng đường cùng phép chiếu này; diện tích khớp `ST_Area(geography)` (trung vị tỉ lệ trên 293 lô Sông Khoai ≈ 1,0000).
-Người dùng xuất GLB từ Blender theo **UTM 48N (EPSG:32648)**: công cụ nhập sẽ có (đợt 2, khi nạp GLB) hàm `utm48ToLonLat(E, N)` / ngược lại
-(công thức Krüger/Snyder, không thêm thư viện). Gốc UTM (686712, 2319686) = lat 20,9682935, lng 106,7959381.
+Người dùng xuất GLB từ Blender theo **UTM 48N (EPSG:32648)**. **Đợt 3** (chưa làm): hàm `utm48ToLonLat(E, N)` / ngược lại
+(công thức Krüger/Snyder, không thêm thư viện) để đặt GLB toàn khu theo toạ độ UTM; đợt 2 không có hàm này — mẫu GLB đặt bằng
+bấm trên sa bàn (gốc mẫu = điểm bấm). Gốc UTM (686712, 2319686) = lat 20,9682935, lng 106,7959381.
 **Góc xoay lưu theo quy ước của spec** (độ, theo chiều kim đồng hồ từ hướng Bắc); khi nhập từ glTF (quay quanh Y,
 dương = ngược chiều kim đồng hồ nhìn từ trên, 0 = trục +X Đông) quy đổi: `xoayBac = (90 − yawGltf) mod 360`.
-Hiển thị VN2000 theo `crs`; thiếu thì mặc định VN2000 KTT 107°45' múi 3° (ghi "giả định", sửa trong `du-an.json`).
+**Đã làm (đợt 2)**: thẻ công trình hiện VN2000 bằng tham số **giả định** cố định `VN2000_GIA_DINH` (`src/saban/vn2000.js`:
+KTT 107°45', múi 3°, ghi "giả định" trên thẻ). `crs` trong `du-an.json` **chưa được đọc** (công cụ nhập ghi `crs: null`), nên sửa
+`crs` hiện chưa có tác dụng. **Dự kiến**: hiển thị VN2000 theo `crs` của dự án khi có; thiếu thì dùng tham số giả định trên.
 
 ### 5.5 API
+
+Mọi yêu cầu qua chốt chặn trước khi định tuyến: `Host` phải là localhost / 127.0.0.1 / [::1] (cổng bất kỳ), `HOST` đã cấu hình
+(khác 0.0.0.0/::) hoặc một tên trong `SABAN_ALLOWED_HOSTS`; thiếu/khác → 403 `{loi}`. Lệnh ghi còn bị 403 khi `Origin` có
+tên máy ngoài danh sách hoặc `Sec-Fetch-Site: cross-site` (chống DNS rebinding/CSRF; chưa có đăng nhập).
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
@@ -333,7 +340,7 @@ Trước đợt 1: chốt mốc so sánh cho luồng OSM (working tree hiện c�
 - Giữ luồng OSM cũ, sa bàn là trang riêng.
 - Máy chủ `node:http` không framework; một gói `/canh` cho cả KCN.
 - Thư viện GLB dùng chung mọi dự án; giữ bản gốc để tối ưu lại.
-- Toạ độ công trình lưu kinh/vĩ độ; VN2000 mặc định KTT 107°45' khi thiếu `crs`.
+- Toạ độ công trình lưu kinh/vĩ độ; VN2000 hiện dùng tham số giả định KTT 107°45' (`crs` của dự án chưa được đọc, xem 5.4).
 - Mọi đa giác lớp Lô là lô; đa giác không mã gán mã tự động; diện tích tính lại từ hình.
 - Lô ↔ công trình theo giao khối bao đáy, ngưỡng 5%; gỡ **toàn bộ** công trình của lô bị đổi.
 - Xung đột ghi: so `rev`, 409 → tải lại.
