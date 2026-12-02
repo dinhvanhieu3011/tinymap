@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import {
-  groupForInstancing, diffPlacements, nextDuplicate, keyAction, placeholderBox, yawOf, isClick, loaiOf, isMeaningfulChange,
+  groupForInstancing, diffPlacements, nextDuplicate, keyAction, placeholderBox, yawOf, isClick, loaiOf, isMeaningfulChange, shouldWrite,
 } from '../src/saban/placement-logic.js';
 import { objectToPlacementPatch } from '../src/saban/transform.js';
 
@@ -219,4 +219,33 @@ test('isMeaningfulChange: đổi thật → ghi', () => {
   assert.equal(isMeaningfulChange(prev, { thuocTinh: { a: 2 } }), true);
   assert.equal(isMeaningfulChange(prev, { trangThai: 'cho-dat' }), true);
   assert.equal(isMeaningfulChange({ ...prev, z: undefined }, { z: 0 }), false, 'z thiếu coi là 0');
+});
+
+test('isMeaningfulChange: biên ngưỡng = nửa bước làm tròn cho từng trường', () => {
+  const base = ct('a', 'nha', { lon: 106.8, lat: 20.97, z: 5, xoay: 30, tiLe: 2 });
+  const steps = { xoay: 1e-6, z: 1e-6, lon: 1e-9, lat: 1e-9, tiLe: 1e-9 };
+  for (const [k, e] of Object.entries(steps)) {
+    assert.equal(isMeaningfulChange(base, { [k]: base[k] }), false, `${k}: 0`);
+    assert.equal(isMeaningfulChange(base, { [k]: base[k] + e * 0.4 }), false, `${k}: +0,4·EPS`);
+    assert.equal(isMeaningfulChange(base, { [k]: base[k] - e * 0.4 }), false, `${k}: −0,4·EPS`);
+    assert.equal(isMeaningfulChange(base, { [k]: base[k] + e * 0.6 }), true, `${k}: +0,6·EPS`);
+    assert.equal(isMeaningfulChange(base, { [k]: base[k] - e * 0.6 }), true, `${k}: −0,6·EPS`);
+    assert.equal(isMeaningfulChange(base, { [k]: base[k] + e }), true, `${k}: +EPS`);
+    assert.equal(isMeaningfulChange(base, { [k]: base[k] - e }), true, `${k}: −EPS`);
+  }
+  assert.equal(isMeaningfulChange({ ...base, xoay: 0 }, { xoay: 359.999999 }), true, 'xoay 0 → 359,999999 (−1e-6) là đổi thật');
+});
+
+test('shouldWrite: không đổi chỉ bỏ khi không có lệnh ghi đang bay cho chỗ đặt đó', () => {
+  assert.equal(shouldWrite({ changed: true, inFlight: 0 }), true);
+  assert.equal(shouldWrite({ changed: true, inFlight: 2 }), true);
+  assert.equal(shouldWrite({ changed: false, inFlight: 0 }), false);
+  assert.equal(shouldWrite({ changed: false, inFlight: 1 }), true, 'kéo về chỗ cũ khi lệnh trước còn bay → vẫn ghi');
+  assert.equal(shouldWrite({ changed: false }), false);
+});
+
+test('keyAction: thanh công cụ / tab / nút đầu trang (trong [data-no-shortcuts]) không kích phím', () => {
+  const zone = { tagName: 'BUTTON', closest: s => (s === '[data-no-shortcuts]' ? { id: 'tools' } : null) };
+  for (const k of ['Delete', 'g', 'r']) assert.equal(keyAction(K(k, { target: zone }), SEL), null, k);
+  assert.equal(keyAction(K('Escape', { target: zone }), { selected: 'a', placing: true }), null, 'Esc trong vùng: chủ tự xử lý');
 });

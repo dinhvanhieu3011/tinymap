@@ -35,8 +35,11 @@ function checkNum(k, v, min, max) {
 }
 function checkXoay(v) {
   if (!num(v)) return { loi: 'xoay phải là số hữu hạn.' };
-  const r = ((v % 360) + 360) % 360;
-  return { v: r >= 360 ? 0 : r };
+  // v % 360 chính xác (giữ nguyên v trong [0, 360)); chỉ cộng 360 khi âm — ((v % 360) + 360) % 360 làm mất bit (37.123457 → 37.12345700000003)
+  let r = v % 360;
+  if (r < 0) r += 360;
+  if (r >= 360) r = 0;
+  return { v: r + 0 }; // + 0: −0 → 0
 }
 function checkTen(v) {
   if (typeof v !== 'string') return { loi: 'ten phải là chuỗi.' };

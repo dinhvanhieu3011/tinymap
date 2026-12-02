@@ -280,11 +280,16 @@ button { cursor: pointer; }
 .sb-toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 18; max-width: min(520px, calc(100% - 24px)); padding: 9px 14px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4); font-size: 12.5px; text-align: center; }
 .sb-toast.is-error { border-color: rgba(255, 85, 70, 0.6); color: #ffb3aa; }
 
-/* thẻ công trình trên màn rộng: nổi ở góc phải trên của cảnh */
-.sb-card--float.pc-card { position: absolute; right: 12px; top: 12px; width: 340px; max-height: calc(100% - 24px); margin: 0; z-index: 14; border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
+/* thẻ công trình trên màn rộng: ô lưới riêng = cột cảnh, cả hai hàng (không dùng hàng tự cao của thẻ lô làm khung chứa),
+   dính góc phải trên, cao tối đa bằng cảnh trừ lề, tự cuộn */
+.sb-card--float.pc-card {
+  grid-column: 2; grid-row: 1 / span 2; align-self: start; justify-self: end;
+  position: relative; margin: 12px; width: 340px; max-width: calc(100% - 24px); max-height: calc(100% - 24px);
+  overflow-y: auto; z-index: 14; border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
 
 @media (max-width: 720px) {
-  .sb-card--float.pc-card { left: 8px; right: 8px; top: auto; width: auto; bottom: max(8px, env(safe-area-inset-bottom, 0px)); max-height: 55vh; }
+  .sb-card--float.pc-card { grid-column: 1; grid-row: 1; justify-self: stretch; align-self: end; position: absolute; left: 8px; right: 8px; top: auto; width: auto; max-width: none; margin: 0; bottom: max(8px, env(safe-area-inset-bottom, 0px)); max-height: 55vh; }
   /* chỉ một tấm đáy: theo lựa chọn gần nhất */
   .sb[data-sheet="pc"] #lot-card { display: none !important; }
   .sb[data-sheet="lot"] #pc-card { display: none !important; }

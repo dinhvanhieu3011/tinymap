@@ -24,11 +24,12 @@ const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quater
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * createPlacementLayer({ stage, proj, glb, getAsset(id) → Asset|undefined, onChange(ev) }) → layer.
+ * createPlacementLayer({ stage, proj, glb, getAsset(id) → Asset|undefined, onChange(ev), handleEscape = true }) → layer.
+ * handleEscape false: lớp bỏ qua phím Esc (chủ có một trình xử lý Esc chung và tự gọi endPlacing()/select(null)).
  * Sự kiện onChange: { kieu:'chon', id } | { kieu:'dat', moHinh, lon, lat, xoay } | { kieu:'sua', id, lon, lat, z, xoay, tiLe }
  *   | { kieu:'xoa', id } | { kieu:'nhan-ban', body } | { kieu:'huy-dat' [, loi] }.
  */
-export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = () => {} }) {
+export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = () => {}, handleEscape = true }) {
   const canvas = stage.renderer.domElement;
   const root = new THREE.Group();
   root.name = 'Công trình';
@@ -472,6 +473,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     const a = keyAction({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, repeat: e.repeat, target: t }, { selected, placing: !!placing });
     if (!a) return;
     if (a === 'escape') {
+      if (!handleEscape) return; // chủ (main.js) tự định tuyến Esc rồi gọi endPlacing()/select(null)
       if (placing) { endPlacing(); emit({ kieu: 'huy-dat' }); } else select(null);
       return;
     }

@@ -144,7 +144,7 @@ export function isClick(down, up) {
   return Math.hypot(up.x - down.x, up.y - down.y) <= CLICK_PX;
 }
 
-// Ngưỡng "không đổi" khi so bản sửa với bản đã lưu (tay nắm sinh nhiễu số dấu phẩy động).
+// Bước làm tròn của từng trường; "không đổi" = lệch ≤ nửa bước (tay nắm sinh nhiễu số dấu phẩy động).
 const EPS = { lon: 1e-9, lat: 1e-9, z: 1e-6, xoay: 1e-6, tiLe: 1e-9 };
 const angleDiff = (a, b) => { const d = Math.abs((((a - b) % 360) + 540) % 360 - 180); return d; };
 const sameJson = (a, b) => { try { return JSON.stringify(a ?? null) === JSON.stringify(b ?? null); } catch { return false; } };
@@ -167,7 +167,7 @@ export function isMeaningfulChange(prevCt, patch) {
       const a = p[k] ?? dflt[k];
       if (!Number.isFinite(v) || !Number.isFinite(a)) { if (v !== a) return true; continue; }
       const d = k === 'xoay' ? angleDiff(v, a) : Math.abs(v - a);
-      if (d > EPS[k]) return true;
+      if (d > EPS[k] * 0.5) return true; // nửa bước làm tròn: thay đổi cố ý 1e-6 (xoay/z) vẫn là đổi thật
     } else if (k === 'lo') {
       if (!sameSet(p.lo, v)) return true;
     } else if (k === 'thuocTinh') {
@@ -175,4 +175,12 @@ export function isMeaningfulChange(prevCt, patch) {
     } else if (p[k] !== v) return true;
   }
   return false;
+}
+
+/**
+ * Có gửi lệnh ghi không? changed = isMeaningfulChange(bản đã xác nhận, patch); inFlight = số lệnh ghi đang bay cho chỗ đặt
+ * đó. Đang có lệnh bay thì bản đã xác nhận đã cũ (kéo P0→P1→P0 trước khi P1 trả về): vẫn ghi để máy chủ kết thúc ở thao tác cuối.
+ */
+export function shouldWrite({ changed, inFlight = 0 } = {}) {
+  return !!changed || inFlight > 0;
 }

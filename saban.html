@@ -18,14 +18,14 @@
       <b>Sa bàn</b>
       <span class="sb-brand__sub" id="ten-du-an">Đang tải…</span>
     </div>
-    <div class="sb-top__actions">
+    <div class="sb-top__actions" data-no-shortcuts>
       <button class="sb-btn" id="btn-panel" type="button" aria-controls="panel" aria-expanded="true">Lô · Thư viện</button>
       <button class="sb-btn" id="btn-home" type="button" title="Về toàn cảnh">Toàn cảnh</button>
     </div>
   </header>
   <main class="sb-main">
     <aside class="sb-panel" id="panel" aria-label="Bảng bên">
-      <div class="sb-tabs" role="tablist" aria-label="Bảng bên">
+      <div class="sb-tabs" role="tablist" aria-label="Bảng bên" data-no-shortcuts>
         <button class="sb-tab" id="tab-lo" type="button" role="tab" aria-selected="true" aria-controls="tp-lo">Lô</button>
         <button class="sb-tab" id="tab-tv" type="button" role="tab" aria-selected="false" aria-controls="tp-tv" tabindex="-1">Thư viện</button>
       </div>
@@ -46,7 +46,7 @@
     <!-- thẻ công trình: nổi bên phải cảnh; màn hẹp là tấm đáy (chỉ một tấm đáy hiện một lúc) -->
     <section class="sb-card sb-card--float" id="pc-card" data-no-shortcuts hidden></section>
     <div class="sb-stage" id="stage">
-      <div class="sb-tools" id="tools" role="toolbar" aria-label="Công cụ công trình">
+      <div class="sb-tools" id="tools" role="toolbar" aria-label="Công cụ công trình" data-no-shortcuts>
         <div class="sb-placing" id="placing" role="status" hidden>
           <span class="sb-placing__l">Đặt mẫu:</span>
           <b class="sb-placing__name" id="placing-name"></b>

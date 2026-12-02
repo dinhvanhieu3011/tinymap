@@ -146,3 +146,20 @@ test('validatePatch: rỗng/chỉ khoá lạ → value {}; kiểm giá trị t�
   bad(null, ctx, validatePatch);
   bad([], ctx, validatePatch);
 });
+
+test('xoay chuẩn hoá chính xác: giá trị trong [0,360) giữ nguyên từng bit', () => {
+  const x = v => ok({ moHinh: 'mh-a', lon: 0, lat: 0, xoay: v }).xoay;
+  assert.equal(x(37.123457), 37.123457);
+  assert.equal(x(12.345679), 12.345679);
+  assert.equal(x(0), 0);
+  assert.ok(Object.is(x(-0), 0), '−0 → 0');
+  assert.equal(x(360), 0);
+  assert.equal(x(720.5), 0.5);
+  assert.equal(x(-90), 270);
+  assert.equal(x(725), 5);
+  // −1e-12 → 360 − 1e-12 (≈ 359.999999999999), vẫn trong [0, 360)
+  const tiny = x(-1e-12);
+  assert.ok(tiny >= 0 && tiny < 360, String(tiny));
+  assert.equal(tiny, 360 - 1e-12);
+  assert.equal(validatePatch({ xoay: 37.123457 }, ctx).value.xoay, 37.123457);
+});

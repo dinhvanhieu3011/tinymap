@@ -166,6 +166,20 @@ test('POST xoay chuẩn hoá: -90 → 270, 360 → 0, 725 → 5', async () => {
   } finally { await t.close(); }
 });
 
+test('POST/PATCH xoay 37.123457 lưu đúng từng bit (không nhiễu do chuẩn hoá)', async () => {
+  const t = await setup();
+  try {
+    const r = await t.post(good({ xoay: 37.123457, rev: 0 }));
+    assert.equal(r.status, 201);
+    assert.equal(r.json.ct.xoay, 37.123457);
+    const p = await t.patch(r.json.ct.id, { xoay: 12.345679, rev: r.json.rev });
+    assert.equal(p.status, 200);
+    assert.equal(p.json.ct.xoay, 12.345679);
+    const p2 = await t.patch(r.json.ct.id, { xoay: 37.123457, rev: p.json.rev });
+    assert.equal(p2.json.ct.xoay, 37.123457);
+  } finally { await t.close(); }
+});
+
 test('POST lo chứa id lạ → bỏ im lặng, giữ id có thật, bỏ trùng', async () => {
   const t = await setup();
   try {

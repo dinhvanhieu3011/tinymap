@@ -5,8 +5,8 @@
 // main.js là nơi DUY NHẤT xử lý: bấm chuột trên cảnh (chọn công trình / lô / bỏ chọn), phím Esc, lệnh ghi máy chủ.
 //   Bấm: (1) đang đặt mẫu → lớp công trình tự xử lý; (2) cú bấm bắt đầu trên tay nắm → bỏ qua; (3) trúng công trình → chọn nó;
 //   (4) trúng lô → chọn lô; (5) đất trống → bỏ chọn cả hai.
-//   Esc: đang đặt → thoát đặt; đang chọn công trình → bỏ chọn; đang chọn lô → bỏ chọn. Trình nghe Esc của main gắn TRƯỚC
-//   lớp công trình và chặn (stopImmediatePropagation) để lớp không xử lý Esc lần thứ hai. Ô nhập/thẻ/menu tự xử lý Esc của
+//   Esc: đang đặt → thoát đặt; đang chọn công trình → bỏ chọn; đang chọn lô → bỏ chọn. Lớp công trình tạo với
+//   handleEscape: false nên không tự xử lý Esc (không phụ thuộc thứ tự trình nghe). Ô nhập/thẻ/menu tự xử lý Esc của
 //   mình (stopPropagation) nên không tới đây.
 // Dữ liệu: state.cts = bản máy chủ đã xác nhận. Kéo tay nắm cập nhật cảnh trước (lạc quan); ghi lỗi → layer.setPlacements(state.cts)
 //   đưa đối tượng về chỗ cũ. 409 (rev cũ) → báo "Có người vừa sửa", chờ hàng ghi rỗi, nạp lại cảnh, giữ chọn nếu còn.
@@ -22,7 +22,7 @@ import {
 } from './lots.js';
 import { createGlbCache } from './glb.js';
 import { createPlacementLayer } from './placement.js';
-import { isMeaningfulChange, nextDuplicate, validBbox, isClick } from './placement-logic.js';
+import { isMeaningfulChange, shouldWrite, nextDuplicate, validBbox, isClick } from './placement-logic.js';
 import { mountLibrary } from './library.js';
 import { placedCounts } from './assets.js';
 import { mountPlacementCard } from './card.js';
@@ -209,12 +209,16 @@ function onWriteError(e) {
 }
 
 // ---------------- lệnh ghi công trình ----------------
+let writeGen = 0;              // tăng mỗi khi một lệnh ghi bắt đầu (reloadData so để không áp ảnh chụp cũ hơn lệnh ghi mới)
+const inFlight = new Map();    // id công trình → số PATCH đang bay
+function beginWrite() { writeGen++; saban.writes++; }
+
 async function placeAt({ moHinh, lon, lat, xoay = 0 }) {
   const asset = assetOf(moHinh);
   const body = { moHinh, lon, lat, xoay: round6(xoay), z: 0, tiLe: 1 };
   if (asset?.ten) body.ten = asset.ten;
   body.lo = lotsFor(body);
-  saban.writes++;
+  beginWrite();
   const out = await addPlacement(state.duAnId, body);
   replaceCt(out.ct);
   afterCtsChange();
@@ -233,7 +237,7 @@ async function duplicateCt(id) {
 async function addBody(src) {
   const body = { ...src, lo: lotsFor(src) };
   if (body.xoay !== undefined) body.xoay = round6(body.xoay);
-  saban.writes++;
+  beginWrite();
   const out = await addPlacement(state.duAnId, body);
   replaceCt(out.ct);
   afterCtsChange();
@@ -241,24 +245,34 @@ async function addBody(src) {
   return out.ct.id;
 }
 
-/** Ghi patch cho công trình id (bỏ qua khi không đổi thật). lo tính lại khi vị trí/xoay/tỉ lệ đổi. → ct mới | null. */
+/**
+ * Ghi patch cho công trình id. lo tính lại khi vị trí/xoay/tỉ lệ đổi. → ct mới | null (bỏ qua: không đổi thật và không có
+ * PATCH nào đang bay cho id này). Đang có PATCH bay thì bản đã xác nhận đã cũ (kéo P0→P1→P0 trước khi P1 trả về): vẫn gửi —
+ * hàng ghi của api.js tuần tự hoá nên máy chủ kết thúc ở thao tác cuối của người dùng.
+ */
 async function writePatch(id, patch) {
   const prev = ctById(id);
   if (!prev) throw new Error('Công trình không còn.');
   const p = { ...patch };
   if (p.xoay !== undefined && Number.isFinite(p.xoay)) p.xoay = round6(p.xoay);
   if (POS_KEYS.some(k => p[k] !== undefined)) p.lo = lotsFor({ ...prev, ...p });
-  if (!isMeaningfulChange(prev, p)) return null;
-  saban.writes++;
-  const out = await patchPlacement(state.duAnId, id, p);
-  replaceCt(out.ct);
-  layer?.update(id, out.ct);
-  afterCtsChange();
-  return out.ct;
+  if (!shouldWrite({ changed: isMeaningfulChange(prev, p), inFlight: inFlight.get(id) || 0 })) return null;
+  beginWrite();
+  inFlight.set(id, (inFlight.get(id) || 0) + 1);
+  try {
+    const out = await patchPlacement(state.duAnId, id, p);
+    replaceCt(out.ct);
+    layer?.update(id, out.ct);
+    afterCtsChange();
+    return out.ct;
+  } finally {
+    const n = (inFlight.get(id) || 1) - 1;
+    if (n > 0) inFlight.set(id, n); else inFlight.delete(id);
+  }
 }
 
 async function removeCt(id) {
-  saban.writes++;
+  beginWrite();
   await deletePlacement(state.duAnId, id);
   state.cts = state.cts.filter(c => c.id !== id);
   if (state.selectedCt === id) layer?.select(null);
@@ -275,7 +289,10 @@ function reloadData({ toast: say = false } = {}) {
       do {
         reloadAgain = false;
         await flushWrites();
+        const gen = writeGen;
         const canh = await getCanh(state.duAnId);
+        // có lệnh ghi bắt đầu trong lúc đọc: ảnh chụp có thể cũ hơn nó (rev lùi, ghi đè cảnh) — đọc lại sau khi nó xong
+        if (gen !== writeGen) { reloadAgain = true; continue; }
         applyData(canh);
       } while (reloadAgain);
       if (say) toast('Có người vừa sửa — đã tải lại dữ liệu');
@@ -390,7 +407,6 @@ function bindPicking(stage) {
 const isTyping = t => !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || t.isContentEditable === true);
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  e.stopImmediatePropagation(); // lớp công trình không xử lý Esc lần nữa
   if (isTyping(e.target)) return;
   if (layer?.isPlacing()) { stopPlacing(); return; }
   if (state.selectedCt) { layer?.select(null); selectLot(null); return; }
@@ -405,13 +421,16 @@ function mountParts(stage) {
   saban.glb = glb;
   layer = createPlacementLayer({
     stage, proj: built.proj, glb, getAsset: assetOf,
+    handleEscape: false, // Esc định tuyến ở trình nghe chung bên dưới
     onChange: ev => {
       switch (ev.kieu) {
         case 'chon': onLayerSelect(ev.id); break;
         // 409 khi đặt: cú bấm đó bị bỏ (báo + nạp lại), thoát chế độ đặt để người dùng thấy cảnh mới rồi chọn mẫu lại
         case 'dat': placeAt(ev).catch(e => { if (e instanceof ApiConflict) stopPlacing(); onWriteError(e); }); break;
         case 'sua': writePatch(ev.id, { lon: ev.lon, lat: ev.lat, z: ev.z, xoay: ev.xoay, tiLe: ev.tiLe })
-          .then(r => { if (!r) layer?.setPlacements(state.cts); }) // không đổi thật: bỏ nhiễu số trên cảnh
+          // bỏ qua vì không đổi thật (và không lệnh nào đang bay): đưa cảnh về bản đã xác nhận để xoá nhiễu số.
+          // Có lệnh đang bay thì KHÔNG đặt lại (bản đã xác nhận đang cũ — sẽ kéo đối tượng về chỗ sai).
+          .then(r => { if (!r && !inFlight.get(ev.id)) layer?.setPlacements(state.cts); })
           .catch(onWriteError); break;
         case 'xoa': askDelete(ev.id); break;
         case 'nhan-ban': addBody(ev.body).catch(onWriteError); break;

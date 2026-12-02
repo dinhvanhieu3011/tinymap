@@ -230,7 +230,8 @@ Hiển thị VN2000 theo `crs`; thiếu thì mặc định VN2000 KTT 107°45' m
   (lệch hơn = có người ghi xen giữa → giữ rev cũ để lệnh sau 409 và nạp lại). Hai loại 409 không có `revHienTai` (`soCho`,
   `trungVoi`) là lỗi nghiệp vụ, bảng thư viện tự xử lý tại chỗ.
 - Trình duyệt (`src/saban/api.js`) xếp hàng ghi theo tài liệu (lệnh sau dùng rev mới của lệnh trước), hết giờ chờ 30 s (JSON) /
-  120 s (thân GLB/PNG). 409 có `revHienTai` → băng "Có người vừa sửa — đã tải lại dữ liệu", chờ hàng ghi rỗi (`flushWrites`) rồi `GET /canh`.
+  120 s (thân GLB/PNG). Hết giờ chỉ huỷ phía trình duyệt: một PUT/PATCH/DELETE đã huỷ có thể vẫn được máy chủ áp — rev
+  trình duyệt giữ khi đó đã cũ nên lệnh ghi kế tiếp nhận 409 và trang nạp lại. 409 có `revHienTai` → băng "Có người vừa sửa — đã tải lại dữ liệu", chờ hàng ghi rỗi (`flushWrites`) rồi `GET /canh`.
 - `lo` do trình duyệt tính và gửi; máy chủ chỉ giữ id có trong `lo.json` của dự án.
 - Mọi lệnh ghi công trình thêm một dòng vào `nhat-ky.jsonl` của dự án.
 - Hình học ghép/chia tính ở trình duyệt (`lots.js`, cần để xem trước); máy chủ chỉ kiểm tra hợp lệ cơ bản và áp nguyên tử.

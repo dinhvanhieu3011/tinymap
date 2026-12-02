@@ -42,6 +42,11 @@ function makeTree() {
   d.createScene('s').addChild(d.createNode('Cay').setMesh(addBox(d, buf, [2, 6, 2], 'cay')).setTranslation([-1, 0, -1]));
   return d;
 }
+function makeLamp() { // đèn 0,4 × 8 × 0,4 — nạp thẳng vào thư viện giữa chừng (chưa có ảnh xem trước)
+  const d = doc(); const buf = d.createBuffer();
+  d.createScene('s').addChild(d.createNode('Den').setMesh(addBox(d, buf, [0.4, 8, 0.4], 'den')).setTranslation([-0.2, 0, -0.2]));
+  return d;
+}
 function makeKho() { // tệp nhập qua giao diện: kho 12 × 6 × 8
   const d = doc(); const buf = d.createBuffer();
   d.createScene('s').addChild(d.createNode('Kho').setMesh(addBox(d, buf, [12, 6, 8], 'kho')).setTranslation([0, 0, -8]));
@@ -79,6 +84,7 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const expectedHttp = []; // lỗi HTTP cố ý (409/422) đã thấy trong console
 let allowHttp = null;    // RegExp các mã đang được phép
 const writes = [];       // lệnh ghi công trình (POST/PATCH/DELETE) tới máy chủ, theo trang
+const anhPuts = [];      // PUT /api/mo-hinh/:id/anh (ảnh xem trước dựng ở nền), theo trang
 
 async function openPage(name, url, viewport = { width: 1440, height: 900 }) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
@@ -92,6 +98,7 @@ async function openPage(name, url, viewport = { width: 1440, height: 900 }) {
   });
   page.on('request', r => {
     if (r.method() !== 'GET' && /\/cong-trinh/.test(r.url())) writes.push({ page: name, method: r.method(), url: r.url(), body: r.postData() });
+    if (r.method() === 'PUT' && /\/api\/mo-hinh\/[^/]+\/anh/.test(r.url())) anhPuts.push({ page: name, url: r.url() });
   });
   page.on('popup', p => p.close().catch(() => {}));
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, route => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -308,12 +315,9 @@ try {
   c = await waitServer(x => ctOf(x, ct1.id)?.xoay !== 45, 'xoay đổi');
   cur = ctOf(c, ct1.id);
   {
-    // trang gửi đúng 37.123457 (làm tròn 1e-6). LỖI MÁY CHỦ đã báo (không sửa ở đây, server/ ngoài phạm vi):
-    // checkXoay trong server/placements.mjs chuẩn hoá ((v % 360) + 360) % 360 → 37.12345700000003 trên đĩa.
     const sent = JSON.parse(writes.filter(w => w.page === 'A' && w.method === 'PATCH').at(-1).body);
     check(sent.xoay === 37.123457, `gõ xoay 37,12345678 → trang gửi ${sent.xoay}`);
-    check(near(cur.xoay, 37.123457, 1e-9), `máy chủ lưu ${cur.xoay} (nhiễu do máy chủ chuẩn hoá — xem báo cáo)`);
-    if (cur.xoay !== 37.123457) console.log(`  ! máy chủ thêm nhiễu số khi chuẩn hoá xoay: ${cur.xoay}`);
+    check(cur.xoay === 37.123457, `máy chủ lưu đúng ${cur.xoay} (không nhiễu khi chuẩn hoá)`);
   }
   const wE = writesOf('A');
   await xIn.fill('37,123457');
@@ -322,6 +326,48 @@ try {
   check(writesOf('A') === wE, 'gõ lại cùng giá trị → không ghi');
   const objRot = await page.evaluate(id => -window.saban.layer.objectOf(id).rotation.y * 180 / Math.PI, ct1.id);
   check(near(objRot, 37.123457, 1e-6), `cảnh xoay theo bảng số (${objRot.toFixed(6)}°)`);
+
+  // ================= kéo P0 → P1 → P0 khi PATCH đầu còn bay (trả lời bị giữ lại) =================
+  console.log('== kéo về trước khi lệnh đầu trả lời ==');
+  {
+    const P0 = ctOf(await canhNow(), ct1.id);
+    let release;
+    const gate = new Promise(r => { release = r; });
+    let held = 0;
+    const hold = async route => {
+      if (route.request().method() === 'PATCH' && held === 0) { held++; await gate; }
+      await route.continue();
+    };
+    await page.route('**/api/du-an/mau/cong-trinh/*', hold);
+    const w0p = writesOf('A');
+    const drag = (dx, dy) => page.evaluate(([id, dx, dy]) => {
+      const { layer } = window.saban;
+      const o = layer.objectOf(id);
+      o.position.x += dx; o.position.z -= dy;
+      layer.gizmo.dispatchEvent({ type: 'dragging-changed', value: true });
+      layer.gizmo.dispatchEvent({ type: 'dragging-changed', value: false });
+    }, [ct1.id, dx, dy]);
+    await drag(25, 0);                 // P0 → P1 (PATCH 1 bị giữ)
+    for (let k = 0; k < 40 && held === 0; k++) await sleep(50);
+    check(held === 1, 'PATCH thứ nhất đang bị giữ');
+    await drag(-25, 0);                // P1 → P0 trong lúc PATCH 1 chưa trả lời
+    await sleep(300);
+    const midX = await page.evaluate(id => window.saban.layer.objectOf(id).position.x, ct1.id);
+    const [x0] = proj.toXY(P0.lon, P0.lat);
+    check(near(midX, x0, 0.01), `trong lúc chờ: đối tượng ở P0 (không bị kéo về bản đã xác nhận cũ) — x ${midX.toFixed(3)} vs ${x0.toFixed(3)}`);
+    release();
+    await waitServer(() => writesOf('A') === w0p + 2, 'hai PATCH');
+    await sleep(600);
+    const fin = ctOf(await canhNow(), ct1.id);
+    const d = mOf(P0, fin);
+    check(writesOf('A') === w0p + 2, `gửi đủ 2 PATCH (P1 rồi P0): ${writesOf('A') - w0p}`);
+    check(Math.hypot(...d) < 1e-3, `máy chủ kết thúc ở P0 (lệch ${Math.hypot(...d).toExponential(2)} m)`);
+    const ui = await page.evaluate(id => { const o = window.saban.layer.objectOf(id); const c = window.saban.state.cts.find(c => c.id === id); return { x: o.position.x, z: o.position.z, lon: c.lon, lat: c.lat }; }, ct1.id);
+    const [fx, fy] = proj.toXY(fin.lon, fin.lat);
+    check(near(ui.x, fx, 0.01) && near(-ui.z, fy, 0.01) && ui.lon === fin.lon && ui.lat === fin.lat, 'giao diện cũng ở P0 (đối tượng + state)');
+    await page.unroute('**/api/du-an/mau/cong-trinh/*', hold);
+    cur = fin;
+  }
 
   // ================= Ctrl+D =================
   console.log('== nhân bản ==');
@@ -379,6 +425,9 @@ try {
   await pageB.locator('#library .lib-card', { hasText: 'Cây thử' }).click();
   const ptB = await screenOfLL(pageB, ...proj.toLL(ax + 5, ay + 60));
   const nB0 = (await canhNow()).congTrinh.length;
+  // mẫu thứ 4 nạp thẳng (không qua trang, chưa có ảnh): sau khi B nạp lại vì xung đột, vòng ảnh nền của B phải chạy tiếp và dựng nó
+  const lamp = await saveModel({ store, buf: await toGlb(makeLamp()), ten: 'Đèn thử', loai: 'den' });
+  const anhB0 = anhPuts.filter(a => a.page === 'B').length;
   allowHttp = /409/;
   if (ptB) await pageB.mouse.click(ptB.x, ptB.y);
   await pageB.waitForFunction(() => /Có người vừa sửa/.test(document.getElementById('toast')?.textContent || '') && !document.getElementById('toast').hidden, null, { timeout: 10_000 }).catch(() => {});
@@ -388,8 +437,13 @@ try {
   check(JSON.stringify(bIds) === JSON.stringify((await canhNow()).congTrinh.map(x => x.id).sort()) && bIds.includes(ct1.id), `tab B nạp lại có công trình của tab A (${bIds.length})`);
   check((await canhNow()).congTrinh.length === nB0, 'cú đặt bị xung đột của B không ghi (đã báo, không im lặng)');
   check(!(await pageB.evaluate(() => window.saban.layer.isPlacing())) && await pageB.locator('#placing').isHidden() && await pageB.locator('#library .lib-card.is-sel').count() === 0, 'tab B: thoát chế độ đặt, không kẹt');
-  await pageB.waitForFunction(() => document.querySelectorAll('#library .lib-card').length === 3, null, { timeout: 10_000 }).catch(() => {});
-  check(await pageB.locator('#library .lib-card').count() === 3, 'tab B: thư viện nạp lại có mẫu tab A vừa nhập');
+  await pageB.waitForFunction(() => document.querySelectorAll('#library .lib-card').length === 4, null, { timeout: 10_000 }).catch(() => {});
+  check(await pageB.locator('#library .lib-card').count() === 4, 'tab B: thư viện nạp lại có mẫu tab A vừa nhập + mẫu mới');
+  {
+    const c4 = await waitServer(x => !!x.thuVien.find(a => a.id === lamp.id)?.anh, 'B dựng ảnh cho mẫu mới', 30_000);
+    const byB = anhPuts.filter(a => a.page === 'B').slice(anhB0);
+    check(!!c4.thuVien.find(a => a.id === lamp.id)?.anh && byB.some(a => a.url.includes(`/${lamp.id}/anh`)), `tab B: vòng ảnh nền chạy tiếp sau khi nạp lại — PUT /anh cho ${lamp.id}`);
+  }
   await sleep(300);
   allowHttp = null;
   // B thử lại → được
@@ -411,7 +465,7 @@ try {
   await loaded(page);
   const objOk = await page.evaluate(id => !!window.saban.layer.objectOf(id), ct1.id);
   check(objOk, 'công trình dựng lại trên cảnh');
-  check(await page.locator('#library .lib-card').count() === 3, 'thư viện còn 3 mẫu');
+  check(await page.locator('#library .lib-card').count() === 4, 'thư viện còn 4 mẫu');
   // ngoài lô
   const outText = await page.locator('#outside-sum').textContent();
   check(/Ngoài lô \(\d+\)/.test(outText), `mục ${outText}`);
@@ -436,6 +490,48 @@ try {
     await p2.close();
   }
 
+  // ================= thẻ công trình nổi trên màn rộng: góc phải trên, trong khung, không đè thẻ lô =================
+  console.log('== vị trí thẻ công trình ==');
+  const rectOf = sel => page.locator(sel).evaluate(e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, h: r.height, w: r.width, vw: innerWidth, vh: innerHeight }; });
+  const overlap = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  const checkCard = async (what, { lotShown }) => {
+    await settle(page);
+    const pc = await rectOf('#pc-card');
+    const st = await rectOf('#stage');
+    check(pc.t >= 0 && pc.l >= 0 && pc.r <= pc.vw + 0.5 && pc.b <= pc.vh + 0.5, `${what}: thẻ trong khung (${JSON.stringify(pc)})`);
+    check(pc.h >= 200, `${what}: thẻ cao ${pc.h.toFixed(0)} px ≥ 200`);
+    check(near(pc.r, st.r - 12, 2) && near(pc.t, st.t + 12, 2), `${what}: góc phải trên của cảnh (phải ${pc.r.toFixed(0)} vs ${(st.r - 12).toFixed(0)}, trên ${pc.t.toFixed(0)} vs ${(st.t + 12).toFixed(0)})`);
+    if (lotShown) {
+      check(await page.locator('#lot-card').isVisible(), `${what}: thẻ lô đang hiện`);
+      const lc = await rectOf('#lot-card');
+      check(!overlap(pc, lc), `${what}: không chồng thẻ lô (${JSON.stringify(lc)})`);
+    }
+    for (const name of ['Xem chi tiết', 'Nhân bản', 'Xoá']) {
+      const b = page.locator('#pc-card .pc-actions button', { hasText: name }).first();
+      await b.scrollIntoViewIfNeeded();
+      const ok = await b.evaluate(el => { const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.height > 0 && r.bottom <= innerHeight && (top === el || el.contains(top)); });
+      check(ok, `${what}: nút "${name}" bấm được (cuộn trong thẻ)`);
+    }
+    await page.locator('#pc-card').evaluate(e => { e.scrollTop = 0; });
+  };
+  // (a) công trình ngoài mọi lô → thẻ lô ẩn
+  const outId = await page.evaluate(([aid, lon, lat]) => window.saban.place(aid, lon, lat), [house.id, 106.8072, 20.9742]);
+  check(JSON.stringify((ctOf(await canhNow(), outId) || {}).lo) === '[]', 'đặt ngoài mọi lô → lo = []');
+  check(await page.locator('#lot-card').isHidden(), 'ngoài lô: thẻ lô ẩn');
+  check(/Ngoài lô \(1\)/.test(await page.locator('#outside-sum').textContent()), 'mục Ngoài lô (1)');
+  await checkCard('1440×900 ngoài lô', { lotShown: false });
+  // (b) công trình trong lô, thẻ lô hiện
+  await page.evaluate(id => window.saban.layer.select(id), ct1.id);
+  await checkCard('1440×900 trong lô', { lotShown: true });
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await checkCard('1024×700 trong lô', { lotShown: true });
+  await page.evaluate(id => window.saban.layer.select(id), outId);
+  await checkCard('1024×700 ngoài lô', { lotShown: false });
+  await page.screenshot({ path: path.join(OUT, 'saban-dat-1024.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(id => window.saban.layer.select(id), ct1.id);
+  await settle(page);
+
   // ================= màn hẹp 600 px =================
   console.log('== 600 px ==');
   await page.setViewportSize({ width: 600, height: 860 });
@@ -454,6 +550,7 @@ try {
   check(JSON.stringify(await visibleSheets()) === '["pc-card"]', `chọn công trình: chỉ thẻ công trình (${JSON.stringify(await visibleSheets())})`);
   const sheet = await page.locator('#pc-card').evaluate(e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, vw: innerWidth, vh: innerHeight, sw: document.documentElement.scrollWidth }; });
   check(sheet.l >= 0 && sheet.r <= sheet.vw && sheet.b <= sheet.vh + 0.5 && sheet.t > 0 && sheet.sw <= sheet.vw, `thẻ công trình là tấm đáy trong khung (${JSON.stringify(sheet)})`);
+  check(near(sheet.l, 8, 1) && near(sheet.r, sheet.vw - 8, 1) && near(sheet.b, sheet.vh - 8, 1), 'tấm đáy trải đủ ngang (lề 8 px) và sát đáy');
   await lookAt(page, bx + 20, by + 5, 220, 0.7);
   await settle(page);
   await page.screenshot({ path: path.join(OUT, 'saban-dat-600.png') });
