@@ -1,5 +1,6 @@
 // Bảng lô: ô tìm + công tắc "Chỉ lô xây dựng" + danh sách + thẻ chi tiết. Chữ từ dữ liệu chỉ đi qua textContent.
 import { defaultChiXayDung, filterLots, fmtHa } from './lots.js';
+import { LOAI_NHAN } from './assets.js';
 
 function h(tag, cls, text) {
   const el = document.createElement(tag);
@@ -16,9 +17,13 @@ const num = v => (blank(v) ? '—' : typeof v === 'number' ? fmtNum.format(v) : 
  * Gắn bảng lô vào el. onPick(lotId|null) khi người dùng chọn một lô trong danh sách (hoặc đóng thẻ → null).
  * cardEl (tuỳ chọn): phần tử chứa thẻ chi tiết đặt ngoài el — để thẻ vẫn thấy khi bảng thu gọn trên màn hẹp;
  * thiếu thì thẻ nằm cuối el.
- * Trả { select(lotId|null) } — đánh dấu dòng, mở/đóng thẻ chi tiết (không gọi lại onPick).
+ * getLotExtras(lotId) → { cts: Placement[], density: { matDo, vuot, dienTichDay, dienTichLo }|null, choDat: Placement[] } (tuỳ chọn,
+ *   do chủ cấp): có thì thẻ lô thêm "Công trình (N)", "Mật độ xây dựng", "Chờ đặt lại (N)"; thiếu → thẻ đợt 1 y nguyên.
+ *   getAsset(id) (tuỳ chọn) cho nhãn loại của công trình; onPickPlacement(ctId) khi bấm một công trình trong danh sách.
+ * Trả { select(lotId|null), refresh() } — select đánh dấu dòng, mở/đóng thẻ chi tiết (không gọi lại onPick);
+ *   refresh() vẽ lại thẻ lô hiện tại (chủ gọi sau khi công trình đổi).
  */
-export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null } = {}) {
+export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null, getLotExtras = null, getAsset = null, onPickPlacement = null } = {}) {
   const byId = new Map(lots.map(l => [l.id, l]));
   // dự án chưa khai loXayDung → tắt lọc mặc định, để danh sách không trống
   const state = { tim: '', chiXayDung: defaultChiXayDung(loXayDung), selected: null };
@@ -96,8 +101,13 @@ export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null } =
     row('Mật độ XD', blank(t.matDo) ? '—' : `${num(t.matDo)}%`);
     row('Tầng cao', num(t.tangCao));
     row('Hệ số SDĐ', num(t.hsSdd));
-    row('Công trình', '0 (đợt 2)');
+    const extras = getLotExtras ? safeExtras(l.id) : null;
+    if (!getLotExtras) row('Công trình', '0 (đợt 2)');
     card.replaceChildren(head, dl);
+    if (getLotExtras) card.append(...lotExtras(l, extras, { getAsset, onPickPlacement }));
+  }
+  function safeExtras(id) {
+    try { return getLotExtras(id) || {}; } catch { return {}; }
   }
 
   // roving tabindex: đúng một dòng nhận Tab
@@ -138,5 +148,87 @@ export function mountPanel(el, { lots, loXayDung = [], onPick, cardEl = null } =
   });
 
   renderList();
-  return { select };
+  return { select, refresh() { if (state.selected) renderCard(); } };
+}
+
+const fmtPct = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function placementButton(ct, getAsset, onPick, extraCls) {
+  const li = h('li', 'lc-item');
+  const b = h('button', `lc-ct${extraCls ? ' ' + extraCls : ''}`);
+  b.type = 'button';
+  b.dataset.id = ct.id;
+  const asset = getAsset ? getAsset(ct.moHinh) : null;
+  b.append(h('span', 'lc-ct__ten', ct.ten || '(không tên)'), h('span', 'lc-ct__loai', asset ? (LOAI_NHAN[asset.loai] || 'Khác') : ''));
+  if (onPick) b.addEventListener('click', () => onPick(ct.id));
+  li.append(b);
+  return li;
+}
+
+/** Ba mục thêm của thẻ lô (đợt 2): Công trình (N), Mật độ xây dựng, Chờ đặt lại (N). */
+function lotExtras(lot, ex, { getAsset, onPickPlacement }) {
+  const cts = Array.isArray(ex.cts) ? ex.cts : [];
+  const cho = Array.isArray(ex.choDat) ? ex.choDat : [];
+  const d = ex.density || null;
+  const out = [];
+
+  const secCt = h('section', 'lc-sec lc-cts');
+  secCt.append(h('h3', 'lc-h', `Công trình (${cts.length})`));
+  if (cts.length) {
+    const ul = h('ul', 'lc-list');
+    for (const ct of cts) ul.append(placementButton(ct, getAsset, onPickPlacement));
+    secCt.append(ul);
+  } else secCt.append(h('p', 'lc-empty', 'Chưa có công trình.'));
+  out.push(secCt);
+
+  const secD = h('section', 'lc-sec lc-density');
+  const limitRaw = lot?.chiTieu?.matDo;
+  const limit = limitRaw == null || limitRaw === '' ? NaN : Number(limitRaw);
+  const known = d && Number.isFinite(d.matDo);
+  const over = known && d.vuot === true;
+  if (over) secD.classList.add('is-over');
+  secD.append(h('h3', 'lc-h', 'Mật độ xây dựng'));
+  const val = h('div', 'lc-density__v');
+  const cur = known ? `${fmtPct.format(d.matDo * 100)}%` : '—';
+  val.append(h('b', 'lc-density__n', cur), h('span', 'lc-density__lim', Number.isFinite(limit) ? ` / ${fmtNum.format(limit)}%` : ' / —'));
+  secD.append(val);
+  if (known && Number.isFinite(d.dienTichDay)) secD.append(h('div', 'lc-density__a', `${fmtNum.format(Math.round(d.dienTichDay))} m² / ${fmtNum.format(Math.round(d.dienTichLo))} m²`));
+  secD.append(h('small', 'lc-note', 'ước tính theo khối bao'));
+  if (over) {
+    const w = h('p', 'lc-warn', 'Vượt chỉ tiêu mật độ');
+    w.setAttribute('role', 'status');
+    secD.append(w);
+  }
+  out.push(secD);
+
+  const secW = h('section', 'lc-sec lc-wait');
+  secW.append(h('h3', 'lc-h', `Chờ đặt lại (${cho.length})`));
+  if (cho.length) {
+    const ul = h('ul', 'lc-list');
+    for (const ct of cho) {
+      // chưa có vị trí trên cảnh → không chọn được; chỗ giữ cho thao tác "Đặt lại" của đợt 4 (chưa có hành động)
+      const li = h('li', 'lc-item lc-wait__row');
+      const asset = getAsset ? getAsset(ct.moHinh) : null;
+      li.dataset.id = ct.id;
+      const ph = h('span', 'lc-ph', 'Đặt lại');
+      ph.setAttribute('aria-hidden', 'true');
+      ph.title = 'Có ở đợt sau';
+      li.append(h('span', 'lc-ct__ten', ct.ten || '(không tên)'), h('span', 'lc-ct__loai', asset ? (LOAI_NHAN[asset.loai] || 'Khác') : ''), ph);
+      ul.append(li);
+    }
+    secW.append(ul);
+  } else secW.append(h('p', 'lc-empty', 'Không có'));
+  out.push(secW);
+  return out;
+}
+
+/** Danh sách "Ngoài lô" cho chủ (Task 10) vẽ vào el: nút công trình bấm → onPickPlacement(ctId). */
+export function renderOutsideList(el, cts, getAsset, onPickPlacement) {
+  el.replaceChildren();
+  const list = cts || [];
+  el.append(h('h3', 'lc-h', `Ngoài lô (${list.length})`));
+  if (!list.length) { el.append(h('p', 'lc-empty', 'Không có')); return; }
+  const ul = h('ul', 'lc-list');
+  for (const ct of list) ul.append(placementButton(ct, getAsset, onPickPlacement));
+  el.append(ul);
 }
