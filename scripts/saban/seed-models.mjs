@@ -2,8 +2,9 @@
 // Nạp 13 mẫu GLB trong models/ vào thư viện mô hình (spec 5.7).
 //   node scripts/saban/seed-models.mjs [--thu-muc models] [--ghi-de]      (dữ liệu: SABAN_DATA, mặc định data)
 // Danh sách tệp cố định bên dưới (KHÔNG gồm kcn_song_khoai_full / kcn_song_khoai_masterplan: bản toàn khu, không phải mẫu).
-// Tên có hậu tố cỡ lô (m) chỉ với xưởng mẫu, đọc từ extras.lot_size_m của GLB (dự phòng theo bảng MAU).
+// Tên có hậu tố cỡ lô (m) chỉ với xưởng mẫu và chỉ khi GLB có extras.lot_size_m (không đoán cỡ khi thiếu).
 // Gọi saveModel trực tiếp (không qua HTTP), loại cong-trinh, hệ số 1. Tệp thiếu → cảnh báo (stderr) rồi bỏ qua.
+// Mã thoát: 1 nếu không nạp được tệp nào HOẶC có tệp nạp LỖI (GLB hỏng…); chỉ thiếu tệp mà vẫn nạp được ≥ 1 → 0.
 // Chạy lại không nhân đôi: cùng bản tối ưu → cùng sha → saveModel trả Asset cũ, không ghi gì.
 // --ghi-de: với mô hình ĐÃ có trong thư viện, đặt lại tên hiển thị về tên chuẩn của script (updateDoc, tăng rev nếu có đổi);
 // không có --ghi-de thì tên đã sửa tay được giữ nguyên.
@@ -13,14 +14,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createStore } from '../../server/store.mjs';
-import { inspectGlb, saveModel } from '../../server/models.mjs';
+import { inspectGlb, saveModel, ModelError } from '../../server/models.mjs';
 
-/** [tên tệp không đuôi, tên hiển thị, cỡ lô dự phòng khi GLB không có extras.lot_size_m] */
+/** [tên tệp không đuôi, tên hiển thị, có hậu tố cỡ lô (đọc từ extras.lot_size_m) trong tên hay không] */
 export const MAU = [
-  ['factory_template_S', 'Xưởng mẫu S', '100 x 150'],
-  ['factory_template_M', 'Xưởng mẫu M', '150 x 200'],
-  ['factory_template_L', 'Xưởng mẫu L', '200 x 300'],
-  ['factory_template_XL', 'Xưởng mẫu XL', '300 x 400'],
+  ['factory_template_S', 'Xưởng mẫu S', true],
+  ['factory_template_M', 'Xưởng mẫu M', true],
+  ['factory_template_L', 'Xưởng mẫu L', true],
+  ['factory_template_XL', 'Xưởng mẫu XL', true],
   ['factory_tamagawa', 'Nhà máy Tamagawa'],
   ['amata_operations_office', 'Nhà điều hành Amata'],
   ['football_pitch_7aside', 'Sân bóng đá 7 người'],
@@ -49,6 +50,7 @@ export async function seed({ thuMuc = 'models', dataRoot = 'data', ghiDe = false
   const store = createStore(dataRoot);
   const rows = [];
   let thieu = 0;
+  let loi = 0;
   for (const [file, ten0, coLo] of MAU) {
     let buf;
     try {
@@ -59,14 +61,18 @@ export async function seed({ thuMuc = 'models', dataRoot = 'data', ghiDe = false
       thieu++;
       continue;
     }
-    const kt = coLo ? (kichThuocLo(buf) ?? coLo.replace(/\s*x\s*/, '×')) : null; // chỉ xưởng mẫu có cỡ lô trong tên
+    let kt = null;
+    try {
+      kt = coLo ? kichThuocLo(buf) : null; // chỉ xưởng mẫu, và chỉ khi GLB có lot_size_m
+    } catch { /* GLB hỏng: để saveModel báo lỗi bên dưới */ }
     const ten = kt ? `${ten0} (${kt} m)` : ten0;
     let a;
     try {
       a = await saveModel({ store, buf, ten, loai: 'cong-trinh', heSo: 1 });
     } catch (e) {
-      warn(`cảnh báo: ${file}.glb không nhập được (${e.message}) — bỏ qua`);
-      thieu++;
+      if (!(e instanceof ModelError)) throw e;
+      warn(`lỗi: ${file}.glb không nhập được (${e.message}) — bỏ qua`);
+      loi++;
       continue;
     }
     if (ghiDe && a.ten !== ten) {
@@ -83,8 +89,8 @@ export async function seed({ thuMuc = 'models', dataRoot = 'data', ghiDe = false
   for (const r of rows) out(`${pad(r.ten, w)}  ${pad(`${mb(r.goc)} → ${mb(r.toiUu)}`, 17)}  ${r.id}`);
   const g = rows.reduce((n, r) => n + r.goc, 0);
   const t = rows.reduce((n, r) => n + r.toiUu, 0);
-  out(`Tổng: ${rows.length}/${MAU.length} mẫu, ${mb(g)} → ${mb(t)} MB${thieu ? `, ${thieu} bị bỏ qua` : ''}`);
-  return rows;
+  out(`Tổng: ${rows.length}/${MAU.length} mẫu, ${mb(g)} → ${mb(t)} MB${thieu ? `, ${thieu} thiếu tệp` : ''}${loi ? `, ${loi} LỖI nhập` : ''}`);
+  return { rows, thieu, loi };
 }
 
 function laMain() {
@@ -99,7 +105,9 @@ function laMain() {
 
 if (laMain()) {
   const { values } = parseArgs({ options: { 'thu-muc': { type: 'string', default: 'models' }, 'ghi-de': { type: 'boolean', default: false } } });
-  seed({ thuMuc: values['thu-muc'], dataRoot: process.env.SABAN_DATA || 'data', ghiDe: values['ghi-de'] }).catch(e => {
+  seed({ thuMuc: values['thu-muc'], dataRoot: process.env.SABAN_DATA || 'data', ghiDe: values['ghi-de'] }).then(({ rows, loi }) => {
+    if (!rows.length || loi) process.exit(1);
+  }).catch(e => {
     console.error(`lỗi: ${e.message}`);
     process.exit(1);
   });

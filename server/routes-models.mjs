@@ -137,7 +137,8 @@ export function modelRoutes(ctx) {
       } },
 
     // Thay file, giữ id (mọi chỗ đặt chỉ tham chiếu `moHinh = id`). ?heSo= mặc định giữ heSo hiện có; cùng byte + heSo khác
-    // → cập nhật tại chỗ (chạy lại đường ống để tính lại bbox). File cũ KHÔNG bị xoá.
+    // → cập nhật tại chỗ (chạy lại đường ống để tính lại bbox). File cũ KHÔNG bị xoá. Bản tối ưu ĐỔI (sha mới) → ảnh xem trước
+    // cũ không còn đúng: đặt `anh = null` cùng lần ghi (trình duyệt dựng lại ảnh rồi PUT /anh); chỉ đổi heSo thì giữ `anh`.
     { method: 'PUT', match: s => apiMh(s, 4, 'file'),
       handler: async (req, res, c, s) => {
         needType(req, GLB_TYPES);
@@ -153,6 +154,7 @@ export function modelRoutes(ctx) {
           if (!mh) throw notFound();
           const trung = doc.mh.find(a => a !== mh && a?.file === p.file);
           if (trung) throw new HttpError(409, 'File này đã là của một mô hình khác trong thư viện.', { extra: { trungVoi: trung.id } });
+          if (mh.file !== p.file) mh.anh = null;
           Object.assign(mh, { file: p.file, bbox: p.bbox, heSo: p.heSo, dungLuong: p.dungLuong, nodes: p.nodes, tris: p.tris });
           out = mh;
         }, { rev, defaults: LIB_DEFAULTS });

@@ -181,6 +181,26 @@ test('PATCH đổi tên/loại/ghi chú với rev đúng → 200 {mh, rev}; rev 
   } finally { await t.close(); }
 });
 
+test('PATCH song song cùng rev → [200, 409], đúng một tên được ghi, rev = trước + 1', async () => {
+  const t = await setup();
+  try {
+    const a = await t.post(glbA, '?ten=Goc');
+    const id = a.json.mh.id;
+    const patch = ten => t.call(`/api/mo-hinh/${id}`, { method: 'PATCH', headers: JSON_H, body: JSON.stringify({ ten, rev: 1 }) });
+    const rs = await Promise.all([patch('Tab một'), patch('Tab hai')]);
+    assert.deepEqual(rs.map(r => r.status).sort(), [200, 409]);
+    const thang = rs.find(r => r.status === 200);
+    const thua = rs.find(r => r.status === 409);
+    assert.equal(thua.json.revHienTai, 2);
+    const l = await t.lib();
+    assert.equal(l.rev, 2);
+    assert.equal(l.mh.length, 1);
+    assert.equal(l.mh[0].ten, thang.json.mh.ten);
+    assert.ok(['Tab một', 'Tab hai'].includes(l.mh[0].ten));
+    assert.equal((await t.rd('mo-hinh/thu-vien.json')).rev, 2);
+  } finally { await t.close(); }
+});
+
 test('PATCH: thiếu rev / loai sai / tên trống / không có trường / id lạ / JSON sai', async () => {
   const t = await setup();
   try {
@@ -247,6 +267,26 @@ test('PUT /file cùng byte đổi heSo → cập nhật tại chỗ (id, file gi
   } finally { await t.close(); }
 });
 
+test('PUT /file: đổi file (sha mới) → anh = null; chỉ đổi heSo → giữ anh', async () => {
+  const t = await setup();
+  try {
+    const a = await t.post(glbA, '?ten=A');
+    const id = a.json.mh.id;
+    const png = await t.call(`/api/mo-hinh/${id}/anh?rev=1`, { method: 'PUT', headers: PNG_H, body: PNG });
+    assert.equal(png.status, 200);
+    const anh = png.json.mh.anh;
+    assert.ok(anh);
+    const heSo = await t.call(`/api/mo-hinh/${id}/file?rev=2&heSo=0.01`, { method: 'PUT', headers: GLB_H, body: glbA });
+    assert.equal(heSo.status, 200);
+    assert.equal(heSo.json.mh.anh, anh); // cùng file → ảnh còn đúng
+    const doi = await t.call(`/api/mo-hinh/${id}/file?rev=3`, { method: 'PUT', headers: GLB_H, body: glbB });
+    assert.equal(doi.status, 200);
+    assert.equal(doi.json.mh.anh, null); // file mới → ảnh cũ bị gỡ
+    assert.equal((await t.lib()).mh[0].anh, null);
+    assert.ok(await t.exists(`mo-hinh/${anh}`)); // tệp png cũ không bị xoá
+  } finally { await t.close(); }
+});
+
 test('PUT /file lỗi: GLB rác 422, heSo sai 400, id lạ 404, Content-Type 415, trùng mô hình khác 409 — không đổi gì', async () => {
   const t = await setup();
   try {
@@ -300,6 +340,9 @@ test('DELETE còn chỗ đặt (nhiều dự án) → 409 {soCho, duAn}, mọi t
     await putCt(t, 'mau', [{ id: 'ct-1', moHinh: id }, { id: 'ct-2', moHinh: b.json.mh.id }, { id: 'ct-3', moHinh: id }], 3);
     await putCt(t, 'khac', [{ id: 'ct-9', moHinh: id }], 5);
     const del = q => t.call(`/api/mo-hinh/${id}${q}`, { method: 'DELETE' });
+    const logs = ['mau', 'khac'].map(d => path.join(t.dataRoot, 'du-an', d, 'nhat-ky.jsonl'));
+    const snapLogs = () => Promise.all(logs.map(f => fs.readFile(f).catch(e => (e.code === 'ENOENT' ? null : Promise.reject(e)))));
+    const logsBefore = await snapLogs();
 
     const r = await del('?rev=2');
     assert.equal(r.status, 409);
@@ -308,12 +351,14 @@ test('DELETE còn chỗ đặt (nhiều dự án) → 409 {soCho, duAn}, mọi t
     assert.equal((await t.lib()).mh.length, 2);
     assert.equal((await t.rd('du-an/mau/cong-trinh.json')).ct.length, 3);
     assert.ok(await t.exists(`mo-hinh/${a.json.mh.file}`));
+    assert.deepEqual(await snapLogs(), logsBefore); // 409 không ghi nhật ký
 
     // rev cũ + ?ca-cho-dat=1 → 409, chỗ đặt không bị xoá
     const stale = await del('?rev=1&ca-cho-dat=1');
     assert.equal(stale.status, 409);
     assert.equal(stale.json.revHienTai, 2);
     assert.equal((await t.rd('du-an/mau/cong-trinh.json')).ct.length, 3);
+    assert.deepEqual(await snapLogs(), logsBefore);
     assert.equal((await t.call(`/api/mo-hinh/${id}`, { method: 'DELETE' })).status, 400); // thiếu rev
 
     const ok = await del('?rev=2&ca-cho-dat=1');
@@ -349,20 +394,29 @@ test('DELETE không có chỗ đặt → 204; dự án chỉ cong-trinh.json c�
   } finally { await t.close(); }
 });
 
-test('DELETE: cong-trinh.json hỏng ở một dự án → 500 nêu tên tệp, không xoá gì', async () => {
+test('DELETE: cong-trinh.json hỏng ở dự án quét SAU dự án có chỗ đặt → 500 nêu tên tệp, KHÔNG đổi byte nào', async () => {
   const t = await setup();
   try {
     const a = await t.post(glbA, '?ten=A');
     const id = a.json.mh.id;
-    await putCt(t, 'mau', [{ id: 'ct-1', moHinh: id }], 3);
-    await fs.writeFile(path.join(t.dataRoot, 'du-an', 'khac', 'cong-trinh.json'), '{rác');
+    // Thứ tự quét: khac < mau < zzz. 'khac' và 'mau' có chỗ đặt, 'zzz' (quét sau cùng) hỏng.
+    await putCt(t, 'khac', [{ id: 'ct-9', moHinh: id }], 5);
+    await putCt(t, 'mau', [{ id: 'ct-1', moHinh: id }, { id: 'ct-2', moHinh: id }], 3);
+    await fs.cp(path.join(t.dataRoot, 'du-an', 'mau'), path.join(t.dataRoot, 'du-an', 'zzz'), { recursive: true });
+    await fs.writeFile(path.join(t.dataRoot, 'du-an', 'zzz', 'cong-trinh.json'), '{rác');
+    const watched = ['du-an/khac/cong-trinh.json', 'du-an/mau/cong-trinh.json', 'du-an/zzz/cong-trinh.json', 'mo-hinh/thu-vien.json',
+      'du-an/khac/nhat-ky.jsonl', 'du-an/mau/nhat-ky.jsonl', 'du-an/zzz/nhat-ky.jsonl'];
+    const snap = async () => Promise.all(watched.map(rel => fs.readFile(path.join(t.dataRoot, rel)).catch(e => (e.code === 'ENOENT' ? null : Promise.reject(e)))));
+    const before = await snap();
     for (const q of ['?rev=1', '?rev=1&ca-cho-dat=1']) {
       const r = await t.call(`/api/mo-hinh/${id}${q}`, { method: 'DELETE' });
-      assert.equal(r.status, 500);
-      assert.ok(r.json.loi.includes('khac') && r.json.loi.includes('cong-trinh.json'), r.json.loi);
+      assert.equal(r.status, 500, q);
+      assert.ok(r.json.loi.includes('zzz') && r.json.loi.includes('cong-trinh.json'), r.json.loi);
+      const after = await snap();
+      watched.forEach((rel, i) => assert.deepEqual(after[i], before[i], `${q}: ${rel} bị đổi`));
     }
+    assert.equal((await t.lib()).rev, 1);
     assert.equal((await t.lib()).mh.length, 1);
-    assert.equal((await t.rd('du-an/mau/cong-trinh.json')).ct.length, 1);
   } finally { await t.close(); }
 });
 
@@ -448,6 +502,45 @@ test('seed-models --ghi-de: làm mới tên hiển thị của mô hình đã c�
     const after = JSON.parse(await fs.readFile(f, 'utf8'));
     assert.equal(after.mh.length, 3);
     assert.notEqual(after.mh[0].ten, 'Tên bị sửa tay');
+  } finally {
+    await fs.rm(src, { recursive: true, force: true });
+    await fs.rm(data, { recursive: true, force: true });
+  }
+});
+
+test('seed-models: GLB không có extras.lot_size_m → tên xưởng mẫu không có hậu tố cỡ', async () => {
+  const src = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-seed-src-'));
+  const data = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-seed-data-'));
+  try {
+    await fs.writeFile(path.join(src, 'factory_template_M.glb'), glbA);
+    const r = await runSeed(src, data);
+    assert.match(r.stdout, /^Xưởng mẫu M\s{2,}/m);
+    assert.doesNotMatch(r.stdout, /×/);
+    const lib = JSON.parse(await fs.readFile(path.join(data, 'mo-hinh', 'thu-vien.json'), 'utf8'));
+    assert.equal(lib.mh[0].ten, 'Xưởng mẫu M');
+  } finally {
+    await fs.rm(src, { recursive: true, force: true });
+    await fs.rm(data, { recursive: true, force: true });
+  }
+});
+
+test('seed-models mã thoát: thư mục rỗng → 1; một tệp tốt + thiếu còn lại → 0; có tệp hỏng → 1 (tệp tốt vẫn được nạp)', async () => {
+  const src = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-seed-src-'));
+  const data = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-seed-data-'));
+  try {
+    const rong = await runSeed(src, data).then(() => null, err => err);
+    assert.equal(rong?.code, 1); // rỗng
+    await fs.writeFile(path.join(src, 'substation_110kv.glb'), glbC);
+    const ok = await runSeed(src, data); // thiếu 12 tệp nhưng nạp được 1 → 0
+    assert.match(ok.stderr, /thiếu/i);
+    assert.match(ok.stdout, /12 thiếu tệp/);
+    await fs.writeFile(path.join(src, 'water_supply_plant.glb'), Buffer.from('không phải glb'));
+    const e = await runSeed(src, data).then(() => null, err => err);
+    assert.equal(e?.code, 1);
+    assert.match(e.stderr, /lỗi: water_supply_plant\.glb/);
+    assert.match(e.stdout, /1 LỖI nhập/);
+    const lib = JSON.parse(await fs.readFile(path.join(data, 'mo-hinh', 'thu-vien.json'), 'utf8'));
+    assert.equal(lib.mh.length, 1);
   } finally {
     await fs.rm(src, { recursive: true, force: true });
     await fs.rm(data, { recursive: true, force: true });
