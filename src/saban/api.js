@@ -1,25 +1,151 @@
-// Gọi API máy chủ sa bàn (spec mục 5.5). Lỗi HTTP → Error(body.loi).
+// Gọi API máy chủ sa bàn (spec mục 5.5–5.7). Lỗi HTTP → Error(body.loi); 409 → ApiConflict.
+// Mỗi tài liệu có rev riêng (congTrinh = cong-trinh.json của dự án đang mở, thuVien = thu-vien.json). Mô-đun giữ rev hiện
+// thời; mọi lệnh ghi tự gửi rev đó, cập nhật từ phản hồi, và được xếp hàng theo tài liệu để hai lệnh nhanh không dùng rev cũ.
 
-async function getJson(url) {
+const revs = { congTrinh: 0, thuVien: 0 };
+
+export function setRevs({ congTrinh, thuVien } = {}) {
+  if (Number.isFinite(congTrinh)) revs.congTrinh = congTrinh;
+  if (Number.isFinite(thuVien)) revs.thuVien = thuVien;
+}
+export function getRevs() { return { ...revs }; }
+
+export class ApiConflict extends Error {
+  constructor(message, body) {
+    super(message);
+    this.name = 'ApiConflict';
+    this.status = 409;
+    this.body = body;
+    this.revHienTai = Number.isFinite(body?.revHienTai) ? body.revHienTai : undefined;
+  }
+}
+
+const GLB_TYPE = 'model/gltf-binary';
+
+async function request(url, { method = 'GET', headers = {}, body, loiChung = 'Lỗi tải dữ liệu' } = {}) {
   let res;
   try {
-    res = await fetch(url, { headers: { Accept: 'application/json' } });
+    res = await fetch(url, { method, headers: { Accept: 'application/json', ...headers }, body });
   } catch {
     throw new Error('Không kết nối được máy chủ.');
   }
-  let body = null;
-  try { body = await res.json(); } catch { /* thân không phải JSON */ }
-  if (!res.ok) throw new Error(body?.loi || 'Lỗi tải dữ liệu');
-  if (body == null) throw new Error('Lỗi tải dữ liệu');
-  return body;
+  let data = null;
+  if (res.status !== 204) {
+    try { data = await res.json(); } catch { /* thân không phải JSON */ }
+  }
+  if (res.status === 409) throw new ApiConflict(data?.loi || 'Dữ liệu đã bị đổi ở nơi khác.', data);
+  if (!res.ok) {
+    const e = new Error(data?.loi || loiChung);
+    e.status = res.status;
+    throw e;
+  }
+  if (res.status === 204) return null;
+  if (data == null) throw new Error(loiChung);
+  return data;
 }
+
+// Xếp hàng ghi theo tài liệu. Lỗi của lệnh trước không chặn lệnh sau.
+const chains = { congTrinh: Promise.resolve(), thuVien: Promise.resolve() };
+
+/** Chạy `fn(rev)` khi tới lượt; rev đọc lúc chạy; thành công → rev lấy từ phản hồi (204 → +1). */
+function write(doc, fn) {
+  const run = chains[doc].then(async () => {
+    const rev = revs[doc];
+    const out = await fn(rev);
+    if (Number.isFinite(out?.rev)) revs[doc] = out.rev;
+    else if (out === null) revs[doc] = rev + 1;
+    return out;
+  });
+  chains[doc] = run.catch(() => {});
+  return run;
+}
+
+const J = { 'Content-Type': 'application/json' };
+const jsonBody = (obj, rev) => JSON.stringify({ ...obj, rev });
+const qs = o => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null) p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
+};
+const enc = encodeURIComponent;
 
 /** Danh sách dự án: [{ id, ten }]. */
 export function listProjects() {
-  return getJson('/api/du-an');
+  return request('/api/du-an');
 }
 
-/** Gói cảnh một dự án: { duAn, nen, lo, congTrinh, thuVien }. */
-export function getCanh(id) {
-  return getJson(`/api/du-an/${encodeURIComponent(id)}/canh`);
+/** Gói cảnh một dự án: { duAn, nen, lo, congTrinh, thuVien, revCongTrinh, revThuVien }. Nạp rev. */
+export async function getCanh(id) {
+  const d = await request(`/api/du-an/${enc(id)}/canh`);
+  setRevs({ congTrinh: d.revCongTrinh, thuVien: d.revThuVien });
+  return d;
+}
+
+// ---- Thư viện mô hình ----
+
+/** { mh, rev }. */
+export async function listModels() {
+  const d = await request('/api/mo-hinh');
+  setRevs({ thuVien: d.rev });
+  return d;
+}
+
+/** Nhập GLB mới (thân thô, không rev) → { mh, canhBao, rev }. */
+export function uploadModel(file, { ten, loai, heSo } = {}) {
+  return write('thuVien', () => request(`/api/mo-hinh${qs({ ten, loai, heSo })}`, {
+    method: 'POST', headers: { 'Content-Type': GLB_TYPE }, body: file,
+  }));
+}
+
+/** Sửa ten / loai / ghiChu → { mh, rev }. */
+export function patchModel(id, patch) {
+  return write('thuVien', rev => request(`/api/mo-hinh/${enc(id)}`, {
+    method: 'PATCH', headers: J, body: jsonBody(patch, rev),
+  }));
+}
+
+/** Thay tệp GLB (thân thô) → { mh, canhBao, rev }. */
+export function replaceModelFile(id, file, { heSo } = {}) {
+  return write('thuVien', rev => request(`/api/mo-hinh/${enc(id)}/file${qs({ rev, heSo })}`, {
+    method: 'PUT', headers: { 'Content-Type': GLB_TYPE }, body: file,
+  }));
+}
+
+/** Gửi ảnh xem trước PNG → { mh, rev }. */
+export function uploadPreview(id, blob) {
+  return write('thuVien', rev => request(`/api/mo-hinh/${enc(id)}/anh${qs({ rev })}`, {
+    method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: blob,
+  }));
+}
+
+/** Xoá mô hình → null. Còn chỗ đặt → ApiConflict (body.soCho, body.duAn) trừ khi caCho. Rev chỗ đặt có thể đã đổi: nạp lại cảnh. */
+export function deleteModel(id, { caCho = false } = {}) {
+  return write('thuVien', rev => request(`/api/mo-hinh/${enc(id)}${qs({ rev, 'ca-cho-dat': caCho ? 1 : undefined })}`, {
+    method: 'DELETE',
+  }));
+}
+
+// ---- Công trình đã đặt ----
+
+const ctUrl = duAnId => `/api/du-an/${enc(duAnId)}/cong-trinh`;
+
+/** Đặt mới → { ct, rev }. */
+export function addPlacement(duAnId, body) {
+  return write('congTrinh', rev => request(ctUrl(duAnId), { method: 'POST', headers: J, body: jsonBody(body, rev) }));
+}
+
+/** Sửa/dời → { ct, rev }. */
+export function patchPlacement(duAnId, ctId, patch) {
+  return write('congTrinh', rev => request(`${ctUrl(duAnId)}/${enc(ctId)}`, { method: 'PATCH', headers: J, body: jsonBody(patch, rev) }));
+}
+
+/** Xoá → null. */
+export function deletePlacement(duAnId, ctId) {
+  return write('congTrinh', rev => request(`${ctUrl(duAnId)}/${enc(ctId)}${qs({ rev })}`, { method: 'DELETE' }));
+}
+
+/** Nhiều việc một lần → { ket, rev }. */
+export function batchPlacements(duAnId, viec) {
+  return write('congTrinh', rev => request(`${ctUrl(duAnId)}/lo-loat`, { method: 'POST', headers: J, body: jsonBody({ viec }, rev) }));
 }
