@@ -572,7 +572,7 @@ export function planFill(canh, assets, cfg = DEFAULTS, flags = {}) {
   for (const [ma, mauTen] of Object.entries(cfg.loDacBiet || {})) {
     const lot = lots.find(l => l.ma === ma);
     if (!lot) continue;
-    if (!mauTen) { summary.chuaCoMau.push(ma); continue; }
+    if (!mauTen) { if (lotClass(ma) !== 'CC') summary.chuaCoMau.push(ma); continue; } // CC-* không mẫu → khối theo hình lô
     const a = assetBy(mauTen);
     if (!okBbox(a)) { summary.boQua.push({ ma, lyDo: `không có mẫu "${mauTen}" trong thư viện` }); continue; }
     if (placeModel(lot, a, `lo-dac-biet:${ma}`)) specialDone.add(ma);
