@@ -21,5 +21,5 @@ export function objectToPlacementPatch({ x, y, z, rotY }, proj) {
   let xoay = (-rotY / D2R) % 360;
   if (xoay < 0) xoay += 360;
   if (xoay >= 360) xoay = 0;
-  return { lon, lat, z: y, xoay };
+  return { lon, lat, z: y, xoay: xoay + 0 }; // + 0: −0 → 0
 }
