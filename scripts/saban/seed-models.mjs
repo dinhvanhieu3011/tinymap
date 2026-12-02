@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// Nạp 13 mẫu GLB trong models/ vào thư viện mô hình (spec 5.7).
+//   node scripts/saban/seed-models.mjs [--thu-muc models] [--ghi-de]      (dữ liệu: SABAN_DATA, mặc định data)
+// Danh sách tệp cố định bên dưới (KHÔNG gồm kcn_song_khoai_full / kcn_song_khoai_masterplan: bản toàn khu, không phải mẫu).
+// Tên có hậu tố cỡ lô (m) chỉ với xưởng mẫu, đọc từ extras.lot_size_m của GLB (dự phòng theo bảng MAU).
+// Gọi saveModel trực tiếp (không qua HTTP), loại cong-trinh, hệ số 1. Tệp thiếu → cảnh báo (stderr) rồi bỏ qua.
+// Chạy lại không nhân đôi: cùng bản tối ưu → cùng sha → saveModel trả Asset cũ, không ghi gì.
+// --ghi-de: với mô hình ĐÃ có trong thư viện, đặt lại tên hiển thị về tên chuẩn của script (updateDoc, tăng rev nếu có đổi);
+// không có --ghi-de thì tên đã sửa tay được giữ nguyên.
+import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { createStore } from '../../server/store.mjs';
+import { inspectGlb, saveModel } from '../../server/models.mjs';
+
+/** [tên tệp không đuôi, tên hiển thị, cỡ lô dự phòng khi GLB không có extras.lot_size_m] */
+export const MAU = [
+  ['factory_template_S', 'Xưởng mẫu S', '100 x 150'],
+  ['factory_template_M', 'Xưởng mẫu M', '150 x 200'],
+  ['factory_template_L', 'Xưởng mẫu L', '200 x 300'],
+  ['factory_template_XL', 'Xưởng mẫu XL', '300 x 400'],
+  ['factory_tamagawa', 'Nhà máy Tamagawa'],
+  ['amata_operations_office', 'Nhà điều hành Amata'],
+  ['football_pitch_7aside', 'Sân bóng đá 7 người'],
+  ['raw_water_intake_pump_station', 'Trạm bơm nước thô'],
+  ['water_supply_plant', 'Trạm cấp nước sạch'],
+  ['substation_110kv', 'Trạm biến áp 110 kV số 1'],
+  ['substation_110kv_02', 'Trạm biến áp 110 kV số 2'],
+  ['wastewater_treatment_plant', 'Trạm xử lý nước thải số 1'],
+  ['wastewater_treatment_plant_02', 'Trạm xử lý nước thải số 2'],
+];
+
+/** extras.lot_size_m ("200 x 300") trên node bất kỳ → "200×300"; không có → null. */
+function kichThuocLo(buf) {
+  const { json } = inspectGlb(buf);
+  for (const n of json.nodes ?? []) {
+    const v = n?.extras?.lot_size_m;
+    if (typeof v === 'string' && /^\s*\d+(\.\d+)?\s*[x×]\s*\d+(\.\d+)?\s*$/i.test(v)) return v.trim().replace(/\s*[x×]\s*/i, '×');
+  }
+  return null;
+}
+
+const mb = n => (n / 1048576).toFixed(2);
+const pad = (s, n) => String(s).padEnd(n);
+
+export async function seed({ thuMuc = 'models', dataRoot = 'data', ghiDe = false, out = console.log, warn = console.error } = {}) {
+  const store = createStore(dataRoot);
+  const rows = [];
+  let thieu = 0;
+  for (const [file, ten0, coLo] of MAU) {
+    let buf;
+    try {
+      buf = await fs.readFile(path.join(thuMuc, `${file}.glb`));
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      warn(`cảnh báo: thiếu ${file}.glb trong ${thuMuc} — bỏ qua`);
+      thieu++;
+      continue;
+    }
+    const kt = coLo ? (kichThuocLo(buf) ?? coLo.replace(/\s*x\s*/, '×')) : null; // chỉ xưởng mẫu có cỡ lô trong tên
+    const ten = kt ? `${ten0} (${kt} m)` : ten0;
+    let a;
+    try {
+      a = await saveModel({ store, buf, ten, loai: 'cong-trinh', heSo: 1 });
+    } catch (e) {
+      warn(`cảnh báo: ${file}.glb không nhập được (${e.message}) — bỏ qua`);
+      thieu++;
+      continue;
+    }
+    if (ghiDe && a.ten !== ten) {
+      await store.updateDoc('mo-hinh/thu-vien.json', doc => {
+        const m = (doc.mh ?? []).find(x => x?.id === a.id);
+        if (m) m.ten = ten;
+      }, { defaults: { rev: 0, mh: [] } });
+      a.ten = ten;
+    }
+    rows.push({ ten: a.ten, goc: a.dungLuong.goc, toiUu: a.dungLuong.toiUu, id: a.id });
+  }
+  const w = Math.max(10, ...rows.map(r => Array.from(r.ten).length));
+  out(`${pad('Tên', w)}  ${pad('Dung lượng (MB)', 17)}  id`);
+  for (const r of rows) out(`${pad(r.ten, w)}  ${pad(`${mb(r.goc)} → ${mb(r.toiUu)}`, 17)}  ${r.id}`);
+  const g = rows.reduce((n, r) => n + r.goc, 0);
+  const t = rows.reduce((n, r) => n + r.toiUu, 0);
+  out(`Tổng: ${rows.length}/${MAU.length} mẫu, ${mb(g)} → ${mb(t)} MB${thieu ? `, ${thieu} bị bỏ qua` : ''}`);
+  return rows;
+}
+
+function laMain() {
+  if (!process.argv[1]) return false;
+  const norm = p => {
+    let r;
+    try { r = realpathSync(p); } catch { r = path.resolve(p); }
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return norm(process.argv[1]) === norm(fileURLToPath(import.meta.url));
+}
+
+if (laMain()) {
+  const { values } = parseArgs({ options: { 'thu-muc': { type: 'string', default: 'models' }, 'ghi-de': { type: 'boolean', default: false } } });
+  seed({ thuMuc: values['thu-muc'], dataRoot: process.env.SABAN_DATA || 'data', ghiDe: values['ghi-de'] }).catch(e => {
+    console.error(`lỗi: ${e.message}`);
+    process.exit(1);
+  });
+}
