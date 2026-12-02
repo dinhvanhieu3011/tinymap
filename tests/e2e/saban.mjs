@@ -238,7 +238,7 @@ try {
       // đo khung hình 3 s ở toàn cảnh
       const fps = await page.evaluate(() => new Promise(r => { let k = 0; const t0 = performance.now(); const f = () => { k++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else r(k / ((performance.now() - t0) / 1000)); }; requestAnimationFrame(f); }));
       console.log(`  FPS toàn cảnh (SwiftShader, không đặt ngưỡng): ${fps.toFixed(1)}`);
-      await page.screenshot({ path: path.join(OUT, 'saban-songkhoai.png') });
+      await page.screenshot({ path: path.join(OUT, 'saban-songkhoai.png'), timeout: 180_000 }); // cảnh World: SwiftShader ~1 khung/s ở toàn khu
 
       // hướng Bắc/Nam đúng: bấm tâm HT-01 phải chọn HT-01
       const ht = await page.evaluate(() => {
@@ -265,7 +265,7 @@ try {
         await lookDown(page, ht.c[0], ht.c[1], Math.max(300, ht.size * 2.5));
         await settle(page);
       }
-      await page.screenshot({ path: path.join(OUT, 'saban-songkhoai-ht01.png') });
+      await page.screenshot({ path: path.join(OUT, 'saban-songkhoai-ht01.png'), timeout: 180_000 });
       await page.close();
     } finally {
       await stopServer(server);

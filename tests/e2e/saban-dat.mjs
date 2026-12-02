@@ -103,8 +103,9 @@ async function openPage(name, url, viewport = { width: 1440, height: 900 }) {
   });
   page.on('popup', p => p.close().catch(() => {}));
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, route => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
-  await page.goto(url);
-  await page.waitForFunction(() => window.saban?.ready === true, null, { timeout: 60_000 });
+  // cảnh dùng bộ dựng World (nhiều shader vá): SwiftShader biên dịch lâu ở vài khung đầu, tab thứ hai mở khi tab A đang vẽ
+  await page.goto(url, { timeout: 120_000 });
+  await page.waitForFunction(() => window.saban?.ready === true, null, { timeout: 120_000 });
   return page;
 }
 
@@ -479,7 +480,7 @@ try {
   await page.locator('#lot-card .lc-ct').first().click();
   check(await page.evaluate(() => window.saban.state.selectedCt) === ct1.id, 'bấm tên công trình trong thẻ lô → chọn');
   // Xem chi tiết → chitiet.html?du-an=&ct=
-  const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 5000 }).catch(() => null), page.locator('#pc-card .pc-btn--primary').click()]);
+  const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 30_000 }).catch(() => null), page.locator('#pc-card .pc-btn--primary').click()]);
   check(!!popup, 'Xem chi tiết mở tab mới');
   if (popup) {
     // trình nghe 'popup' trong openPage đóng nó; chỉ kiểm URL

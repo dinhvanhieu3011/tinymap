@@ -219,7 +219,10 @@ const byLot = () => (byLotCache ??= placementsByLot(state.cts));
 function getLotExtras(lotId) {
   const lot = lotById(lotId), ll = built?.localLots.find(l => l.id === lotId);
   const cts = byLot().get(lotId) || [];
-  const density = lot && ll ? densityOf(lot, ll, state.cts, state.assets, built.proj, built.footprintsInLot(lotId)) : null;
+  // nhà của bộ dựng: khảo sát luôn tính; xưởng ƯỚC TÍNH chỉ tính khi lô chưa có công trình đặt (đặt rồi thì công trình thay chỗ ước tính)
+  const placed = cts.some(ct => assetOf(ct.moHinh)?.loai === 'cong-trinh');
+  const extra = built ? built.buildingsInLot(lotId).filter(b => b.source === 'survey' || !placed).map(b => b.rings[0]) : [];
+  const density = lot && ll ? densityOf(lot, ll, state.cts, state.assets, built.proj, extra) : null;
   const cho = choDat(state.cts).filter(ct => Array.isArray(ct.lo) && ct.lo.includes(lotId));
   return { cts, density, choDat: cho };
 }
