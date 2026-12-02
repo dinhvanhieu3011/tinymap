@@ -86,6 +86,23 @@ export function packGlb(json, bin) {
   return Buffer.concat(out);
 }
 
+/**
+ * GLB thô (không qua gltf-transform) một mesh/một node: POSITION là accessor tuỳ ý `acc` (mặc định VEC3 float không
+ * bufferView — gltf-transform đệm số 0). Dùng dựng GLB thù địch: `rawGlb({ count: 3e7 })` chỉ ~300 byte.
+ */
+export function rawGlb({ count = 3, acc, extra = {}, bin = null } = {}) {
+  const json = {
+    asset: { version: '2.0' },
+    accessors: [acc ?? { componentType: 5126, type: 'VEC3', count, min: [0, 0, 0], max: [1, 1, 1] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, mode: 4 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+    ...extra,
+  };
+  return packGlb(json, bin);
+}
+
 /** Sửa JSON của GLB: `mutate(json, bin)` có thể trả bin mới (undefined = giữ, null = bỏ). */
 export function editGlb(buf, mutate) {
   const { json, bin } = splitGlb(buf);

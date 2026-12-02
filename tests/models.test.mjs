@@ -9,8 +9,11 @@ import { NodeIO, Logger } from '@gltf-transform/core';
 import { KHRMeshQuantization, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 import { createStore } from '../server/store.mjs';
-import { inspectGlb, optimizeGlb, hintLoai, saveModel, ModelError, MAX_NODES } from '../server/models.mjs';
-import { makeTiny, makeTinyNodes, makeNoMesh, toGlb, editGlb, packGlb, splitGlb, FIXTURE_DIR } from './helpers/make-glb.mjs';
+import {
+  inspectGlb, optimizeGlb, hintLoai, saveModel, ModelError, MAX_NODES, MAX_ACCESSOR_COUNT, MAX_TOTAL_ELEMENTS,
+  MAX_ZERO_ACCESSOR_BYTES, MAX_IMAGES,
+} from '../server/models.mjs';
+import { makeTiny, makeTinyNodes, makeNoMesh, toGlb, editGlb, packGlb, splitGlb, rawGlb, FIXTURE_DIR } from './helpers/make-glb.mjs';
 
 await MeshoptEncoder.ready;
 await MeshoptDecoder.ready;
@@ -116,6 +119,115 @@ test('inspectGlb: quá nhiều node → TOO_LARGE', async () => {
     j.nodes = Array.from({ length: MAX_NODES + 1 }, () => ({ ...n }));
   });
   assert.throws(() => inspectGlb(many), { code: 'TOO_LARGE' });
+});
+
+// ---- GLB thù địch: chặn trong inspectGlb, đồng bộ, trước mọi lệnh NodeIO ----
+const rejectsFast = (buf, label) => {
+  global.gc?.();
+  const rss0 = process.memoryUsage().rss;
+  const t0 = performance.now();
+  let err;
+  try { inspectGlb(buf); } catch (e) { err = e; }
+  const ms = performance.now() - t0;
+  const grow = process.memoryUsage().rss - rss0;
+  assert.ok(err instanceof ModelError && ['TOO_LARGE', 'BAD_GLB'].includes(err.code), `${label}: ${err?.code} ${err?.message}`);
+  assert.ok(ms < 100, `${label}: ${ms} ms`);
+  assert.ok(grow < 50 * 1024 * 1024, `${label}: RSS +${grow}`);
+  return err;
+};
+
+test('inspectGlb: accessor không bufferView count 3e7 / 1e9 → TOO_LARGE nhanh, không cấp phát', () => {
+  for (const count of [3e7, 3e8, 1e9]) {
+    const buf = rawGlb({ count });
+    assert.ok(buf.length < 400);
+    assert.equal(rejectsFast(buf, `count ${count}`).code, 'TOO_LARGE');
+  }
+  // dưới trần từng accessor nhưng tổng byte đệm số 0 vượt MAX_ZERO_ACCESSOR_BYTES (2 × 6e6 × 12 byte ≈ 137 MB)
+  const two = rawGlb({ count: 6e6, extra: { accessors: [
+    { componentType: 5126, type: 'VEC3', count: 6e6 }, { componentType: 5126, type: 'VEC3', count: 6e6 },
+  ], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 } }] }] } });
+  assert.ok(MAX_ZERO_ACCESSOR_BYTES < 2 * 6e6 * 12);
+  assert.equal(rejectsFast(two, 'tổng đệm số 0').code, 'TOO_LARGE');
+  assert.ok(MAX_ACCESSOR_COUNT === 2e7 && MAX_TOTAL_ELEMENTS === 5e7);
+});
+
+test('inspectGlb: accessor/bufferView/buffer sai kích thước → BAD_GLB', async () => {
+  const good = await fx('tiny.glb');
+  const cases = {
+    'count vượt view': j => { j.accessors[1].count = 1000; },
+    'count 0': j => { j.accessors[0].count = 0; },
+    'count không nguyên': j => { j.accessors[0].count = 2.5; },
+    'componentType lạ': j => { j.accessors[0].componentType = 9999; },
+    'type lạ': j => { j.accessors[0].type = 'VEC9'; },
+    'byteOffset accessor đẩy ra ngoài view': j => { j.accessors[1].byteOffset = 60; },
+    'byteStride tràn (stride lớn × count)': j => { j.bufferViews[0].byteStride = 200; },
+    'byteStride > 252': j => { j.bufferViews[0].byteStride = 256; },
+    'accessor trỏ bufferView không có': j => { j.accessors[0].bufferView = 7; },
+    'bufferView trỏ buffer không có': j => { j.bufferViews[0].buffer = 3; },
+    'buffer thứ hai không uri': j => { j.buffers.push({ byteLength: 16 }); j.bufferViews.push({ buffer: 1, byteLength: 16 }); },
+    'buffer byteLength vượt BIN': j => { j.buffers[0].byteLength = 99999; },
+    'buffer data: uri ngắn hơn byteLength': j => { j.buffers.push({ byteLength: 1000, uri: 'data:application/octet-stream;base64,AAAA' }); },
+    'sparse count > count': j => {
+      j.accessors[0].sparse = { count: 9, indices: { bufferView: 1, componentType: 5123 }, values: { bufferView: 0 } };
+    },
+    'sparse indices ra ngoài view': j => {
+      j.accessors[0].sparse = { count: 8, indices: { bufferView: 1, byteOffset: 70, componentType: 5123 }, values: { bufferView: 0 } };
+    },
+    'sparse indices kiểu float': j => {
+      j.accessors[0].sparse = { count: 1, indices: { bufferView: 1, componentType: 5126 }, values: { bufferView: 0 } };
+    },
+    'meshopt không khai extensionsUsed': j => {
+      j.bufferViews[1].extensions = { EXT_meshopt_compression: { buffer: 0, byteLength: 8, byteStride: 2, count: 36, mode: 'TRIANGLES' } };
+    },
+  };
+  for (const [label, mut] of Object.entries(cases)) {
+    const e = rejectsFast(editGlb(good, mut), label);
+    assert.equal(e.code, 'BAD_GLB', label);
+  }
+  // sparse hợp lệ vẫn qua
+  const sp = editGlb(good, j => { j.accessors[0].sparse = { count: 2, indices: { bufferView: 1, componentType: 5123 }, values: { bufferView: 0 } }; });
+  assert.equal(inspectGlb(sp).ok, true);
+});
+
+test('inspectGlb: meshopt giải nén quá lớn / quá nhiều ảnh, vật liệu, mesh → TOO_LARGE', async () => {
+  const good = await fx('tiny.glb');
+  const mo = editGlb(good, j => {
+    j.extensionsUsed = ['EXT_meshopt_compression'];
+    j.bufferViews[1].extensions = { EXT_meshopt_compression: { buffer: 0, byteLength: 8, byteStride: 256, count: 2e9, mode: 'ATTRIBUTES' } };
+  });
+  assert.equal(rejectsFast(mo, 'meshopt').code, 'TOO_LARGE');
+  const many = (k, n, v) => editGlb(good, j => { j[k] = Array.from({ length: n }, () => v); });
+  assert.equal(rejectsFast(many('images', MAX_IMAGES + 1, { uri: 'data:image/png;base64,AA' }), 'images').code, 'TOO_LARGE');
+  assert.equal(rejectsFast(many('textures', 501, {}), 'textures').code, 'TOO_LARGE');
+  assert.equal(rejectsFast(many('materials', 5001, {}), 'materials').code, 'TOO_LARGE');
+  assert.equal(rejectsFast(many('meshes', 20001, { primitives: [] }), 'meshes').code, 'TOO_LARGE');
+  // mesh hợp lệ dùng lại ở nhiều node: tổng việc theo node vượt MAX_TOTAL_ELEMENTS
+  // (accessor 1e7 phần tử float đệm số 0 = 40 MB < MAX_ZERO_ACCESSOR_BYTES; 6 node × 1e7 > 5e7)
+  const reuse = editGlb(good, j => {
+    j.accessors.push({ componentType: 5126, type: 'SCALAR', count: 1e7 });
+    j.meshes.push({ primitives: [{ attributes: { POSITION: 2 } }] });
+    j.nodes.push(...Array.from({ length: 6 }, () => ({ mesh: 1 })));
+  });
+  assert.equal(rejectsFast(reuse, 'dùng lại mesh').code, 'TOO_LARGE');
+});
+
+test('optimizeGlb: GLB thù địch bị chặn trước mọi lệnh NodeIO; GLB nhỏ hợp lệ vẫn qua', async () => {
+  const orig = NodeIO.prototype.readBinary;
+  let calls = 0;
+  NodeIO.prototype.readBinary = function (...a) { calls++; return orig.apply(this, a); };
+  try {
+    for (const count of [3e7, 1e9]) {
+      const t0 = performance.now();
+      await assert.rejects(optimizeGlb(rawGlb({ count })), { name: 'ModelError', code: 'TOO_LARGE' });
+      assert.ok(performance.now() - t0 < 100);
+    }
+    assert.equal(calls, 0);
+    const r = await optimizeGlb(await fx('tiny.glb'));
+    assert.ok(r.tris > 0);
+    assert.equal(calls, 1);
+  } finally { NodeIO.prototype.readBinary = orig; }
+  // accessor nhỏ không bufferView (đệm số 0) là glTF hợp lệ: inspectGlb cho qua
+  assert.equal(inspectGlb(rawGlb({ count: 3 })).ok, true);
 });
 
 test('optimizeGlb: đầu vào hỏng → ModelError (không treo, không ném lỗi lạ)', async () => {

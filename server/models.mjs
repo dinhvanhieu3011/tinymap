@@ -5,8 +5,34 @@ import { KHRMeshQuantization, EXTMeshoptCompression } from '@gltf-transform/exte
 import { dedup, prune, weld, meshopt } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 
-/** Chặn rẻ GLB nhiều node bất thường (DoS); giới hạn dung lượng do tầng HTTP lo. */
+// Giới hạn chặn rẻ (DoS) kiểm trong inspectGlb TRƯỚC khi nạp gltf-transform; giới hạn dung lượng tệp do tầng HTTP lo.
+// Một GLB vài trăm byte có thể khai accessor không bufferView với `count` khổng lồ (hợp lệ theo glTF: đệm số 0) —
+// gltf-transform sẽ cấp phát hết, chặn vòng lặp sự kiện và làm sập tiến trình. Mọi con số dưới đây vượt xa mẫu thật
+// (mẫu lớn nhất trong models/: 4043 accessor, ~0,84 triệu phần tử, 47 ảnh, 661 mesh).
 export const MAX_NODES = 20000;
+/** Số phần tử tối đa của MỘT accessor. */
+export const MAX_ACCESSOR_COUNT = 2e7;
+/** Tổng phần tử (Σ count mọi accessor) tối đa — cũng là trần tam giác/đỉnh sau khi đọc. */
+export const MAX_TOTAL_ELEMENTS = 5e7;
+/** Tổng byte của các accessor không có bufferView (gltf-transform đệm số 0) tối đa. */
+export const MAX_ZERO_ACCESSOR_BYTES = 64 * 1024 * 1024;
+/** Tổng byte mọi accessor sau khi giải ra (mỗi accessor là một bản sao riêng, kể cả khi chung bufferView). */
+export const MAX_ACCESSOR_BYTES = 256 * 1024 * 1024;
+/** Tổng byte giải nén EXT_meshopt_compression tối đa. */
+export const MAX_MESHOPT_BYTES = 256 * 1024 * 1024;
+/** Tổng byte ảnh nhúng qua bufferView (mỗi ảnh là một bản sao) tối đa. */
+export const MAX_IMAGE_BYTES = 256 * 1024 * 1024;
+export const MAX_IMAGES = 500;
+export const MAX_TEXTURES = 500;
+export const MAX_MATERIALS = 5000;
+export const MAX_MESHES = 20000;
+export const MAX_ACCESSORS = 200000;
+export const MAX_BUFFER_VIEWS = 200000;
+
+const COMPONENT_SIZE = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const TYPE_SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+const INDEX_COMPONENTS = new Set([5121, 5123, 5125]);
+const MESHOPT = 'EXT_meshopt_compression';
 
 const LOAI = ['cong-trinh', 'cay', 'den', 'khac'];
 const MAGIC = 0x46546c67; // 'glTF'
@@ -80,19 +106,188 @@ export function inspectGlb(buf) {
     throw new ModelError('NO_MESH', 'GLB không có mesh nào được node tham chiếu.');
   }
 
-  // bufferView phải nằm trong buffer; buffer GLB (không uri) phải nằm trong chunk BIN — gltf-transform im lặng đệm số 0 nếu thiếu.
-  const buffers = json.buffers ?? [];
-  const views = json.bufferViews ?? [];
-  if (!Array.isArray(views)) throw bad('"bufferViews" trong GLB sai cấu trúc.');
-  if (buffers[0] && buffers[0].uri === undefined && !(buffers[0].byteLength <= (bin ? bin.length : 0))) {
-    throw bad('Dữ liệu nhị phân của GLB bị cụt.');
-  }
-  for (const v of views) {
-    const buf = isObj(v) ? buffers[v.buffer] : null;
-    const end = isObj(v) ? (v.byteOffset ?? 0) + v.byteLength : NaN;
-    if (!buf || !(end <= buf.byteLength) || !(v.byteLength >= 0)) throw bad('"bufferViews" trong GLB vượt ra ngoài dữ liệu.');
-  }
+  checkLimits(json, nodes);
+  const buffers = checkBuffers(json, bin);
+  const views = checkViews(json, buffers);
+  checkAccessors(json, views);
+  checkNodeWork(json, nodes);
+  checkImages(json, views);
   return { ok: true, json, bin };
+}
+
+const tooLarge = loi => new ModelError('TOO_LARGE', loi);
+const isIdx = (v, arr) => Number.isInteger(v) && v >= 0 && v < arr.length;
+const isUint = v => Number.isSafeInteger(v) && v >= 0;
+/** Mảng tuỳ chọn của JSON glTF: thiếu → []; không phải mảng → BAD_GLB; dài quá `max` → TOO_LARGE. */
+function arr(json, k, max) {
+  const a = json[k] ?? [];
+  if (!Array.isArray(a)) throw bad(`"${k}" trong GLB sai cấu trúc.`);
+  if (max !== undefined && a.length > max) throw tooLarge(`GLB có quá nhiều ${k} (${a.length} > ${max}).`);
+  return a;
+}
+
+/** Số lượng phần tử cấp cao + số primitive tính theo node (mesh dùng chung nhiều node bị tính nhiều lần). */
+function checkLimits(json, nodes) {
+  arr(json, 'images', MAX_IMAGES);
+  arr(json, 'textures', MAX_TEXTURES);
+  arr(json, 'materials', MAX_MATERIALS);
+  const meshes = arr(json, 'meshes', MAX_MESHES);
+  arr(json, 'accessors', MAX_ACCESSORS);
+  arr(json, 'bufferViews', MAX_BUFFER_VIEWS);
+  for (const m of meshes) {
+    if (!isObj(m) || !Array.isArray(m.primitives) || !m.primitives.every(isObj)) throw bad('"meshes" trong GLB sai cấu trúc.');
+  }
+  // View nén meshopt chỉ được giải khi khai trong extensionsUsed; không khai thì gltf-transform đọc thẳng chỗ khác.
+  const used = json.extensionsUsed ?? [];
+  if ((json.bufferViews ?? []).some(v => isObj(v) && v.extensions?.[MESHOPT] !== undefined)
+    && !(Array.isArray(used) && used.includes(MESHOPT))) {
+    throw bad(`GLB dùng ${MESHOPT} nhưng không khai trong extensionsUsed.`);
+  }
+}
+
+/**
+ * Việc theo từng lần node tham chiếu mesh: getBounds/đếm tam giác duyệt mọi đỉnh của mọi node (mesh dùng chung bị
+ * duyệt lại). Σ (indices + POSITION) của các primitive theo node ≤ MAX_TOTAL_ELEMENTS. Gọi SAU checkAccessors (count đã hợp lệ).
+ */
+function checkNodeWork(json, nodes) {
+  const meshes = json.meshes ?? [];
+  const acc = json.accessors ?? [];
+  const cnt = i => (isIdx(i, acc) ? acc[i].count : 0);
+  const perMesh = meshes.map(m => m.primitives.reduce((s, p) => s + cnt(p.indices) + cnt(p.attributes?.POSITION), 0) + m.primitives.length);
+  let work = 0;
+  for (const n of nodes) {
+    if (!isObj(n) || !isIdx(n.mesh, meshes)) continue;
+    work += perMesh[n.mesh];
+    if (work > MAX_TOTAL_ELEMENTS) throw tooLarge(`GLB có quá nhiều đỉnh/tam giác tính theo node (> ${MAX_TOTAL_ELEMENTS}).`);
+  }
+}
+
+/** Độ dài byte thật của dữ liệu một data: URI (đúng cách gltf-transform giải: base64 nếu chuỗi có "base64", ngược lại utf8). */
+function dataUriLength(uri) {
+  const data = uri.split(',')[1] ?? '';
+  return Buffer.byteLength(data, uri.indexOf('base64') >= 0 ? 'base64' : 'utf8');
+}
+
+/**
+ * Mọi buffer phải có dữ liệu thật: buffer không uri chỉ được là buffers[0] (chunk BIN; byteLength ≤ độ dài chunk) hoặc
+ * buffer dự phòng của EXT_meshopt_compression (fallback: true — chỉ bufferView nén meshopt được trỏ vào);
+ * buffer data: URI phải có byteLength ≤ số byte giải ra. gltf-transform im lặng đệm số 0 / đọc lệch khi thiếu.
+ */
+function checkBuffers(json, bin) {
+  const buffers = arr(json, 'buffers');
+  return buffers.map((b, i) => {
+    if (!isUint(b.byteLength)) throw bad('"buffers" trong GLB thiếu byteLength hợp lệ.');
+    const fallback = b.uri === undefined && i > 0 && b.extensions?.[MESHOPT]?.fallback === true;
+    let real;
+    if (b.uri !== undefined) real = dataUriLength(b.uri);
+    else if (i === 0) real = bin ? bin.length : 0;
+    else if (fallback) real = b.byteLength;
+    else throw bad('GLB có buffer không có dữ liệu (chỉ buffer đầu tiên được nằm trong chunk BIN).');
+    if (b.byteLength > real) throw bad('Dữ liệu nhị phân của GLB bị cụt.');
+    return { byteLength: b.byteLength, fallback };
+  });
+}
+
+/**
+ * bufferView: nằm trọn trong buffer; byteStride (nếu có) 1–252. View nén meshopt: nguồn nằm trong buffer của nó, tổng byte
+ * giải nén ≤ MAX_MESHOPT_BYTES; độ dài dùng được của view = min(byteLength, count × byteStride của bản giải nén).
+ * Trả [{ len, stride }] để kiểm accessor.
+ */
+function checkViews(json, buffers) {
+  const views = arr(json, 'bufferViews');
+  let meshoptBytes = 0;
+  return views.map(v => {
+    const out = '"bufferViews" trong GLB vượt ra ngoài dữ liệu.';
+    if (!isObj(v) || !isIdx(v.buffer, buffers)) throw bad(out);
+    const off = v.byteOffset ?? 0;
+    if (!isUint(off) || !isUint(v.byteLength) || off + v.byteLength > buffers[v.buffer].byteLength) throw bad(out);
+    if (v.byteStride !== undefined && !(Number.isInteger(v.byteStride) && v.byteStride >= 1 && v.byteStride <= 252)) {
+      throw bad('"bufferViews" trong GLB có byteStride không hợp lệ.');
+    }
+    let len = v.byteLength;
+    const mo = v.extensions?.[MESHOPT];
+    if (mo !== undefined) {
+      const mOff = mo?.byteOffset ?? 0;
+      if (!isObj(mo) || !isIdx(mo.buffer, buffers) || !isUint(mOff) || !isUint(mo.byteLength)
+        || mOff + mo.byteLength > buffers[mo.buffer].byteLength || buffers[mo.buffer].fallback
+        || !isUint(mo.count) || !(Number.isInteger(mo.byteStride) && mo.byteStride >= 1 && mo.byteStride <= 256)) {
+        throw bad('Phần nén meshopt của GLB sai cấu trúc.');
+      }
+      meshoptBytes += mo.count * mo.byteStride;
+      if (meshoptBytes > MAX_MESHOPT_BYTES) throw tooLarge('GLB nén meshopt giải ra quá lớn.');
+      len = Math.min(len, mo.count * mo.byteStride);
+    } else if (buffers[v.buffer].fallback) {
+      throw bad('GLB trỏ vào buffer dự phòng meshopt mà không nén.');
+    }
+    return { len, stride: v.byteStride };
+  });
+}
+
+/** Phần dữ liệu [byteOffset, byteOffset + (count−1)·stride + elem) phải nằm trong view. */
+function fitsView(view, byteOffset, count, elem) {
+  const stride = view.stride || elem;
+  return isUint(byteOffset) && byteOffset + (count - 1) * stride + elem <= view.len;
+}
+
+/**
+ * Accessor: componentType/type biết; 1 ≤ count ≤ MAX_ACCESSOR_COUNT; có bufferView → dữ liệu nằm trong view (tính cả stride);
+ * không bufferView → gltf-transform cấp mảng số 0: tổng byte loại này ≤ MAX_ZERO_ACCESSOR_BYTES. sparse: 1 ≤ count ≤ accessor.count,
+ * indices/values nằm trong view của chúng. Tổng phần tử ≤ MAX_TOTAL_ELEMENTS, tổng byte giải ra ≤ MAX_ACCESSOR_BYTES.
+ */
+function checkAccessors(json, views) {
+  const accessors = arr(json, 'accessors');
+  let elements = 0;
+  let bytes = 0;
+  let zeroBytes = 0;
+  for (const a of accessors) {
+    if (!isObj(a)) throw bad('"accessors" trong GLB sai cấu trúc.');
+    const comp = COMPONENT_SIZE[a.componentType];
+    const n = TYPE_SIZE[a.type];
+    if (!comp || !n) throw bad('Accessor của GLB có componentType/type không hợp lệ.');
+    if (!Number.isSafeInteger(a.count) || a.count < 1) throw bad('Accessor của GLB có count không hợp lệ.');
+    if (a.count > MAX_ACCESSOR_COUNT) throw tooLarge(`Accessor của GLB quá lớn (${a.count} > ${MAX_ACCESSOR_COUNT} phần tử).`);
+    const elem = comp * n;
+    elements += a.count;
+    bytes += a.count * elem;
+    if (a.bufferView !== undefined) {
+      if (!isIdx(a.bufferView, views) || !fitsView(views[a.bufferView], a.byteOffset ?? 0, a.count, elem)) {
+        throw bad('Accessor của GLB vượt ra ngoài bufferView.');
+      }
+    } else {
+      zeroBytes += a.count * elem;
+      if (zeroBytes > MAX_ZERO_ACCESSOR_BYTES) throw tooLarge('GLB khai accessor rỗng (không dữ liệu) quá lớn.');
+    }
+    if (a.sparse !== undefined) {
+      const s = a.sparse;
+      if (!isObj(s) || !Number.isSafeInteger(s.count) || s.count < 1 || s.count > a.count
+        || !isObj(s.indices) || !isObj(s.values) || !INDEX_COMPONENTS.has(s.indices.componentType)) {
+        throw bad('Accessor sparse của GLB sai cấu trúc.');
+      }
+      const ic = COMPONENT_SIZE[s.indices.componentType];
+      if (!isIdx(s.indices.bufferView, views) || !fitsView(views[s.indices.bufferView], s.indices.byteOffset ?? 0, s.count, ic)
+        || !isIdx(s.values.bufferView, views) || !fitsView(views[s.values.bufferView], s.values.byteOffset ?? 0, s.count, elem)) {
+        throw bad('Accessor sparse của GLB vượt ra ngoài bufferView.');
+      }
+      elements += 2 * s.count;
+      bytes += s.count * (ic + elem);
+    }
+    if (elements > MAX_TOTAL_ELEMENTS) throw tooLarge(`GLB có quá nhiều phần tử dữ liệu (> ${MAX_TOTAL_ELEMENTS}).`);
+    if (bytes > MAX_ACCESSOR_BYTES) throw tooLarge('Dữ liệu lưới của GLB giải ra quá lớn.');
+  }
+}
+
+/** Ảnh qua bufferView: view tồn tại; mỗi ảnh là một bản sao nên tổng byte ≤ MAX_IMAGE_BYTES. Ảnh phải có bufferView hoặc uri. */
+function checkImages(json, views) {
+  let bytes = 0;
+  for (const im of arr(json, 'images')) {
+    if (im.bufferView === undefined) {
+      if (im.uri === undefined) throw bad('Ảnh trong GLB không có dữ liệu.');
+      continue;
+    }
+    if (!isIdx(im.bufferView, views)) throw bad('Ảnh trong GLB trỏ tới bufferView không có.');
+    bytes += views[im.bufferView].len;
+    if (bytes > MAX_IMAGE_BYTES) throw tooLarge('Ảnh nhúng trong GLB quá lớn.');
+  }
 }
 
 let ioPromise = null;
@@ -133,6 +328,10 @@ function countTris(doc) {
  * Tối ưu GLB: dedup, prune (giữ node lá và extras), weld, nén lưới meshopt. Tên node, số node, `extras` giữ nguyên.
  * `bbox` đo trên cảnh gốc trong hệ thế giới glTF, **theo đơn vị của chính tệp (chưa nhân heSo)**; x = rộng (X),
  * y = cao (Y), z = sâu (Z). `saveModel` nhân heSo khi dựng Asset. `sha` = SHA-256 hex của BẢN TỐI ƯU.
+ *
+ * GIỚI HẠN: đọc + tối ưu chạy TRÊN LUỒNG CHÍNH (gltf-transform/meshopt đồng bộ phần lớn) — không thể đặt đồng hồ canh giờ
+ * cho nó; một tệp lớn hợp lệ làm các yêu cầu khác chờ vài giây. Phòng thủ duy nhất là inspectGlb chặn TRƯỚC khi nạp
+ * (giới hạn accessor/buffer/ảnh/… ở đầu tệp); sau khi đọc còn chặn thêm tổng tam giác/đỉnh (MAX_TOTAL_ELEMENTS).
  */
 export async function optimizeGlb(buf) {
   inspectGlb(buf);
@@ -149,6 +348,10 @@ export async function optimizeGlb(buf) {
   if (!scene) throw new ModelError('NO_MESH', 'GLB không có cảnh (scene).');
   const nodes = root.listNodes().length;
   const tris = countTris(doc);
+  const verts = root.listAccessors().reduce((s, a) => s + a.getCount(), 0);
+  if (tris > MAX_TOTAL_ELEMENTS || verts > MAX_TOTAL_ELEMENTS) {
+    throw new ModelError('TOO_LARGE', `GLB quá lớn (${tris} tam giác, ${verts} phần tử; tối đa ${MAX_TOTAL_ELEMENTS}).`);
+  }
   const bb = getBounds(scene);
   if (![...bb.min, ...bb.max].every(Number.isFinite) || tris === 0 || Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]) <= 0) {
     throw new ModelError('NO_MESH', 'GLB không có hình học tam giác để dựng.');
