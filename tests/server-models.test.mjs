@@ -460,7 +460,16 @@ async function seedDir() {
   await fs.writeFile(path.join(dir, 'kcn_song_khoai_full.glb'), glbA); // không thuộc danh sách → không nạp
   return dir;
 }
-const runSeed = (dir, data, extra = []) => execFileP(process.execPath, [SEED, '--thu-muc', dir, ...extra], { env: { ...process.env, SABAN_DATA: data } });
+/** Cổng vừa được hệ điều hành cấp rồi đóng ngay: không có máy chủ nào ở đó (lệnh seed dò cổng này, không đụng 8080 thật). */
+const closedPort = async () => {
+  const s = http.createServer();
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const { port } = s.address();
+  await new Promise(r => s.close(r));
+  return port;
+};
+const runSeed = async (dir, data, extra = [], port) => execFileP(process.execPath, [SEED, '--thu-muc', dir, ...extra],
+  { env: { ...process.env, SABAN_DATA: data, PORT: String(port ?? await closedPort()) } });
 
 test('seed-models: thư mục 3 mẫu → 3 Asset (tên Việt, loại cong-trinh), chạy lại vẫn 3; bỏ file ngoài danh sách', async () => {
   const src = await seedDir();
@@ -522,6 +531,45 @@ test('seed-models: GLB không có extras.lot_size_m → tên xưởng mẫu khô
     await fs.rm(src, { recursive: true, force: true });
     await fs.rm(data, { recursive: true, force: true });
   }
+});
+
+test('seed-models: máy chủ đang chạy ở PORT → thoát 2, không ghi; --ca-khi-may-chu-chay → vẫn nạp (cảnh báo)', async () => {
+  const src = await seedDir();
+  const data = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-seed-data-'));
+  const srvData = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-seed-srv-'));
+  const server = createServer({ dataRoot: srvData, distRoot: srvData, log: () => {} });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  try {
+    const e = await runSeed(src, data, [], port).then(() => null, err => err);
+    assert.equal(e?.code, 2);
+    assert.match(e.stderr, /Máy chủ sa bàn đang chạy: dừng nó rồi nạp lại \(tránh ghi đè thư viện\)/);
+    await assert.rejects(fs.stat(path.join(data, 'mo-hinh')));
+    const ok = await runSeed(src, data, ['--ca-khi-may-chu-chay'], port);
+    assert.match(ok.stderr, /vẫn nạp vì có --ca-khi-may-chu-chay/);
+    assert.equal(JSON.parse(await fs.readFile(path.join(data, 'mo-hinh', 'thu-vien.json'), 'utf8')).mh.length, 3);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(r => server.close(r));
+    for (const d of [src, data, srvData]) await fs.rm(d, { recursive: true, force: true });
+  }
+});
+
+test('seed-models chanKhiMayChuChay / mayChuDangChay: fetch giả — trả lời → 2, lỗi/hết giờ → null, không ném', async () => {
+  const { chanKhiMayChuChay, mayChuDangChay, urlDo } = await import('../scripts/saban/seed-models.mjs');
+  const warns = [];
+  const up = async () => ({ status: 200, body: null });
+  const down = async () => { throw new TypeError('fetch failed'); };
+  const hang = (url, { signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(signal.reason)));
+  assert.equal(await chanKhiMayChuChay({ env: {}, fetchImpl: up, warn: m => warns.push(m) }), 2);
+  assert.match(warns.at(-1), /Máy chủ sa bàn đang chạy/);
+  assert.equal(await chanKhiMayChuChay({ env: {}, fetchImpl: down, warn: m => warns.push(m) }), null);
+  assert.equal(await chanKhiMayChuChay({ env: {}, caKhiMayChuChay: true, fetchImpl: up, warn: m => warns.push(m) }), null);
+  const t0 = Date.now();
+  assert.equal(await mayChuDangChay({ url: 'http://127.0.0.1:1/', timeoutMs: 50, fetchImpl: hang }), false);
+  assert.ok(Date.now() - t0 < 2000);
+  assert.equal(urlDo({}), 'http://127.0.0.1:8080/api/du-an');
+  assert.equal(urlDo({ PORT: '9000' }), 'http://127.0.0.1:9000/api/du-an');
 });
 
 test('seed-models mã thoát: thư mục rỗng → 1; một tệp tốt + thiếu còn lại → 0; có tệp hỏng → 1 (tệp tốt vẫn được nạp)', async () => {

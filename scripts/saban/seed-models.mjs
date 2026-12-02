@@ -8,6 +8,8 @@
 // Chạy lại không nhân đôi: cùng bản tối ưu → cùng sha → saveModel trả Asset cũ, không ghi gì.
 // --ghi-de: với mô hình ĐÃ có trong thư viện, đặt lại tên hiển thị về tên chuẩn của script (updateDoc, tăng rev nếu có đổi);
 // không có --ghi-de thì tên đã sửa tay được giữ nguyên.
+// Chạy khi máy chủ ĐANG DỪNG: script và máy chủ có hàng đợi ghi riêng, ghi thư viện song song sẽ đè nhau. Trước khi nạp,
+// script dò GET http://127.0.0.1:<PORT|8080>/api/du-an (500 ms); có trả lời → báo và thoát mã 2 (trừ khi --ca-khi-may-chu-chay).
 import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -41,6 +43,36 @@ function kichThuocLo(buf) {
     if (typeof v === 'string' && /^\s*\d+(\.\d+)?\s*[x×]\s*\d+(\.\d+)?\s*$/i.test(v)) return v.trim().replace(/\s*[x×]\s*/i, '×');
   }
   return null;
+}
+
+/**
+ * Máy chủ sa bàn có đang chạy ở `url` không (GET /api/du-an trả lời trong `timeoutMs`)? Không bao giờ ném.
+ * Máy chủ và script mỗi bên có hàng đợi ghi riêng: ghi thư viện song song sẽ đè nhau.
+ */
+export async function mayChuDangChay({ url, timeoutMs = 500, fetchImpl = globalThis.fetch } = {}) {
+  try {
+    const r = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+    await r.body?.cancel?.().catch(() => {});
+    return true; // có máy trả lời HTTP (mã gì cũng được) ở cổng đó
+  } catch {
+    return false;
+  }
+}
+
+/** URL dò máy chủ theo PORT (mặc định 8080). */
+export const urlDo = (env = process.env) => `http://127.0.0.1:${String(env.PORT ?? '').trim() || 8080}/api/du-an`;
+
+/**
+ * Chặn nạp khi máy chủ đang chạy (trừ khi `caKhiMayChuChay`). Trả mã thoát (2) khi phải dừng, null khi được chạy tiếp.
+ */
+export async function chanKhiMayChuChay({ caKhiMayChuChay = false, env = process.env, fetchImpl, warn = console.error } = {}) {
+  if (!(await mayChuDangChay({ url: urlDo(env), fetchImpl }))) return null;
+  if (caKhiMayChuChay) {
+    warn('cảnh báo: máy chủ sa bàn đang chạy — vẫn nạp vì có --ca-khi-may-chu-chay (có thể ghi đè thay đổi thư viện đang diễn ra)');
+    return null;
+  }
+  warn('Máy chủ sa bàn đang chạy: dừng nó rồi nạp lại (tránh ghi đè thư viện). Thêm --ca-khi-may-chu-chay để vẫn chạy.');
+  return 2;
 }
 
 const mb = n => (n / 1048576).toFixed(2);
@@ -104,8 +136,13 @@ function laMain() {
 }
 
 if (laMain()) {
-  const { values } = parseArgs({ options: { 'thu-muc': { type: 'string', default: 'models' }, 'ghi-de': { type: 'boolean', default: false } } });
-  seed({ thuMuc: values['thu-muc'], dataRoot: process.env.SABAN_DATA || 'data', ghiDe: values['ghi-de'] }).then(({ rows, loi }) => {
+  const { values } = parseArgs({ options: {
+    'thu-muc': { type: 'string', default: 'models' }, 'ghi-de': { type: 'boolean', default: false },
+    'ca-khi-may-chu-chay': { type: 'boolean', default: false },
+  } });
+  chanKhiMayChuChay({ caKhiMayChuChay: values['ca-khi-may-chu-chay'] }).then(async code => {
+    if (code != null) process.exit(code);
+    const { rows, loi } = await seed({ thuMuc: values['thu-muc'], dataRoot: process.env.SABAN_DATA || 'data', ghiDe: values['ghi-de'] });
     if (!rows.length || loi) process.exit(1);
   }).catch(e => {
     console.error(`lỗi: ${e.message}`);

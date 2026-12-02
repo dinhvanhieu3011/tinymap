@@ -2,7 +2,8 @@
 // Nhập lớp quy hoạch → data/du-an/<id>/ (spec 5.3).
 //   PGURL=postgres://… node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json
 //   node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json --shp <thư mục>
-// Thêm --ghi-de để thay dự án đã có (thư mục cũ đổi tên thành <id>.bak-<YYYYMMDD-HHmmss>).
+// Thêm --ghi-de để thay dự án đã có (thư mục cũ đổi tên thành <id>.bak-<YYYYMMDD-HHmmss>). --ghi-de GIỮ công trình đặt sẵn
+// (cong-trinh.json + nhat-ky.jsonl chép nguyên byte sang bản mới); thêm --bo-cong-trinh để bỏ chúng (chỉ còn trong .bak).
 import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -29,9 +30,38 @@ async function xoaTamCu(duAnDir, id) {
   }
 }
 
+/** Tệp của người dùng trong thư mục dự án (không do lệnh nhập sinh ra) được mang sang khi --ghi-de. */
+export const TEP_GIU = ['cong-trinh.json', 'nhat-ky.jsonl'];
+
+/**
+ * Chép TEP_GIU (có thì chép, nguyên byte) từ thư mục cũ sang thư mục tạm. Trả { soCt, tep }.
+ * cong-trinh.json hỏng → vẫn chép, cảnh báo (soCt = 0). Lỗi chép → ném (lệnh nhập dừng, bản cũ giữ nguyên).
+ */
+async function chepCongTrinh(cu, tam, copyFile, warn) {
+  const tep = [];
+  let soCt = 0;
+  for (const name of TEP_GIU) {
+    const from = path.join(cu, name);
+    const co = await fs.stat(from).then(s => s.isFile(), () => false);
+    if (!co) continue;
+    if (name === 'cong-trinh.json') {
+      try {
+        const doc = JSON.parse(await fs.readFile(from, 'utf8'));
+        if (!Array.isArray(doc?.ct)) throw new Error('ct không phải mảng');
+        soCt = doc.ct.length;
+      } catch (e) {
+        warn(`cong-trinh.json cũ bị hỏng (${e.message}) — vẫn chép sang nguyên trạng; máy chủ sẽ báo lỗi dữ liệu cho tới khi sửa tay`);
+      }
+    }
+    await copyFile(from, path.join(tam, name));
+    tep.push(name);
+  }
+  return { soCt, tep };
+}
+
 const ngay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-/** deps.createStore: để thử lỗi ghi giữa chừng; deps.rename: để thử lỗi đổi tên (mặc định fs.rename). */
+/** deps.createStore: để thử lỗi ghi giữa chừng; deps.rename: để thử lỗi đổi tên (mặc định fs.rename); deps.copyFile: lỗi chép. */
 export async function chay(argv, env = process.env, out = console, deps = {}) {
   let v;
   try {
@@ -39,12 +69,14 @@ export async function chay(argv, env = process.env, out = console, deps = {}) {
       args: argv,
       options: {
         'du-an': { type: 'string' }, 'cau-hinh': { type: 'string' }, shp: { type: 'string' }, 'ghi-de': { type: 'boolean', default: false },
+        'bo-cong-trinh': { type: 'boolean', default: false },
       },
       strict: true,
     }));
   } catch (e) {
-    throw new Loi(`${e.message}\ncách dùng: node scripts/saban/import.mjs --du-an <id> --cau-hinh <file> [--shp <thư mục>] [--ghi-de]`);
+    throw new Loi(`${e.message}\ncách dùng: node scripts/saban/import.mjs --du-an <id> --cau-hinh <file> [--shp <thư mục>] [--ghi-de [--bo-cong-trinh]]`);
   }
+  if (v['bo-cong-trinh'] && !v['ghi-de']) throw new Loi('--bo-cong-trinh chỉ dùng kèm --ghi-de');
   const id = v['du-an'];
   if (!id || !ID_RE.test(id)) throw new Loi(`--du-an thiếu hoặc không hợp lệ (a-z, 0-9, gạch ngang): ${id ?? ''}`);
   if (!v['cau-hinh']) throw new Loi('thiếu --cau-hinh <file>');
@@ -77,8 +109,13 @@ export async function chay(argv, env = process.env, out = console, deps = {}) {
   const tmpDir = path.join(duAnDir, tmpName);
   let bak = null;
   let mat = null; // bản cũ nằm ở .bak mà không trả về được
+  const giuCongTrinh = coSan && !v['bo-cong-trinh'];
+  let giu = null; // { soCt, tep: [tên tệp đã chép] }
   try {
     for (const [name, value] of Object.entries(files)) await store.writeJson(path.join('du-an', tmpName, name), value);
+    // --ghi-de: chép NGUYÊN BYTE công trình đặt sẵn + nhật ký sang thư mục tạm TRƯỚC khi đổi chỗ (lỗi → bản cũ giữ nguyên).
+    // id lô cũ không còn: máy chủ lọc ở lần ghi kế tiếp; chỗ đặt có lo: [] vẫn hợp lệ.
+    if (giuCongTrinh) giu = await chepCongTrinh(dir, tmpDir, deps.copyFile ?? fs.copyFile, warn);
     if (coSan) {
       bak = `${dir}.bak-${stamp()}`;
       await rename(dir, bak);
@@ -102,6 +139,13 @@ export async function chay(argv, env = process.env, out = console, deps = {}) {
 
   out.log(`Đã nhập "${id}" → ${dir}`);
   if (bak) out.log(`Bản cũ: ${bak}`);
+  if (coSan) {
+    if (giuCongTrinh) out.log(`Giữ lại ${giu.soCt} công trình đặt sẵn`);
+    else out.log(`Bỏ công trình đặt sẵn (--bo-cong-trinh); bản cũ còn trong ${bak}`);
+    // nhật ký là phụ: lỗi ghi không làm hỏng lần nhập đã xong
+    const line = JSON.stringify({ t: new Date().toISOString(), lenh: 'nhap-lai', du_lieu: { giuCongTrinh } }) + '\n';
+    await fs.appendFile(path.join(dir, 'nhat-ky.jsonl'), line).catch(e => warn(`không ghi được nhật ký: ${e.message}`));
+  }
   out.log(`  ${stats.lo} lô (${stats.coMa} có mã, ${stats.tuSinhMa} tự sinh mã)`);
   out.log(`  ${stats.duongCoBeRong} đường có bề rộng`);
   out.log(`  ${stats.nuoc} mặt nước`);

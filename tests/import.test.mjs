@@ -566,6 +566,89 @@ test('--ghi-de: tmp → dir lỗi VÀ trả bản cũ lỗi → báo đường d
   assert.equal(names.length, 1); // chỉ còn .bak
 });
 
+// ---- --ghi-de giữ công trình đặt sẵn ----
+const CT_DOC = JSON.stringify({ rev: 7, ct: [{ id: 'ct-1', moHinh: 'mh-a', lon: 105, lat: 20, lo: ['L1'] }, { id: 'ct-2', moHinh: 'mh-b', lon: 105, lat: 20, lo: [] }] }, null, 2);
+const LOG = '{"t":"2026-01-01T00:00:00.000Z","lenh":"ct.them","du_lieu":{"id":"ct-1"}}\n';
+const logLines = (dir) => fs.readFileSync(path.join(dir, 'nhat-ky.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+async function withPlacements() {
+  const s = setup();
+  const args = ['--du-an', 'thu', '--cau-hinh', s.cfg, '--shp', s.shp];
+  await chay(args, { SABAN_DATA: s.data }, quiet);
+  const dir = path.join(s.data, 'du-an', 'thu');
+  fs.writeFileSync(path.join(dir, 'cong-trinh.json'), CT_DOC);
+  fs.writeFileSync(path.join(dir, 'nhat-ky.jsonl'), LOG);
+  return { ...s, args, dir };
+}
+const capture = () => { const lines = []; return { lines, log: m => lines.push(m), warn: m => lines.push(m) }; };
+
+test('--ghi-de: giữ cong-trinh.json nguyên byte (rev không đổi) + nhật ký, thêm dòng nhap-lai, báo "Giữ lại 2"', async () => {
+  const { args, data, dir } = await withPlacements();
+  const out = capture();
+  await chay([...args, '--ghi-de'], { SABAN_DATA: data }, out);
+  assert.equal(fs.readFileSync(path.join(dir, 'cong-trinh.json'), 'utf8'), CT_DOC);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cong-trinh.json'), 'utf8')).rev, 7);
+  const log = logLines(dir);
+  assert.equal(log.length, 2);
+  assert.deepEqual(log[0], JSON.parse(LOG));
+  assert.equal(log[1].lenh, 'nhap-lai');
+  assert.deepEqual(log[1].du_lieu, { giuCongTrinh: true });
+  assert.ok(!Number.isNaN(Date.parse(log[1].t)));
+  assert.ok(out.lines.some(l => l === 'Giữ lại 2 công trình đặt sẵn'), out.lines.join('|'));
+  // máy chủ đọc được: lô lạ bị lọc ở lần ghi sau, đọc thì vẫn trả nguyên
+  const canh = await createStore(data).readCanh('thu');
+  assert.equal(canh.congTrinh.length, 2);
+  assert.equal(canh.revCongTrinh, 7);
+  // bản .bak vẫn có bản gốc
+  const bak = fs.readdirSync(path.join(data, 'du-an')).find(n => n.startsWith('thu.bak-'));
+  assert.equal(fs.readFileSync(path.join(data, 'du-an', bak, 'cong-trinh.json'), 'utf8'), CT_DOC);
+});
+
+test('--ghi-de --bo-cong-trinh: bỏ công trình (chỉ còn trong .bak), nhật ký mới chỉ có dòng nhap-lai', async () => {
+  const { args, data, dir } = await withPlacements();
+  const out = capture();
+  await chay([...args, '--ghi-de', '--bo-cong-trinh'], { SABAN_DATA: data }, out);
+  assert.equal(fs.existsSync(path.join(dir, 'cong-trinh.json')), false);
+  const log = logLines(dir);
+  assert.equal(log.length, 1);
+  assert.deepEqual([log[0].lenh, log[0].du_lieu], ['nhap-lai', { giuCongTrinh: false }]);
+  const bak = fs.readdirSync(path.join(data, 'du-an')).find(n => n.startsWith('thu.bak-'));
+  assert.equal(fs.readFileSync(path.join(data, 'du-an', bak, 'cong-trinh.json'), 'utf8'), CT_DOC);
+  assert.equal(fs.readFileSync(path.join(data, 'du-an', bak, 'nhat-ky.jsonl'), 'utf8'), LOG);
+  assert.equal((await createStore(data).readCanh('thu')).congTrinh.length, 0);
+  // --bo-cong-trinh không kèm --ghi-de → lỗi
+  await assert.rejects(() => chay([...args, '--bo-cong-trinh'], { SABAN_DATA: data }, quiet), /chỉ dùng kèm --ghi-de/);
+});
+
+test('nhập lần đầu (không thư mục cũ) với --ghi-de: không có cong-trinh/nhật ký, không báo giữ', async () => {
+  const { cfg, data, shp } = setup();
+  const out = capture();
+  await chay(['--du-an', 'thu', '--cau-hinh', cfg, '--shp', shp, '--ghi-de'], { SABAN_DATA: data }, out);
+  const dir = path.join(data, 'du-an', 'thu');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['du-an.json', 'lo-goc.json', 'lo.json', 'nen.json']);
+  assert.ok(!out.lines.some(l => /Giữ lại/.test(l)));
+});
+
+test('--ghi-de: cong-trinh.json cũ hỏng → vẫn chép nguyên byte, có cảnh báo', async () => {
+  const { args, data, dir } = await withPlacements();
+  fs.writeFileSync(path.join(dir, 'cong-trinh.json'), '{hỏng');
+  const out = capture();
+  await chay([...args, '--ghi-de'], { SABAN_DATA: data }, out);
+  assert.equal(fs.readFileSync(path.join(dir, 'cong-trinh.json'), 'utf8'), '{hỏng');
+  assert.ok(out.lines.some(l => /cảnh báo: cong-trinh.json cũ bị hỏng/.test(l)), out.lines.join('|'));
+});
+
+test('--ghi-de: chép công trình lỗi → dự án cũ nguyên vẹn (kể cả cong-trinh/nhật ký), không .bak, không tmp', async () => {
+  const { args, data, dir } = await withPlacements();
+  const before = listTree(dir);
+  const copyFile = async (from, to) => {
+    if (path.basename(from) === 'nhat-ky.jsonl') throw new Error('đĩa đầy (giả) khi chép');
+    return fs.promises.copyFile(from, to);
+  };
+  await assert.rejects(() => chay([...args, '--ghi-de'], { SABAN_DATA: data }, quiet, { copyFile }), /thất bại.*giữ nguyên/);
+  assert.deepEqual(listTree(dir), before);
+  assert.deepEqual(fs.readdirSync(path.join(data, 'du-an')), ['thu']);
+});
+
 test('nhập xoá thư mục tạm sót lại của CÙNG id (mọi pid), không đụng id khác', async () => {
   const { cfg, data, shp } = setup();
   const du = path.join(data, 'du-an');
