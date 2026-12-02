@@ -156,7 +156,8 @@ data/
     lo-goc.json        Lot[] lúc nhập — không bao giờ sửa
     lo.json            { rev, lo: Lot[] }        — lô hiện hành
     cong-trinh.json    { rev, ct: Placement[] }
-    nhat-ky.jsonl      mỗi dòng một lệnh đã áp: { t, lenh, du_lieu, truoc }   (đủ để lần lại tay)
+    nhat-ky.jsonl      mỗi dòng một lệnh đã áp: { t, lenh, du_lieu[, truoc] } — lenh: ct.them | ct.sua (id, khoá đã đổi)
+                       | ct.xoa | ct.loat | ct.xoa-hang-loat (xoá mô hình kèm chỗ đặt; `truoc` = các chỗ đặt bị gỡ)
   mo-hinh/
     thu-vien.json      { rev, mh: Asset[] }      — thư viện dùng chung mọi dự án
     <sha256>.glb       bản đã tối ưu (tên theo băm → cache "immutable")
@@ -176,10 +177,11 @@ Lot {
   nguonHang,                // số hàng 1-based trong nguồn (luôn có). id lô 'nhap' = lo-<gid> (PostGIS) | lo-<số hàng> (shp)
 }
 Asset {
-  id, ten, loai,            // loai: 'cong-trinh' | 'cay' | 'den' | 'khac'
-  file, anh,                // '<sha>.glb', '<sha>.png'
-  bbox: {x,y,z},            // mét
-  dungLuong: { goc, toiUu },
+  id, ten, loai,            // id 'mh-<8+ ký tự đầu sha>'; loai: 'cong-trinh' | 'cay' | 'den' | 'khac'
+  file, anh,                // '<sha>.glb' (bản tối ưu), '<sha>.png' | null (trình duyệt dựng rồi PUT /anh)
+  bbox: {x,y,z, min:[x,y,z], max:[x,y,z]},  // mét, ĐÃ nhân heSo, hệ glTF (Y lên, −Z = Bắc)
+  heSo,                     // 0.001 | 0.01 | 1 — byte trên đĩa chưa nhân, trình duyệt nhân lúc dựng
+  dungLuong: { goc, toiUu }, nodes, tris,
   ngayNhap, ghiChu,
 }
 Placement {
@@ -206,56 +208,75 @@ Hiển thị VN2000 theo `crs`; thiếu thì mặc định VN2000 KTT 107°45' m
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
 | GET | `/api/du-an` | danh sách dự án |
-| GET | `/api/du-an/:id/canh` | một gói: du-an + nen + lo + cong-trinh + thư viện (toàn KCN ~ vài MB) |
+| GET | `/api/du-an/:id/canh` | một gói `{ duAn, nen, lo, congTrinh, thuVien, revCongTrinh, revThuVien }` (nén gzip) |
 | GET | `/api/du-an/:id/lo-goc` | lô gốc (cho khôi phục) |
-| POST | `/api/mo-hinh` | thân = byte GLB, `?ten=&loai=` → tối ưu, lưu, trả Asset |
-| PATCH | `/api/mo-hinh/:id` | đổi tên/loại/ghi chú |
-| PUT | `/api/mo-hinh/:id/file` | thay file (giữ id) |
-| DELETE | `/api/mo-hinh/:id` | xoá; 409 nếu đang được đặt, kèm số chỗ, trừ khi `?ca-cho-dat=1` |
-| POST | `/api/du-an/:id/cong-trinh` | đặt mới |
-| PATCH | `/api/du-an/:id/cong-trinh/:ct` | dời/xoay/sửa |
-| DELETE | `/api/du-an/:id/cong-trinh/:ct` | xoá |
-| POST | `/api/du-an/:id/lo/doi` | **một lệnh nguyên tử** cho ghép/chia/khôi phục: `{ xoa:[lotId], them:[Lot], choDat:[ctId], rev }` |
-| PATCH | `/api/du-an/:id/lo/:lo` | sửa mã/chỉ tiêu |
+| GET | `/api/mo-hinh` | `{ mh, rev }` |
+| POST | `/api/mo-hinh?ten=&loai=&heSo=` | thân = byte GLB (`model/gltf-binary`), **không cần rev** → tối ưu, lưu → 201 `{ mh, canhBao, rev }`; cùng bản tối ưu đã có → trả Asset cũ, không ghi |
+| PATCH | `/api/mo-hinh/:id` | `{ ten?, loai?, ghiChu?, rev }` → `{ mh, rev }` |
+| PUT | `/api/mo-hinh/:id/file?rev=&heSo=` | thay file, giữ id (thiếu heSo = giữ hệ số cũ); file đã thuộc mô hình khác → 409 `{ loi, trungVoi }`; bản tối ưu đổi → `anh = null` |
+| PUT | `/api/mo-hinh/:id/anh?rev=` | thân PNG ≤ 2 MB → `{ mh, rev }` |
+| DELETE | `/api/mo-hinh/:id?rev=[&ca-cho-dat=1]` | 204; còn chỗ đặt ở bất kỳ dự án nào → 409 `{ loi, soCho, duAn:[{ id, soCho }] }` trừ khi `ca-cho-dat=1` (gỡ chỗ đặt trước, có nhật ký) |
+| POST | `/api/du-an/:id/cong-trinh` | `{ moHinh, lon, lat, z?, xoay?, tiLe?, ten?, lo?, thuocTinh?, trangThai?, rev }` → 201 `{ ct, rev }` |
+| PATCH | `/api/du-an/:id/cong-trinh/:ct` | khoá `ten, lon, lat, z, xoay, tiLe, lo, thuocTinh, trangThai` + `rev` → `{ ct, rev }` |
+| DELETE | `/api/du-an/:id/cong-trinh/:ct?rev=` | 204 |
+| POST | `/api/du-an/:id/cong-trinh/lo-loat` | `{ viec:[{ op:'them'\|'sua'\|'xoa', … }], rev }` — nguyên tử, ≤ 500 việc → `{ ket, rev }` |
+| POST | `/api/du-an/:id/lo/doi` | (đợt 4) **một lệnh nguyên tử** cho ghép/chia/khôi phục: `{ xoa:[lotId], them:[Lot], choDat:[ctId], rev }` |
+| PATCH | `/api/du-an/:id/lo/:lo` | (đợt 4) sửa mã/chỉ tiêu |
 | GET | `/files/mo-hinh/<sha>.(glb\|png)` | tĩnh, `Cache-Control: immutable` |
 
+- **Rev**: mỗi tài liệu có `rev` riêng — `cong-trinh.json` của từng dự án (thiếu tệp = rev 0) và `thu-vien.json` dùng chung.
+  Lệnh ghi gửi rev đang giữ (thân JSON hoặc `?rev=`); khác rev trên đĩa → 409 `{ loi, revHienTai }`, không ghi gì; thành công
+  → rev + 1 và trả rev mới. Riêng `POST /api/mo-hinh` không nhận rev; trình duyệt chỉ nhận rev phản hồi khi đúng rev đang giữ + 1
+  (lệch hơn = có người ghi xen giữa → giữ rev cũ để lệnh sau 409 và nạp lại). Hai loại 409 không có `revHienTai` (`soCho`,
+  `trungVoi`) là lỗi nghiệp vụ, bảng thư viện tự xử lý tại chỗ.
+- Trình duyệt (`src/saban/api.js`) xếp hàng ghi theo tài liệu (lệnh sau dùng rev mới của lệnh trước), hết giờ chờ 30 s (JSON) /
+  120 s (thân GLB/PNG). 409 có `revHienTai` → băng "Có người vừa sửa — đã tải lại dữ liệu", chờ hàng ghi rỗi (`flushWrites`) rồi `GET /canh`.
+- `lo` do trình duyệt tính và gửi; máy chủ chỉ giữ id có trong `lo.json` của dự án.
+- Mọi lệnh ghi công trình thêm một dòng vào `nhat-ky.jsonl` của dự án.
 - Hình học ghép/chia tính ở trình duyệt (`lots.js`, cần để xem trước); máy chủ chỉ kiểm tra hợp lệ cơ bản và áp nguyên tử.
-- Mỗi lệnh ghi kèm `rev`; `rev` cũ hơn bản trên đĩa → 409, trình duyệt tải lại và báo "có người vừa sửa". Đủ cho
-  vài người dùng cùng lúc không đăng nhập; không có đồng bộ trực tiếp.
-- Giới hạn tải lên: 200 MB/file (đổi bằng biến môi trường).
+- Giới hạn tải lên: 200 MB/file (`SABAN_MAX_UPLOAD_MB`). GLB hỏng / tham chiếu `uri` ngoài / không có mesh / quá lớn → 422 `{ loi, ma }`.
 
 ### 5.6 Sa bàn, lớp, đặt công trình
 
 - Nạp: một lần `GET /canh`, dựng nền (builders có sẵn) + lô (mảng phẳng màu theo loại đất — bảng màu `mauLoaiDat` trong cấu hình nhập; hiện là bảng tạm, chờ đối chiếu `cms.land_type.color_hex`; viền, nhãn mã) + GLB đã đặt.
-- **Lớp:** Lô / Công trình / Cây / Đèn / Khác — bật/tắt, khoá. Cùng asset ở lớp Cây/Đèn vẽ bằng `InstancedMesh`.
-- **Đặt từng cái một:** kéo thẻ thư viện thả xuống sa bàn (đáy chạm đất, tâm bbox tại điểm thả). Giữ mẫu đang chọn →
-  mỗi lần bấm thêm một cái (Esc thoát). Ctrl+D nhân bản cái đang chọn.
-- Chọn → `TransformControls`: dời, xoay trục đứng, nâng hạ. Phím `G` dời, `R` xoay, `Del` xoá (hỏi lại), `Esc` bỏ chọn.
-- Bảng số: VN2000 X/Y, cao độ, góc xoay, tỉ lệ. Tuỳ chọn xoay song song cạnh lô gần nhất.
-- **Lô ↔ công trình:** lô giao với đáy (bbox xoay) của GLB, bỏ phần giao < 5% diện tích đáy. Ngoài mọi lô → "Ngoài lô".
-- **Bảng lô** (bấm vùng lô): mã, loại đất, diện tích (tính từ hình), chỉ tiêu; mật độ thực = tổng đáy lớp Công trình / diện tích lô
-  (ghi "ước tính theo khối bao"), quá chỉ tiêu thì cảnh báo, không chặn; danh sách công trình; mục "Chờ đặt lại";
-  nút Ghép / Chia / Khôi phục gốc. Mặc định lọc lô xây dựng (CN, DV, HTKT); bỏ lọc để thấy tất cả.
-- **Thẻ công trình** (bấm công trình): tên, ảnh, lô, loại, file, thuộc tính. Nút **Xem chi tiết** (tab mới) và **Sửa vị trí**.
+- **Bố cục**: bảng bên hai tab **Lô | Thư viện**; thẻ lô dưới bảng; thẻ công trình nổi góc phải cảnh. Màn < 720 px: bảng thành
+  ngăn kéo, hai thẻ là tấm đáy và chỉ hiện thẻ của lần chọn gần nhất.
+- **Lớp:** Công trình / Cây / Đèn / Khác — bật/tắt, khoá (thanh lớp trong tab Thư viện, nhớ theo phiên). Ẩn lớp của công trình
+  đang chọn thì bỏ chọn. Cây/Đèn cùng mẫu từ 20 chỗ trở lên vẽ bằng `InstancedMesh`; mọi chỗ đặt cùng mẫu dùng chung hình học.
+- **Đặt từng cái một:** bấm thẻ thư viện → chế độ đặt (bóng mờ theo con trỏ, thanh "Đặt mẫu: …" có ✕); mỗi lần bấm xuống sa
+  bàn thêm một cái, **gốc mẫu (góc tây-nam) tại điểm bấm** (không phải tâm bbox), đáy chạm đất (`z = 0`, nâng theo `bbox.min.y`).
+  Esc thoát. Kéo thẻ thả xuống sa bàn: chưa làm. Ctrl+D nhân bản cái đang chọn, lệch 10 m về Đông.
+- Chọn → `TransformControls`: dời trên mặt ngang (Shift mở trục đứng), xoay trục đứng. Phím `G` dời, `R` xoay, `Del` mở hỏi
+  xoá trong thẻ, `Esc` bỏ chọn. Phím tắt bỏ qua khi đang gõ chữ hoặc tiêu điểm nằm trong bảng bên/thẻ (`[data-no-shortcuts]`).
+  Thả tay nắm mà không đổi thật (ngưỡng 1e-9° lon/lat, 1e-6 m z, 1e-6° xoay) thì không ghi; `xoay` làm tròn 1e-6°, `z` chặn ±10 km.
+  Ghi lỗi (không phải 409) → công trình về chỗ máy chủ đã lưu. 409 khi đặt mới: cú bấm đó bị bỏ (có báo), thoát chế độ đặt.
+- Bảng số: **VN2000 (giả định)** KTT 107°45′ múi 3° — Đông (E) / Bắc (N), kinh/vĩ độ, cao độ, góc xoay, tỉ lệ. Tuỳ chọn xoay song
+  song cạnh lô gần nhất (≤ 30 m).
+- **Lô ↔ công trình:** lô giao với đáy (bbox xoay) của GLB, bỏ phần giao < 5% diện tích đáy; tính ở trình duyệt khi đặt/dời/xoay
+  và gửi kèm. Ngoài mọi lô → `lo: []`, hiện ở mục "Ngoài lô" của tab Lô.
+- **Bảng lô** (bấm vùng lô): mã, loại đất, diện tích (tính từ hình), chỉ tiêu; mật độ thực = hợp đáy lớp Công trình nằm trong lô / diện tích lô
+  (ghi "ước tính theo khối bao"), quá chỉ tiêu thì cảnh báo, không chặn; danh sách công trình (bấm để chọn); mục "Chờ đặt lại";
+  nút Ghép / Chia / Khôi phục gốc (đợt 4). Mặc định lọc lô xây dựng (CN, DV, HTKT); bỏ lọc để thấy tất cả.
+- **Thẻ công trình** (bấm công trình): tên (sửa được), ảnh, loại, file, lô, bảng số, thuộc tính tự do. Nút **Xem chi tiết**
+  (tab mới `chitiet.html?du-an=&ct=`, đợt 3), **Nhân bản**, **Xoá** (xác nhận tại chỗ).
 
 ### 5.7 Thư viện GLB
 
-- Bảng bên: lưới thẻ có ảnh, tên, loại, dung lượng (gốc → tối ưu), số chỗ đang đặt. Lọc theo loại, tìm theo tên.
+- Bảng bên (tab Thư viện): lưới thẻ có ảnh, tên, loại, dung lượng (gốc → tối ưu), số chỗ đang đặt. Lọc theo loại, tìm theo tên.
 - Nhập: kéo thả/chọn nhiều `.glb`. Máy chủ:
   1. lưu bản gốc `goc/<sha>.glb`;
-  2. tối ưu bằng `@gltf-transform` (Node): bỏ node rỗng, gộp vật liệu/texture trùng, hàn đỉnh, nén lưới **meshopt**;
-     texture thu ≤ 2048 px sang WebP nếu cài được `sharp`, không thì bỏ bước này;
+  2. tối ưu bằng `@gltf-transform` (Node): `dedup`, `prune`, `weld`, nén lưới **meshopt** (texture chưa thu nhỏ/WebP — chưa cài `sharp`);
      **giữ nguyên tên node và `extras`**, không gộp mesh khác node (trang chi tiết dựa vào đó);
-  3. đo bbox; ảnh xem trước do trình duyệt chụp sau khi nhập rồi gửi lên (máy chủ không có WebGL).
+  3. đo bbox; ảnh xem trước do trình duyệt chụp (tone mapping ACES như sa bàn) rồi `PUT /anh` (máy chủ không có WebGL).
 - Tên mặc định = tên file; loại đoán từ tên (`cay`, `den`…), còn lại `cong-trinh`.
-- **Thư viện khởi đầu:** 10 mẫu người dùng đã dựng trong thư mục `models/` (Blender, node có tên, `extras` giàu thuộc tính):
+- **Thư viện khởi đầu:** 13 mẫu người dùng đã dựng trong thư mục `models/` (Blender, node có tên, `extras` giàu thuộc tính):
   `factory_template_S/M/L/XL`, `factory_tamagawa`, `amata_operations_office`, `football_pitch_7aside`,
   `raw_water_intake_pump_station`, `water_supply_plant`, `substation_110kv(_02)`, `wastewater_treatment_plant(_02)`.
-  **Không dùng** `kcn_song_khoai_full.glb` và `kcn_song_khoai_masterplan.glb` (người dùng loại). Nạp bằng script
-  `scripts/saban/seed-models.mjs` (đợt 2) gọi cùng đường nhập như `POST /api/mo-hinh`. Gốc của mẫu: góc tây-nam lô,
-  mặt tiền hướng nam, đơn vị mét, Y lên — mẫu xưởng có `extras.lot_size_m` (S/M/L/XL) để gợi ý mẫu hợp lô.
-- Đơn vị: coi là mét, Y lên. bbox > 2 km hoặc < 0,1 m → cảnh báo nghi sai đơn vị, cho chọn hệ số 0,001 / 0,01 / 1 (lưu vào Asset).
-- Thay file: giữ id, mọi chỗ đặt dùng file mới. Xoá: hỏi lại nếu đang đặt ở N chỗ.
+  **Không dùng** `kcn_song_khoai_full.glb` và `kcn_song_khoai_masterplan.glb` (người dùng loại). Nạp bằng `npm run saban:seed`
+  (`scripts/saban/seed-models.mjs`, gọi thẳng `saveModel` — cùng đường ống với `POST /api/mo-hinh`). Gốc của mẫu: góc tây-nam lô,
+  mặt tiền hướng nam, đơn vị mét, Y lên — mẫu xưởng có `extras.lot_size_m` (S/M/L/XL), hiện trong tên hiển thị.
+- Đơn vị: coi là mét, Y lên. bbox > 2 km hoặc < 0,1 m → cảnh báo nghi sai đơn vị, cho chọn hệ số 0,001 / 0,01 / 1 (lưu vào Asset; đổi bằng `PUT /file?heSo=`).
+- Thay file: giữ id, mọi chỗ đặt dùng file mới. Xoá: 409 kèm số chỗ nếu đang đặt; người dùng chọn xoá kèm chỗ đặt (`ca-cho-dat=1`).
 
 ### 5.8 Ghép / chia / khôi phục lô
 

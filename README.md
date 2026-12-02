@@ -26,7 +26,7 @@ npm test         # kiểm thử lõi (node --test "tests/**/*.test.mjs")
 
 ## Sa bàn KCN theo lô (hệ riêng)
 
-Hệ riêng, tách khỏi nền tảng quy hoạch: lô lấy từ Shapefile hoặc PostGIS, **nhập một lần** vào thư mục `data/`, sau đó trang chỉ đọc từ đó, không hỏi lại cơ sở dữ liệu. Công trình GLB gắn vào lô sẽ có ở đợt sau. Khác app OSM (`dist/index.html`, mở bằng file được), sa bàn cần máy chủ Node.
+Hệ riêng, tách khỏi nền tảng quy hoạch: lô lấy từ Shapefile hoặc PostGIS, **nhập một lần** vào thư mục `data/`, sau đó trang chỉ đọc lô từ đó, không hỏi lại cơ sở dữ liệu. Thư viện GLB và công trình đặt trên lô cũng lưu trong `data/`. Khác app OSM (`dist/index.html`, mở bằng file được), sa bàn cần máy chủ Node.
 
 **Nhập lô** (chạy một lần cho mỗi dự án; cần `npm install`):
 
@@ -41,6 +41,7 @@ node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkho
 - `--du-an`: mã dự án (a-z, 0-9, gạch ngang). Kết quả nằm ở `data/du-an/<mã>/`.
 - Lớp `lo` và `ranh` là bắt buộc; thiếu một trong hai thì lệnh dừng.
 - Nhập lại dự án đã có sẽ bị từ chối. Thêm `--ghi-de` để thay: thư mục cũ được đổi tên thành `<mã>.bak-<ngày-giờ>`. Ghi qua thư mục tạm nên lỗi giữa chừng không làm hỏng dự án cũ.
+- **Trước khi chạy `--ghi-de` trên Windows: dừng máy chủ và đóng các tab trình duyệt đang mở sa bàn.** Đổi tên thư mục dự án sẽ lỗi `EPERM` nếu còn tiến trình giữ tệp trong đó.
 
 **Chạy**:
 
@@ -49,13 +50,47 @@ npm start          # đóng gói rồi mở máy chủ: http://127.0.0.1:8080/sa
 npm run saban:dev  # chỉ mở máy chủ, đóng gói lại mỗi lần tải trang
 ```
 
-- Biến môi trường: `PORT` (mặc định 8080; `0` = cổng bất kỳ), `HOST` (mặc định `127.0.0.1`, chỉ máy này truy cập; đặt `0.0.0.0` để mở cho cả mạng, hiện chưa có đăng nhập), `SABAN_DATA` (thư mục dữ liệu, mặc định `data`; dùng cho cả máy chủ và lệnh nhập).
+- Biến môi trường: `PORT` (mặc định 8080; `0` = cổng bất kỳ), `HOST` (mặc định `127.0.0.1`, chỉ máy này truy cập; đặt `0.0.0.0` để mở cho cả mạng, hiện chưa có đăng nhập), `SABAN_DATA` (thư mục dữ liệu, mặc định `data`; dùng cho cả máy chủ, lệnh nhập và `saban:seed`), `SABAN_MAX_UPLOAD_MB` (giới hạn một tệp GLB tải lên, mặc định 200).
 - **Không mở `dist/saban.html` bằng `file://`**: trang gọi API (`/api/du-an/…`) nên phải mở qua máy chủ. Địa chỉ `/` tự chuyển sang `saban.html`.
 - **Sao lưu** = chép cả thư mục `data/` (git bỏ qua thư mục này).
 
-**Hiện làm được**: hiện nền và các lô của dự án; bấm lô trên cảnh hoặc trong danh sách để xem thẻ lô; ô **Tìm mã lô**; công tắc **Chỉ lô xây dựng**.
+**Nạp mẫu GLB khởi đầu** (một lần; chạy lại không nhân đôi):
 
-**Chưa có**: đặt công trình GLB lên lô, thư viện GLB, ghép/chia lô, trang chi tiết lô (đợt 2–4); đăng nhập. API hiện chỉ đọc.
+```bash
+npm run saban:seed   # = node scripts/saban/seed-models.mjs — nạp 13 mẫu trong models/ vào data/mo-hinh/
+```
+
+Danh sách cố định trong script (xưởng mẫu S/M/L/XL, Tamagawa, nhà điều hành Amata, sân bóng 7 người, trạm bơm, trạm cấp nước,
+2 trạm biến áp 110 kV, 2 trạm xử lý nước thải); **không** nạp `kcn_song_khoai_full.glb` và `kcn_song_khoai_masterplan.glb`
+(bản toàn khu, không phải mẫu). Thêm `--thu-muc <dir>` để đọc thư mục khác, `--ghi-de` để đặt lại tên hiển thị chuẩn.
+Ảnh xem trước của các mẫu do trình duyệt tự dựng ở nền lần đầu mở tab **Thư viện**.
+
+**Dùng trang sa bàn**:
+
+- **Bảng bên** có hai tab: **Lô** (tìm mã lô, công tắc **Chỉ lô xây dựng**, danh sách lô, mục **Ngoài lô** gập được) và
+  **Thư viện** (mẫu GLB + thanh lớp Công trình / Cây / Đèn / Khác: hiện/ẩn, khoá).
+- **Nhập GLB**: tab Thư viện → kéo thả hoặc **Chọn tệp .glb** (nhiều tệp một lần). Máy chủ tối ưu (meshopt, giữ tên node và
+  `extras`), lưu theo băm. Mẫu nghi sai đơn vị (bbox > 2 km hoặc < 0,1 m) có nút chọn hệ số 0,001 / 0,01 / 1.
+  Menu `⋯` của mỗi thẻ: đổi tên/loại, thay file (giữ mọi chỗ đặt), xoá (hỏi lại nếu đang được đặt).
+- **Đặt công trình**: bấm một thẻ mẫu → chế độ đặt (thanh **Đặt mẫu: …** trên cảnh); mỗi lần bấm xuống sa bàn đặt một cái,
+  **gốc mẫu** (góc tây-nam, mặt tiền hướng nam) nằm đúng điểm bấm. **Esc** hoặc ✕ thoát chế độ đặt.
+- **Sửa**: bấm công trình để chọn → tay nắm. **G** dời, **R** xoay (hoặc nút **Dời (G)** / **Xoay (R)**), giữ **Shift** để nâng hạ,
+  **Delete** mở hỏi xoá trong thẻ, **Ctrl+D** nhân bản (lệch 10 m về Đông), **Esc** bỏ chọn. Phím tắt không có tác dụng khi
+  tiêu điểm đang ở bảng bên hoặc trong thẻ.
+- **Thẻ công trình**: tên, ảnh, loại, file, lô; bảng số **VN2000 (giả định**: KTT 107°45′, múi 3° — chưa đối chiếu hệ chính
+  thức của dự án) Đông/Bắc, kinh/vĩ độ, cao độ, góc xoay, tỉ lệ; nút xoay song song cạnh lô gần nhất; thuộc tính tự do;
+  **Xem chi tiết** (mở `chitiet.html`, hiện là trang chờ đợt 3), **Nhân bản**, **Xoá**.
+- **Thẻ lô**: chỉ tiêu, danh sách công trình, **mật độ xây dựng** (tổng đáy lớp Công trình / diện tích lô, ước tính theo khối
+  bao; quá chỉ tiêu thì cảnh báo, không chặn), mục **Chờ đặt lại**.
+- Công trình tự biết nằm trên lô nào (đáy xoay giao lô ≥ 5 % diện tích đáy), tính lại mỗi khi dời/xoay.
+- **Hai người cùng sửa**: mỗi lệnh ghi kèm `rev`; ai ghi sau trên dữ liệu cũ sẽ thấy băng *"Có người vừa sửa — đã tải lại
+  dữ liệu"*, trang nạp lại (giữ lô/công trình đang chọn nếu còn); thao tác vừa bị từ chối không được ghi, cần làm lại.
+  Ghi lỗi vì mạng/máy chủ → băng *"Không lưu được: …"* và công trình về lại chỗ đã lưu.
+- Ghi tệp JSON trên đĩa là nguyên tử (tệp tạm + đổi tên); trên Windows, khi tệp đang bị đọc (`EPERM`/`EBUSY`) máy chủ tự thử
+  lại vài lần. Mọi lệnh ghi công trình được ghi thêm vào `data/du-an/<mã>/nhat-ky.jsonl`.
+
+**Chưa có**: ghép/chia/khôi phục lô (đợt 4), trang chi tiết công trình (đợt 3), hệ VN2000 chính thức của dự án (hiện là
+giả định), xuất CityJSON; đăng nhập.
 
 ## Sa bàn số KCN Sông Khoai (bản demo trong app OSM)
 
@@ -160,14 +195,14 @@ src/
   sources/goong.js        tìm địa chỉ, tên phường qua Goong (khi có khoá)
   scene/                  three.js: vật liệu, dựng hình, xe, mặt trời, cảnh
   scene/stage.js          khung cảnh dùng chung (renderer, camera, đèn, nền) cho app OSM và sa bàn
-  saban/                  trang sa bàn KCN theo lô (nền, lô, bảng lô, gọi API)
-  chitiet/                trang chi tiết lô (hiện mới là trang tạm, làm ở đợt sau)
+  saban/                  trang sa bàn KCN theo lô (nền, lô, thư viện GLB, đặt công trình, thẻ, gọi API)
+  chitiet/                trang chi tiết công trình (hiện là trang chờ đợt 3)
   assets/songkhoai.json   dữ liệu KCN Sông Khoai (lô, đường, công trình hiện trạng)
 tests/                    kiểm thử lõi (*.test.mjs); tests/e2e/ kiểm thử trình duyệt (Playwright, chạy tay)
-server/                   máy chủ Node cho sa bàn: trang tĩnh, API đọc dự án, file mô hình
-scripts/saban/            công cụ nhập lớp quy hoạch (PostGIS/Shapefile) vào data/
+server/                   máy chủ Node cho sa bàn: trang tĩnh, API dự án, thư viện mô hình, công trình
+scripts/saban/            nhập lớp quy hoạch (PostGIS/Shapefile) vào data/; seed-models.mjs nạp mẫu GLB
 data/                     dữ liệu sa bàn khi chạy (git bỏ qua; sao lưu = chép thư mục này)
-models/                   GLB mẫu do người dùng làm (chưa được nạp, để đợt 2)
+models/                   GLB mẫu do người dùng làm (nạp bằng npm run saban:seed)
 tools/songkhoai/          script Python tạo dữ liệu Sông Khoai từ DWG + ảnh vệ tinh
 ```
 
