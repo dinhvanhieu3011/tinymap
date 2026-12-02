@@ -332,6 +332,16 @@ tên máy ngoài danh sách hoặc `Sec-Fetch-Site: cross-site` (chống DNS reb
 - `saban.html`: công tắc nền Vệ tinh (Esri, trình duyệt tải) | Sơ đồ, `?nen=`; instancing mọi lớp từ 6 chỗ cùng mẫu, gộp
   mảnh theo vật liệu; thẻ lô ≤ 50 nút, cây/đèn chỉ đếm.
 
+**Demo v2 (12/2026, sau phản hồi của chủ dự án)** — "không đẹp bằng bản tôi dựng từ file quy hoạch: xưởng tự co theo lô; nền
+sai màu, trong suốt; đường và mặt nước không hợp lý". Chủ dự án xác nhận: (1) nền Sơ đồ phẳng, ĐẶC, đúng màu như bản dựng tham
+chiếu `models/kcn_song_khoai_full.glb` (chỉ để so, không nạp vào app); (2) xưởng = MỘT khối theo hình lô (như `lod1_buildings`).
+- Nền Sơ đồ là mặc định: tấm nền #a99f7f; lô đặc theo bảng màu tham chiếu (`songkhoai.json` → `mauLoaiDat`; bảng màu tạm cũ còn
+  trong du-an.json được trang coi như chưa chọn); mặt nhựa #606264 = (ranh − lô) ∪ (tim đường × lộ giới, ngoài ranh); nen.nuoc
+  chỉ vẽ phần ngoài lô (lô sông/hồ là mặt nước — trước đây vẽ chồng hai màu); ranh đỏ #c72c2c; không trong suốt/sương/ACES.
+- Tự điền: lô CN-*/CC-* → một GLB khối đùn (lô co Minkowski tới mật độ 35–55 %, lùi ≥ 6 m), một chỗ đặt (`thuocTinh.day` = đáy
+  thật cho `densityOf`); lô HT/CC-01/sân bóng → mẫu thật thu nhỏ đều vừa lô (sàn 0,5); `--don-thu-vien` xoá mẫu "(demo)" cũ
+  không ai đặt tay; cây ~3 400 (lô xanh, ranh, lề đường); đèn chỉ khi `--den`.
+
 Trước đợt 1: chốt mốc so sánh cho luồng OSM (working tree hiện có nhiều thay đổi chưa commit — hỏi người dùng có commit làm mốc không).
 
 ## 7. Để người làm tự quyết
