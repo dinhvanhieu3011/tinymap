@@ -16,6 +16,26 @@ export class StoreError extends Error {
 
 let tmpSeq = 0;
 
+const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const defaultSleep = ms => new Promise(r => setTimeout(r, ms));
+
+/**
+ * rename có thử lại: Windows ném EPERM/EBUSY/EACCES khi đè lên tệp đang có handle đọc.
+ * Lùi 2 ms, gấp đôi, trần 50 ms, tối đa `maxTries` lần gọi (~1,5 s). Mã lỗi khác ném ngay; hết lần thì ném lỗi CUỐI.
+ */
+export async function renameWithRetry(from, to, { fsImpl = fs, sleep = defaultSleep, maxTries = 40 } = {}) {
+  let delay = 2;
+  for (let i = 1; ; i++) {
+    try {
+      return await fsImpl.rename(from, to);
+    } catch (e) {
+      if (!RETRY_CODES.has(e?.code) || i >= maxTries) throw e;
+      await sleep(delay);
+      delay = Math.min(delay * 2, 50);
+    }
+  }
+}
+
 const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v);
 const corrupt = (file, why) => new StoreError('CORRUPT', `${file} sai cấu trúc: ${why}`, { file });
 
@@ -41,7 +61,7 @@ function checkNen(n) {
   }
 }
 
-export function createStore(root) {
+export function createStore(root, { renameSleep } = {}) {
   const base = path.resolve(root);
   const queues = new Map(); // đường dẫn tuyệt đối → promise cuối hàng đợi
 
@@ -152,15 +172,15 @@ export function createStore(root) {
     return next;
   }
 
-  /** Ghi nguyên tử: tmp cùng thư mục rồi rename; lỗi thì dọn tmp. */
+  /** Ghi nguyên tử: tmp cùng thư mục rồi rename (thử lại khi Windows báo tệp đang bận); lỗi thì dọn tmp. */
   async function atomicWrite(abs, data) {
     await fs.mkdir(path.dirname(abs), { recursive: true });
     const tmp = `${abs}.tmp-${process.pid}-${++tmpSeq}`;
     try {
       await fs.writeFile(tmp, data);
-      await fs.rename(tmp, abs);
+      await renameWithRetry(tmp, abs, { sleep: renameSleep });
     } catch (e) {
-      await fs.rm(tmp, { force: true });
+      await fs.rm(tmp, { force: true }).catch(() => {});
       throw e;
     }
   }
