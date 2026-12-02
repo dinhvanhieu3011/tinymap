@@ -63,7 +63,9 @@ export function mountLibrary(el, {
   const state = { assets: [...assets], counts: new Map(placedCounts), loai: null, tim: '', active: null, rove: null };
   const ui = { menuId: null, form: null }; // form: { id, kind, soCho?, msg?, draft? }
   const layers = loadLayers();
-  const failedPreview = new Set();
+  const failedPreview = new Map(); // id → file đã dựng ảnh hỏng (chỉ lỗi KHÔNG phải xung đột)
+  let stale = false; // rev thư viện cũ (đã báo onConflict): nền ngừng dựng ảnh tới khi chủ gọi setAssets
+  const MENU = {}; // dấu hiệu "menu đang mở" của một item
   let uploading = 0;
   let autoRunning = false;
   let seq = 0;
@@ -181,6 +183,7 @@ export function mountLibrary(el, {
 
   // ---------- thẻ ----------
   const openId = () => ui.form?.id ?? ui.menuId;
+  const popOf = id => (ui.form?.id === id ? ui.form : ui.menuId === id ? MENU : null);
 
   function thumb(a) {
     const t = h('div', 'lib-thumb');
@@ -229,6 +232,7 @@ export function mountLibrary(el, {
     mb.setAttribute('aria-expanded', String(ui.menuId === a.id));
     mb.dataset.id = a.id;
     item.append(buildCard(a), mb);
+    item.__pop = popOf(a.id);
     if (ui.form?.id === a.id) item.append(buildForm(a));
     else if (ui.menuId === a.id) item.append(buildMenu(a));
     return item;
@@ -243,6 +247,7 @@ export function mountLibrary(el, {
       b.type = 'button';
       b.setAttribute('role', 'menuitem');
       b.dataset.act = kind;
+      b.dataset.focusKey = `mi-${kind}`;
       b.tabIndex = -1;
       b.addEventListener('click', () => {
         ui.menuId = null;
@@ -274,6 +279,7 @@ export function mountLibrary(el, {
     msg.textContent = f.msg || '';
     msg.hidden = !f.msg;
     const cancel = btn('lib-btn', 'Huỷ');
+    cancel.dataset.focusKey = 'cancel';
     cancel.addEventListener('click', () => closePop(a.id));
     const buttons = h('div', 'lib-form__btns');
     const showErr = t => { f.msg = t; msg.textContent = t; msg.hidden = !t; };
@@ -287,6 +293,7 @@ export function mountLibrary(el, {
       ten.maxLength = 120;
       ten.value = f.draft.ten;
       ten.dataset.autofocus = '1';
+      ten.dataset.focusKey = 'ten';
       ten.addEventListener('input', () => { f.draft.ten = ten.value; });
       li.append(ten);
       const ll = h('label', 'lib-field');
@@ -297,11 +304,13 @@ export function mountLibrary(el, {
         o.value = k;
         loai.append(o);
       }
+      loai.dataset.focusKey = 'loai';
       loai.value = LOAI.includes(f.draft.loai) ? f.draft.loai : 'khac';
       loai.addEventListener('change', () => { f.draft.loai = loai.value; });
       ll.append(loai);
       const save = btn('lib-btn lib-btn--primary', 'Lưu');
       save.type = 'submit';
+      save.dataset.focusKey = 'save';
       buttons.append(save, cancel);
       form.append(li, ll, msg, buttons);
       form.addEventListener('submit', async e => {
@@ -309,8 +318,9 @@ export function mountLibrary(el, {
         const name = ten.value.trim();
         if (!name) { showErr('Tên không được để trống.'); ten.focus(); return; }
         const patch = {};
-        if (name !== a.ten) patch.ten = name;
-        if (loai.value !== a.loai) patch.loai = loai.value;
+        const live = assetOf(a.id) || a;
+        if (name !== live.ten) patch.ten = name;
+        if (loai.value !== live.loai) patch.loai = loai.value;
         if (!Object.keys(patch).length) { closePop(a.id); return; }
         lockForm(form, true);
         try {
@@ -329,6 +339,7 @@ export function mountLibrary(el, {
       const lh = h('label', 'lib-field');
       lh.append(h('span', null, 'Hệ số'));
       const he = h('select');
+      he.dataset.focusKey = 'he';
       for (const v of HE_SO) {
         const o = h('option', null, heSoText(v));
         o.value = String(v);
@@ -344,6 +355,7 @@ export function mountLibrary(el, {
       fi.setAttribute('aria-hidden', 'true');
       const choose = btn('lib-btn lib-btn--primary', 'Chọn tệp .glb…');
       choose.dataset.autofocus = '1';
+      choose.dataset.focusKey = 'choose';
       choose.addEventListener('click', () => fi.click());
       buttons.append(choose, cancel);
       form.append(lh, fi, msg, buttons);
@@ -380,6 +392,7 @@ export function mountLibrary(el, {
       const qe = h('p', 'lib-confirm__q', q);
       const ok = btn('lib-btn lib-btn--danger', f.kind === 'delete-cho' ? 'Xoá cả chỗ đặt' : 'Xoá');
       ok.dataset.autofocus = '1';
+      ok.dataset.focusKey = 'ok';
       buttons.append(ok, cancel);
       form.append(qe, msg, buttons);
       ok.addEventListener('click', async () => {
@@ -420,22 +433,32 @@ export function mountLibrary(el, {
     const { canhBao, ...a } = mh; // canhBao chỉ nằm trong phản hồi, không phải phần của Asset
     const i = state.assets.findIndex(x => x.id === a.id);
     if (i >= 0) state.assets[i] = a; else state.assets.push(a);
+    pruneFailed();
     renderGrid();
     if (notify) changed();
   }
   function removeAsset(id) {
+    const order = filterAssets(state.assets, { loai: state.loai, tim: state.tim }).map(a => a.id);
+    const idx = order.indexOf(id);
+    const neighbour = idx < 0 ? null : (order[idx + 1] ?? order[idx - 1] ?? null);
     state.assets = state.assets.filter(a => a.id !== id);
     state.counts.delete(id);
     if (ui.form?.id === id) ui.form = null;
     if (ui.menuId === id) ui.menuId = null;
     if (state.active === id) { state.active = null; onUse?.(null); }
-    if (state.rove === id) state.rove = null;
+    state.rove = neighbour && neighbour !== id ? neighbour : null;
     renderGrid();
     changed();
+    const to = neighbour ? [...grid.querySelectorAll('.lib-card')].find(c => c.dataset.id === neighbour) : null;
+    if (to) to.focus(); else search.focus();
+  }
+  function pruneFailed() {
+    for (const [id, file] of failedPreview) if (assetOf(id)?.file !== file) failedPreview.delete(id);
   }
   /** true khi đã xử lý: xung đột rev → báo host nạp lại + biểu ngữ. soCho/trungVoi do nơi gọi xử lý. */
   function conflict(err) {
     if (err?.revHienTai === undefined) return false;
+    stale = true;
     ui.menuId = null;
     ui.form = null;
     banner.hidden = false;
@@ -448,14 +471,27 @@ export function mountLibrary(el, {
   function renderGrid(opt = {}) {
     if (disposed) return;
     const prev = document.activeElement;
-    const prevId = prev && grid.contains(prev) ? prev.closest('.lib-item')?.dataset.id : null;
-    const prevWas = prev && grid.contains(prev) ? (prev.classList.contains('lib-card') ? 'card' : prev.classList.contains('lib-menu-btn') ? 'menu' : null) : null;
+    const inGrid = !!prev && grid.contains(prev);
+    const prevId = inGrid ? prev.closest('.lib-item')?.dataset.id ?? null : null;
+    const prevWas = !inGrid ? null : prev.classList.contains('lib-card') ? 'card' : prev.classList.contains('lib-menu-btn') ? 'menu' : prev.closest('.lib-pop') ? 'pop' : null;
+    const prevKey = prevWas === 'pop' ? prev.dataset.focusKey ?? null : null;
     if (openId() && !state.assets.some(a => a.id === openId())) { ui.menuId = null; ui.form = null; }
     const shown = filterAssets(state.assets, { loai: state.loai, tim: state.tim });
     if (!shown.some(a => a.id === state.rove)) state.rove = shown.find(a => a.id === state.active)?.id ?? shown[0]?.id ?? null;
-    const frag = document.createDocumentFragment();
-    for (const a of shown) frag.append(buildItem(a));
-    grid.replaceChildren(frag);
+    // item đang mở menu/biểu mẫu được GIỮ NGUYÊN (không dựng lại: giữ tiêu điểm, chữ đã gõ, trạng thái khoá khi đang gửi); chỉ vá thẻ
+    const old = new Map([...grid.children].map(i => [i.dataset.id, i]));
+    const desired = [];
+    for (const a of shown) {
+      const o = old.get(a.id);
+      const pop = popOf(a.id);
+      if (o && pop && o.__pop === pop) { patchItem(o, a); old.delete(a.id); desired.push(o); } else desired.push(buildItem(a));
+    }
+    for (const o of old.values()) o.remove();
+    let cur = grid.firstElementChild;
+    for (const d of desired) {
+      if (cur === d) cur = cur.nextElementSibling; else grid.insertBefore(d, cur);
+    }
+    while (cur) { const n = cur.nextElementSibling; cur.remove(); cur = n; }
     count.textContent = state.assets.length ? `${shown.length} / ${state.assets.length} mô hình` : '';
     empty.hidden = shown.length > 0;
     empty.textContent = state.assets.length ? 'Không có mô hình nào khớp.' : 'Thư viện trống — thả tệp .glb để nhập.';
@@ -463,17 +499,28 @@ export function mountLibrary(el, {
     // trả tiêu điểm
     const find = id => (id ? [...grid.children].find(i => i.dataset.id === id) : null);
     if (opt.focus === 'form') {
-      const it = find(opt.id);
-      it?.querySelector('[data-autofocus]')?.focus();
+      find(opt.id)?.querySelector('[data-autofocus]')?.focus();
     } else if (opt.focus === 'menu') {
       find(opt.id)?.querySelector('.lib-menu-btn')?.focus();
     } else if (opt.focus === 'menuitem') {
       find(opt.id)?.querySelector('[role=menuitem]')?.focus();
-    } else if (prevId) {
+    } else if (prevId && document.activeElement !== prev) {
       const it = find(prevId);
-      if (it) (prevWas === 'menu' ? it.querySelector('.lib-menu-btn') : it.querySelector('.lib-card'))?.focus();
+      if (it) {
+        if (prevWas === 'menu') it.querySelector('.lib-menu-btn')?.focus();
+        else if (prevWas === 'pop') { if (prevKey) [...it.querySelectorAll('[data-focus-key]')].find(c => c.dataset.focusKey === prevKey)?.focus(); }
+        else it.querySelector('.lib-card')?.focus();
+      }
     }
     pumpAuto();
+  }
+  function patchItem(o, a) {
+    const oldCard = o.querySelector('.lib-card');
+    const had = document.activeElement === oldCard;
+    const card = buildCard(a);
+    oldCard.replaceWith(card);
+    if (had) card.focus();
+    o.querySelector('.lib-menu-btn')?.setAttribute('aria-label', `Tuỳ chọn ${a.ten || 'mô hình'}`);
   }
 
   function toggleUse(a) {
@@ -517,12 +564,13 @@ export function mountLibrary(el, {
     state.rove = to.dataset.id;
     to.focus();
   });
-  el.addEventListener('keydown', e => {
+  const onElKeydown = e => {
     if (e.key !== 'Escape' || !openId()) return;
     e.stopPropagation();
     e.preventDefault();
     closePop(openId());
-  });
+  };
+  el.addEventListener('keydown', onElKeydown);
   const onDocClick = e => {
     if (!ui.menuId) return;
     const it = [...grid.children].find(i => i.dataset.id === ui.menuId);
@@ -539,7 +587,7 @@ export function mountLibrary(el, {
     rows.push(r);
     prog.append(r.el);
     while (rows.length > MAX_ROWS) {
-      const i = rows.findIndex(x => x.state === 'xong' || x.state === 'loi');
+      const i = rows.findIndex(x => (x.state === 'xong' || x.state === 'loi') && !x.canhBao);
       if (i < 0) break;
       rows[i].el.remove();
       rows.splice(i, 1);
@@ -605,40 +653,42 @@ export function mountLibrary(el, {
     } catch (err) {
       if (disposed) return;
       if (conflict(err)) { setRow(r, 'loi', { canhBao: false, msg: describeUploadError(err) }); return; }
-      setRow(r, 'xong', { msg: describeUploadError(err) });
-      r.canhBao = true;
-      paintRow(r);
+      setRow(r, 'loi', { msg: describeUploadError(err) }); // giữ canhBao + bbox: nút hệ số còn đó để thử lại
     } finally {
       uploading--;
       if (!uploading) pumpAuto();
     }
   }
 
+  /** → 'ok' | 'fail' | 'conflict' | 'skip'. Xung đột: đã gọi onConflict, KHÔNG ghi vào failedPreview. */
   async function makePreview(asset) {
-    if (!glb || disposed) return;
-    failedPreview.add(asset.id);
+    if (!glb || disposed) return 'skip';
     try {
       const clone = await glb.instantiate(asset);
       const blob = await render(clone, { size: 256 });
       const out = await api.uploadPreview(asset.id, blob);
-      if (disposed) return;
+      if (disposed) return 'skip';
       mergeAsset(out.mh, { notify: false });
+      return 'ok';
     } catch (err) {
-      if (disposed) return;
-      if (conflict(err)) return;
+      if (disposed) return 'skip';
+      if (conflict(err)) return 'conflict';
+      failedPreview.set(asset.id, asset.file);
       console.warn('[library] không dựng được ảnh xem trước:', err?.message || err);
+      return 'fail';
     }
   }
   const previewTask = asset => { uploading++; makePreview(asset).finally(() => { uploading--; if (!uploading) pumpAuto(); }); };
 
   async function pumpAuto() {
-    if (autoRunning || disposed || !glb) return;
+    if (autoRunning || disposed || !glb || stale) return;
     autoRunning = true;
     try {
-      while (!disposed && !uploading) {
+      while (!disposed && !uploading && !stale) {
         const a = state.assets.find(x => x.anh == null && !failedPreview.has(x.id));
         if (!a) break;
-        await makePreview(a);
+        const res = await makePreview(a);
+        if (res === 'conflict') break; // chờ chủ nạp lại (setAssets) rồi chạy tiếp
         await sleep(120);
       }
     } finally { autoRunning = false; }
@@ -683,14 +733,20 @@ export function mountLibrary(el, {
   pick.addEventListener('click', () => fileIn.click());
   fileIn.addEventListener('change', () => { const fs = [...fileIn.files]; fileIn.value = ''; if (fs.length) enqueue(fs); });
   const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
-  drop.addEventListener('dragenter', e => { if (hasFiles(e)) { e.preventDefault(); drop.classList.add('is-over'); } });
+  let dragDepth = 0; // đếm dragenter/dragleave lồng nhau (relatedTarget có thể null) để is-over không chớp
+  drop.addEventListener('dragenter', e => { if (hasFiles(e)) { e.preventDefault(); dragDepth++; drop.classList.add('is-over'); } });
   drop.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; drop.classList.add('is-over'); } });
-  drop.addEventListener('dragleave', e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('is-over'); });
+  drop.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) drop.classList.remove('is-over'); });
   drop.addEventListener('drop', e => {
     e.preventDefault();
+    dragDepth = 0;
     drop.classList.remove('is-over');
     if (e.dataTransfer?.files?.length) enqueue(e.dataTransfer.files);
   });
+  // thả tệp ra ngoài vùng thả: không để trình duyệt mở tệp (mất trang)
+  const onWinDrag = e => { if (hasFiles(e)) e.preventDefault(); };
+  window.addEventListener('dragover', onWinDrag);
+  window.addEventListener('drop', onWinDrag);
 
   // ---------- khởi động ----------
   paintChips();
@@ -702,6 +758,8 @@ export function mountLibrary(el, {
     setAssets(list) {
       state.assets = [...(list || [])];
       if (state.active && !assetOf(state.active)) state.active = null;
+      stale = false; // chủ đã nạp lại: nền được chạy tiếp
+      pruneFailed();
       renderGrid();
     },
     setCounts(map) {
@@ -715,6 +773,9 @@ export function mountLibrary(el, {
     dispose() {
       disposed = true;
       document.removeEventListener('click', onDocClick, true);
+      el.removeEventListener('keydown', onElKeydown);
+      window.removeEventListener('dragover', onWinDrag);
+      window.removeEventListener('drop', onWinDrag);
       el.replaceChildren();
       el.classList.remove('lib');
     },

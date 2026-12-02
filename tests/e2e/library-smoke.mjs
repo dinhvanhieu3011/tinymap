@@ -13,6 +13,7 @@ import { createServer } from '../../server/index.mjs';
 import { createStore } from '../../server/store.mjs';
 import { saveModel } from '../../server/models.mjs';
 import { makeTiny, toGlb } from '../helpers/make-glb.mjs';
+import { describeUploadError } from '../../src/saban/assets.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUT = path.join(ROOT, 'tests/out');
@@ -95,7 +96,14 @@ try {
   await page.locator('.lib-file').setInputFiles({ name: 'rac.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from('đây không phải glb, chỉ là rác') });
   await page.waitForSelector('.lib-row[data-state="loi"]', { timeout: 30_000 });
   const rowRac = (await rowsText()).find(t => t.includes('rac.glb'));
-  check(/lỗi:/.test(rowRac) && /GLB/.test(rowRac), `GLB rác: dòng lỗi tiếng Việt (${rowRac?.replace(/\n/g, ' ')})`);
+  const junk = Buffer.from('đây không phải glb, chỉ là rác');
+  const jres = await fetch(`${base}/api/mo-hinh`, { method: 'POST', headers: { 'Content-Type': 'model/gltf-binary' }, body: junk });
+  const jbody = await jres.json();
+  const expectJunk = describeUploadError(Object.assign(new Error(jbody.loi), { status: jres.status, ma: jbody.ma }));
+  console.log('  (máy chủ trả cho GLB rác:', jres.status, jbody.ma, '→', expectJunk, ')');
+  check(jres.status === 422 && jbody.ma === 'BAD_GLB' && expectJunk === 'Không phải tệp GLB hợp lệ.', `máy chủ: GLB rác → 422 ${jbody.ma}`);
+  const rowTextRac = rowRac?.replace(/\n/g, ' ').replace(/\s*×\s*$/, '').trim();
+  check(rowTextRac === `rac.glb lỗi: ${expectJunk}`, `GLB rác: dòng chính xác "${rowTextRac}"`);
   check(await cards().count() === 1 && (await getModels()).mh.length === 1, 'GLB rác: không thêm thẻ, thư viện không đổi');
 
   // .txt
@@ -223,10 +231,11 @@ try {
   await page.locator('.lib-mi', { hasText: 'Xoá' }).click();
   await page.locator('.lib-confirm button', { hasText: /^Xoá$/ }).click();
   await page.waitForFunction(() => /Đang đặt ở 1 chỗ/.test(document.querySelector('.lib-confirm__q')?.textContent || ''), null, { timeout: 15_000 });
-  check(true, `409 soCho: "${await page.locator('.lib-confirm__q').innerText()}"`);
+  check(await page.locator('.lib-confirm__q').innerText() === 'Đang đặt ở 1 chỗ — xoá cả các chỗ đặt?', '409 soCho: hỏi "Đang đặt ở 1 chỗ — xoá cả các chỗ đặt?"');
   check(await cardOf('Cây xanh').count() === 1, 'chưa xoá khi chưa xác nhận lần hai');
   await page.locator('.lib-confirm button', { hasText: /Xoá cả/ }).click();
   await page.waitForFunction(() => ![...document.querySelectorAll('.lib-name')].some(n => n.textContent === 'Cây xanh'), null, { timeout: 15_000 });
+  check(await page.evaluate(() => document.activeElement.classList.contains('lib-card') && document.activeElement.querySelector('.lib-name').textContent) === 'Đèn đường', 'xoá xong: tiêu điểm sang thẻ kế bên (Đèn đường)');
   const canh2 = await (await fetch(`${base}/api/du-an/mau/canh`)).json();
   check(canh2.congTrinh.length === 0 && !canh2.thuVien.some(a => a.id === target.id), 'thẻ biến mất; chỗ đặt và mô hình đã xoá trên máy chủ');
   check(await page.evaluate(() => window.harness.conflicts.length === 0), 'không có xung đột rev giả');
@@ -275,8 +284,6 @@ try {
   check((await page.locator('.lib-banner').innerText()).includes('Dữ liệu vừa thay đổi ở nơi khác') && await page.evaluate(() => window.harness.conflicts.length === 1), 'xung đột rev: biểu ngữ + onConflict');
   check((await getModels()).mh.every(a => a.ten !== 'Đèn mới'), 'dữ liệu nơi khác giữ nguyên');
 
-  check(expected4xx === 3, `đúng 3 lỗi 4xx chủ ý (422 rác, 409 soCho, 409 rev): ${expected4xx}`);
-
   // ===== ảnh tự dựng cho mẫu chưa có ảnh (nạp thẳng vào đĩa, như 13 mẫu seed) =====
   console.log('== ảnh tự động ==');
   const seeded = await saveModel({ store: createStore(dataRoot), buf: await toGlb(makeTiny([6, 3, 6])), ten: 'Mẫu nạp sẵn', loai: 'khac' });
@@ -286,9 +293,145 @@ try {
   await page.waitForFunction(() => { const c = [...document.querySelectorAll('.lib-card')]; return c.length >= 4 && c.every(x => x.querySelector('img')); }, null, { timeout: 60_000 });
   check((await getModels()).mh.every(a => a.anh), 'nền tự dựng ảnh cho mẫu chưa có ảnh (lần lượt, không lỗi)');
 
-  // ===== dispose =====
-  await page.evaluate(() => window.harness.lib.dispose());
+  // ===== thư viện giả: tiêu điểm/biểu mẫu không bị dựng lại khi nền cập nhật =====
+  console.log('== biểu mẫu giữ nguyên khi nền cập nhật ==');
+  const png = (await getModels()).mh.find(a => a.anh).anh;
+  const mkA = n => ({ id: `f${n}`, ten: `Mẫu ${n}`, loai: 'khac', file: `f${n}.glb`, anh: null, heSo: 1, bbox: { x: 1, y: 1, z: 1, min: [0, 0, 0], max: [1, 1, 1] }, dungLuong: { goc: 100, toiUu: 50 } });
+  await page.evaluate(([a, png]) => { window.harness.fakeLib('fk1', { assets: a, png, mode: { preview: 'slow', patch: 'hold' } }); }, [[mkA(1), mkA(2)], png]);
+  await page.locator('#fk1 .lib-item', { has: page.locator('.lib-name', { hasText: /^Mẫu 2$/ }) }).locator('.lib-menu-btn').click();
+  await page.locator('#fk1 .lib-mi', { hasText: 'Đổi tên' }).click();
+  const fkInput = page.locator('#fk1 .lib-form input[type=text]');
+  await fkInput.fill('Tên đang gõ');
+  await fkInput.focus();
+  await page.evaluate(() => window.harness.fk.fk1.lib.setCounts(new Map([['f2', 4]])));
+  await page.waitForFunction(() => window.harness.fk.fk1.calls.uploadPreview >= 2 && document.querySelectorAll('#fk1 .lib-card img').length === 2, null, { timeout: 30_000 });
+  const fk1 = await page.evaluate(() => { const a = document.activeElement; return { inForm: !!a.closest('#fk1 .lib-form'), tag: a.tagName, value: a.value, used: document.querySelector('#fk1 [data-id="f2"] .lib-used').textContent }; });
+  check(fk1.inForm && fk1.tag === 'INPUT' && fk1.value === 'Tên đang gõ', `nền dựng ảnh + setCounts: ô tên giữ tiêu điểm và chữ đã gõ (${JSON.stringify(fk1)})`);
+  check(fk1.used === 'đã đặt 4 chỗ', 'thẻ vẫn cập nhật số chỗ khi biểu mẫu mở');
+  await page.locator('#fk1 .lib-form select').focus();
+  await page.locator('#fk1 .lib-form select').selectOption('den');
+  await page.evaluate(() => window.harness.fk.fk1.lib.setCounts(new Map([['f2', 5]])));
+  check(await page.evaluate(() => document.activeElement === document.querySelector('#fk1 .lib-form select') && document.querySelector('#fk1 .lib-form select').value === 'den'), 'select loại giữ tiêu điểm và giá trị sau repaint');
+  await page.locator('#fk1 .lib-form button[type=submit]').click();
+  await page.waitForFunction(() => window.harness.fk.fk1.calls.patchModel === 1);
+  const allLocked = () => page.evaluate(() => [...document.querySelectorAll('#fk1 .lib-form input, #fk1 .lib-form select, #fk1 .lib-form button')].every(c => c.disabled));
+  check(await allLocked(), 'đang gửi: biểu mẫu bị khoá');
+  await page.evaluate(() => { const l = window.harness.fk.fk1.lib; l.setCounts(new Map([['f2', 6]])); l.setActive('f1'); });
+  check(await allLocked(), 'repaint khi đang gửi: biểu mẫu VẪN khoá (không gửi đúp)');
+  await page.evaluate(() => window.harness.fk.fk1.hold());
+  await page.waitForFunction(() => !document.querySelector('#fk1 .lib-form'));
+  check((await page.locator('#fk1 .lib-name').allInnerTexts()).includes('Tên đang gõ'), 'giải phóng gửi: đổi tên xong');
+  check(await page.evaluate(() => window.harness.fk.fk1.calls.patchModel) === 1, 'patchModel đúng 1 lần');
+
+  // ===== vòng ảnh nền dừng sau xung đột =====
+  console.log('== xung đột trong vòng ảnh nền ==');
+  await page.evaluate(([a, png]) => { window.harness.fakeLib('fk2', { assets: a, png, mode: { preview: 'conflict' } }); }, [[mkA(1), mkA(2), mkA(3)], png]);
+  await page.waitForFunction(() => window.harness.fk.fk2.conflicts.length >= 1, null, { timeout: 15_000 });
+  await page.waitForTimeout(1200);
+  const fk2 = await page.evaluate(() => { const f = window.harness.fk.fk2; return { up: f.calls.uploadPreview, render: f.calls.render, conf: f.conflicts.length }; });
+  check(fk2.up === 1 && fk2.render === 1 && fk2.conf === 1, `xung đột: vòng nền dừng — 1 render, 1 uploadPreview, 1 onConflict (${JSON.stringify(fk2)})`);
+  check(await page.locator('#fk2 .lib-banner:not([hidden])').count() === 1, 'biểu ngữ xung đột hiện');
+  await page.evaluate(() => { const f = window.harness.fk.fk2; f.mode.preview = 'ok'; f.lib.setAssets([1, 2, 3].map(n => ({ id: `f${n}`, ten: `Mẫu ${n}`, loai: 'khac', file: `f${n}.glb`, anh: null, heSo: 1, bbox: { x: 1, y: 1, z: 1, min: [0, 0, 0], max: [1, 1, 1] }, dungLuong: { goc: 1, toiUu: 1 } }))); });
+  await page.waitForFunction(() => document.querySelectorAll('#fk2 .lib-card img').length === 3, null, { timeout: 30_000 });
+  const fk2b = await page.evaluate(() => ({ up: window.harness.fk.fk2.calls.uploadPreview, conf: window.harness.fk.fk2.conflicts.length }));
+  check(fk2b.up === 4 && fk2b.conf === 1, `setAssets của chủ: vòng nền chạy tiếp cho cả 3 mẫu (uploadPreview ${fk2b.up}, onConflict ${fk2b.conf})`);
+
+  // ===== sửa đơn vị lỗi (trùng), dọn dòng, kéo thả =====
+  console.log('== sửa đơn vị lỗi, dòng, kéo thả ==');
+  await page.evaluate(([png]) => { window.harness.fakeLib('fk3', { assets: [], png, mode: { replace: 'trung' } }); }, [png]);
+  await page.locator('#fk3 .lib-file').setInputFiles([named(await glbOf([1, 1, 1]), 'a.glb')]);
+  await page.waitForSelector('#fk3 .lib-row[data-state="xong"] .lib-unit', { timeout: 15_000 });
+  await page.locator('#fk3 .lib-unit button[data-he-so="0.01"]').click();
+  await page.waitForFunction(() => document.querySelector('#fk3 .lib-row[data-state="loi"]'), null, { timeout: 15_000 });
+  const fk3 = await page.locator('#fk3 .lib-row').first().innerText();
+  check(/lỗi: Tệp này đã có trong thư viện/.test(fk3) && !/xong/.test(fk3), `fixUnit trùng: dòng "lỗi: …" không phải "xong" (${fk3.replace(/\n/g, ' ')})`);
+  check(await page.locator('#fk3 .lib-unit button:not([disabled])').count() === 3, 'fixUnit lỗi: ba nút hệ số còn, bấm lại được');
+  check(await page.evaluate(() => window.harness.fk.fk3.conflicts.length) === 0, 'trungVoi không gọi onConflict');
+  const many = n => Array.from({ length: n }, (_, i) => named({ name: 'x', mimeType: 'model/gltf-binary', buffer: Buffer.from('x') }, `t${i}.glb`));
+  await page.locator('#fk3 .lib-file').setInputFiles(many(22));
+  await page.waitForFunction(() => document.querySelectorAll('#fk3 .lib-row[data-state="xong"]').length >= 22, null, { timeout: 30_000 });
+  await page.locator('#fk3 .lib-file').setInputFiles([named({ name: 'x', mimeType: 'model/gltf-binary', buffer: Buffer.from('x') }, 'them.glb')]);
+  await page.waitForFunction(() => document.querySelector('#fk3 .lib-row[data-state="xong"] .lib-row__name[title="them.glb"]'), null, { timeout: 30_000 });
+  const nRows = await page.locator('#fk3 .lib-row').count();
+  check(nRows <= 20 && await page.locator('#fk3 .lib-unit').count() === 1 && /a\.glb/.test(await page.locator('#fk3 .lib-row').first().innerText()), `dọn dòng >20 bỏ qua dòng còn hộp sai đơn vị (${nRows} dòng, dòng a.glb còn)`);
+
+  const dragTest = await page.evaluate(() => {
+    const host = document.getElementById('fk3');
+    const drop = host.querySelector('.lib-drop'), child = drop.querySelector('.lib-drop__text');
+    const mkDt = () => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.glb')); return dt; };
+    const ev = (type, target) => { const e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: mkDt() }); target.dispatchEvent(e); return e; };
+    const out = {};
+    out.winDrop = ev('drop', document.body).defaultPrevented;
+    out.winOver = ev('dragover', document.body).defaultPrevented;
+    ev('dragenter', drop); ev('dragenter', child); ev('dragleave', drop);
+    out.afterLeaveParent = drop.classList.contains('is-over');
+    ev('dragleave', child);
+    out.afterLeaveAll = drop.classList.contains('is-over');
+    const plain = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
+    document.body.dispatchEvent(plain);
+    out.plainPrevented = plain.defaultPrevented;
+    return out;
+  });
+  check(dragTest.winDrop && dragTest.winOver, 'thả/kéo tệp ngoài vùng thả: preventDefault (không điều hướng trang)');
+  check(dragTest.afterLeaveParent === true && dragTest.afterLeaveAll === false, `is-over không chớp khi dragleave có relatedTarget null (${JSON.stringify(dragTest)})`);
+  check(dragTest.plainPrevented === false, 'kéo không phải tệp: không chặn');
+
+  await page.evaluate(([png]) => { window.harness.fakeLib('fk4', { assets: [{ id: 's1', ten: 'Solo', loai: 'khac', file: 's.glb', anh: png, heSo: 1, bbox: { x: 1, y: 1, z: 1, min: [0, 0, 0], max: [1, 1, 1] }, dungLuong: { goc: 1, toiUu: 1 } }], png }); }, [png]);
+  await page.locator('#fk4 .lib-menu-btn').click();
+  await page.locator('#fk4 .lib-mi', { hasText: 'Xoá' }).click();
+  await page.locator('#fk4 .lib-confirm button', { hasText: /^Xoá$/ }).click();
+  await page.waitForFunction(() => !document.querySelector('#fk4 .lib-card'));
+  check(await page.evaluate(() => document.activeElement === document.querySelector('#fk4 .lib-search')), 'xoá thẻ cuối: tiêu điểm về ô tìm');
+
+  const disp = await page.evaluate(() => {
+    const mkDt = () => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.glb')); return dt; };
+    const fire = () => { const e = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: mkDt() }); document.body.dispatchEvent(e); return e.defaultPrevented; };
+    const before = fire();
+    for (const k of ['fk1', 'fk2', 'fk3', 'fk4']) window.harness.fk[k].lib.dispose();
+    const mainPrev = fire(); // thư viện chính vẫn gắn → vẫn chặn
+    window.harness.lib.dispose();
+    const after = fire();
+    return { before, mainPrev, after, emptied: window.harness.fk.fk4.host.children.length };
+  });
+  check(disp.before && disp.mainPrev && disp.after === false && disp.emptied === 0, `dispose: gỡ trình nghe kéo thả của cửa sổ khi thư viện cuối gỡ (${JSON.stringify(disp)})`);
   check(await page.locator('.lib-card').count() === 0, 'dispose: gỡ DOM');
+
+  // ===== sessionStorage: khôi phục + giá trị hỏng (trang mới, kho không bị chặn) =====
+  console.log('== sessionStorage ==');
+  const KEY = 'saban.thu-vien.lop';
+  const ctx2 = await browser.newContext({ viewport: { width: 700, height: 700 } });
+  await ctx2.route(/^https?:\/\/(?!127\.0\.0\.1)/, route => route.fulfill({ status: 200, body: '' }));
+  const openWith = async stored => {
+    const pg = await ctx2.newPage();
+    pg.on('pageerror', e => fail('pageerror (kho): ' + (e.stack || e.message)));
+    pg.on('console', m => { if (m.type() === 'error') fail('console.error (kho): ' + m.text()); });
+    await pg.addInitScript(([k, v]) => { if (!sessionStorage.getItem('__seeded')) { sessionStorage.setItem(k, v); sessionStorage.setItem('__seeded', '1'); } }, [KEY, stored]);
+    await pg.goto(`${base}/library-harness.html`);
+    await pg.waitForFunction(() => window.harness?.ready || window.harness?.error, null, { timeout: 60_000 });
+    return pg;
+  };
+  const saved = JSON.stringify({ visible: { 'cong-trinh': true, cay: false, den: true, khac: true }, locked: { 'cong-trinh': false, cay: false, den: true, khac: false } });
+  let pg = await openWith(saved);
+  check(await pg.evaluate(() => window.harness.error) === null, 'kho hợp lệ: gắn được');
+  const st = await pg.evaluate(() => window.harness.layers[0]);
+  check(st.visible.cay === false && st.locked.den === true && st.visible['cong-trinh'] === true, `khôi phục trạng thái lớp từ sessionStorage (${JSON.stringify(st)})`);
+  check(await pg.locator('.lib-sw[data-lop="cay"][data-kind="visible"]').getAttribute('aria-checked') === 'false' && await pg.locator('.lib-sw[data-lop="den"][data-kind="locked"]').getAttribute('aria-checked') === 'true', 'công tắc phản ánh trạng thái khôi phục');
+  await pg.locator('.lib-sw[data-lop="khac"][data-kind="visible"]').click();
+  const persisted = await pg.evaluate(k => JSON.parse(sessionStorage.getItem(k)), KEY);
+  check(persisted.visible.khac === false && persisted.visible.cay === false, 'bấm công tắc: ghi lại vào sessionStorage');
+  await pg.close();
+  for (const bad of ['{bad', '[]', '123', 'null', '"x"', '{"visible":{"cay":"no"},"locked":[]}']) {
+    pg = await openWith(bad);
+    const err = await pg.evaluate(() => window.harness.error);
+    const d0 = await pg.evaluate(() => window.harness.layers[0]);
+    const allDefault = d0 && ['cong-trinh', 'cay', 'den', 'khac'].every(k => d0.visible[k] === true && d0.locked[k] === false);
+    check(err === null && allDefault, `kho hỏng ${bad}: gắn được, dùng mặc định`);
+    await pg.close();
+  }
+  await ctx2.close();
+
+  // ===== cuối cùng: số lỗi 4xx chủ ý =====
+  check(expected4xx === 3, `đúng 3 lỗi 4xx chủ ý trên trang chính (422 GLB rác, 409 soCho, 409 rev): ${expected4xx}`);
   await page.close();
 } finally {
   await browser.close();

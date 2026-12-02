@@ -36,13 +36,25 @@ test('filterAssets: sắp theo tên, số tự nhiên; không đổi mảng gố
 });
 
 test('fmtSize', () => {
-  assert.equal(fmtSize(512), '512 B');
   assert.equal(fmtSize(0), '0 B');
+  assert.equal(fmtSize(512), '512 B');
+  assert.equal(fmtSize(999), '999 B');
+  assert.equal(fmtSize(999.4), '999 B');
+  assert.equal(fmtSize(999.5), '1 KB');
+  assert.equal(fmtSize(1000), '1 KB');
   assert.equal(fmtSize(1500), '1,5 KB');
+  assert.equal(fmtSize(999_994), '999,99 KB');
+  assert.equal(fmtSize(999_999), '1 MB');
   assert.equal(fmtSize(1_220_000), '1,22 MB');
   assert.equal(fmtSize(4_000_000), '4 MB');
-  assert.equal(fmtSize(null), '—');
+  assert.equal(fmtSize(999_999_999), '1 GB');
+  assert.equal(fmtSize(2_500_000_000), '2,5 GB');
+  assert.equal(fmtSize(-1), '—');
   assert.equal(fmtSize(NaN), '—');
+  assert.equal(fmtSize(Infinity), '—');
+  assert.equal(fmtSize(undefined), '—');
+  assert.equal(fmtSize(null), '—');
+  assert.equal(fmtSize('12'), '—');
 });
 
 test('placedCounts: chỉ da-dat', () => {
@@ -66,22 +78,31 @@ test('layerCounts: đếm theo loại mô hình, thiếu mô hình → khac, b�
   assert.deepEqual(layerCounts([], A), { 'cong-trinh': 0, cay: 0, den: 0, khac: 0 });
 });
 
-test('describeUploadError', () => {
-  const net = new Error('Không kết nối được máy chủ.');
-  assert.match(describeUploadError(net), /kết nối/i);
-  const e422 = (ma, message = 'x') => Object.assign(new Error(message), { status: 422, ma });
-  assert.match(describeUploadError(e422('BAD_GLB')), /GLB/);
-  assert.match(describeUploadError(e422('EXTERNAL_URI')), /uri|ngoài/i);
-  assert.match(describeUploadError(e422('NO_MESH')), /hình học|mesh/i);
-  assert.match(describeUploadError(e422('TOO_LARGE')), /lớn/i);
+test('describeUploadError: chữ chính xác', () => {
+  const E = (message, props) => Object.assign(new Error(message), props);
+  assert.equal(describeUploadError(E('Không kết nối được máy chủ.')), 'Không kết nối được máy chủ.');
+  const e422 = (ma, message = 'x') => E(message, { status: 422, ma });
+  assert.equal(describeUploadError(e422('BAD_GLB')), 'Không phải tệp GLB hợp lệ.');
+  assert.equal(describeUploadError(e422('EXTERNAL_URI')), 'GLB tham chiếu tệp ngoài (uri) — hãy xuất GLB đóng gói đủ.');
+  assert.equal(describeUploadError(e422('NO_MESH')), 'GLB không có hình học (mesh) để dựng.');
+  assert.equal(describeUploadError(e422('TOO_LARGE')), 'Mô hình quá lớn (quá nhiều đỉnh hoặc dung lượng).');
   assert.equal(describeUploadError(e422(undefined, 'Tệp hỏng nặng')), 'Tệp hỏng nặng');
-  assert.match(describeUploadError(Object.assign(new Error('q'), { status: 413 })), /lớn/i);
-  assert.match(describeUploadError(Object.assign(new Error('q'), { status: 415 })), /\.glb|định dạng/i);
-  const conflict = Object.assign(new Error('c'), { name: 'ApiConflict', status: 409, body: { revHienTai: 4 }, revHienTai: 4 });
-  assert.match(describeUploadError(conflict), /thay đổi|nơi khác/i);
-  assert.match(describeUploadError(Object.assign(new Error('c'), { name: 'ApiConflict', status: 409, body: { trungVoi: 'mh-1' } })), /đã có|trùng/i);
-  assert.equal(describeUploadError(Object.assign(new Error('Lỗi lạ'), { status: 500 })), 'Lỗi lạ');
+  assert.equal(describeUploadError(E('', { status: 422 })), 'GLB không hợp lệ.');
+  // ma chỉ nằm trong body (không có err.ma)
+  assert.equal(describeUploadError(E('x', { status: 422, body: { ma: 'NO_MESH' } })), 'GLB không có hình học (mesh) để dựng.');
+  // 413 khác TOO_LARGE
+  const t413 = describeUploadError(E('q', { status: 413 }));
+  assert.equal(t413, 'Tệp quá lớn, máy chủ từ chối.');
+  assert.notEqual(t413, describeUploadError(e422('TOO_LARGE')));
+  assert.equal(describeUploadError(E('q', { status: 415 })), 'Định dạng không đúng — chỉ nhận tệp .glb.');
+  const rev = E('c', { name: 'ApiConflict', status: 409, body: { revHienTai: 4 }, revHienTai: 4 });
+  assert.equal(describeUploadError(rev), 'Dữ liệu vừa thay đổi ở nơi khác — thử lại.');
+  const trung = E('c', { name: 'ApiConflict', status: 409, body: { trungVoi: 'mh-1' } });
+  assert.equal(describeUploadError(trung), 'Tệp này đã có trong thư viện (trùng với một mô hình khác).');
+  assert.equal(describeUploadError(E('Lỗi lạ', { status: 500 })), 'Lỗi lạ');
+  assert.equal(describeUploadError(E('')), 'Lỗi không rõ.');
   assert.equal(describeUploadError(null), 'Lỗi không rõ.');
+  assert.equal(describeUploadError(undefined), 'Lỗi không rõ.');
 });
 
 test('suggestHeSo', () => {

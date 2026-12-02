@@ -19,10 +19,13 @@ const fmt2 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 /** 512 → '512 B', 1500 → '1,5 KB', 1_220_000 → '1,22 MB' (1 MB = 1 000 000 byte). */
 export function fmtSize(bytes) {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '—';
-  if (bytes < 1000) return `${Math.round(bytes)} B`;
-  if (bytes < 1e6) return `${fmt2.format(bytes / 1e3)} KB`;
-  if (bytes < 1e9) return `${fmt2.format(bytes / 1e6)} MB`;
-  return `${fmt2.format(bytes / 1e9)} GB`;
+  // làm tròn rồi mới xét lên đơn vị kế (999 999 B → '1 MB', không phải '1.000 KB')
+  const units = [['B', 1, 0], ['KB', 1e3, 2], ['MB', 1e6, 2], ['GB', 1e9, 2]];
+  for (let i = 0; i < units.length; i++) {
+    const [u, div, dec] = units[i];
+    const v = Math.round((bytes / div) * 10 ** dec) / 10 ** dec;
+    if (v < 1000 || i === units.length - 1) return `${fmt2.format(v)} ${u}`;
+  }
 }
 
 /** Số chỗ đã đặt (chỉ da-dat) theo id mô hình. */

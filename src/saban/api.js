@@ -37,6 +37,8 @@ async function request(url, { method = 'GET', headers = {}, body, loiChung = 'L�
   if (!res.ok) {
     const e = new Error(data?.loi || loiChung);
     e.status = res.status;
+    e.ma = data?.ma; // mã lỗi máy chủ (vd BAD_GLB) để giao diện chọn chữ
+    e.body = data;
     throw e;
   }
   if (res.status === 204) return null;

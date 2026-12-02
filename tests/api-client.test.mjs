@@ -50,6 +50,23 @@ test('lỗi khác → Error(loi) kèm status; thân không phải JSON vẫn ổ
   await assert.rejects(api.listModels(), e => e.status === 502 && typeof e.message === 'string' && e.message.length > 0);
 });
 
+test('lỗi 422: giữ ma và body đã parse; thân rỗng/không phải JSON không ném, ma undefined', async () => {
+  handler = () => json(422, { loi: 'Không phải GLB', ma: 'BAD_GLB' });
+  await assert.rejects(api.uploadModel(new Blob(['x']), { ten: 'a' }), e => {
+    assert.equal(e.status, 422);
+    assert.equal(e.ma, 'BAD_GLB');
+    assert.equal(e.body.ma, 'BAD_GLB');
+    assert.equal(e.message, 'Không phải GLB');
+    return true;
+  });
+  handler = () => new Response('', { status: 413 });
+  await assert.rejects(api.uploadModel(new Blob(['x'])), e => e.status === 413 && e.ma === undefined && e.body === null && e.message.length > 0);
+  handler = () => new Response('<html>', { status: 502 });
+  await assert.rejects(api.listModels(), e => e.status === 502 && e.ma === undefined && e.body === null);
+  handler = () => json(409, { loi: 'trùng', trungVoi: 'mh-2' });
+  await assert.rejects(api.replaceModelFile('mh-1', new Blob(['x'])), e => e instanceof api.ApiConflict && e.body.trungVoi === 'mh-2' && e.revHienTai === undefined);
+});
+
 test('mất kết nối → thông báo tiếng Việt', async () => {
   globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
   await assert.rejects(api.patchModel('mh-1', { ten: 'x' }), { message: 'Không kết nối được máy chủ.' });
