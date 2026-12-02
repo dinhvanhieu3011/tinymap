@@ -9,7 +9,8 @@
     "test:e2e": "node tests/e2e/run-all.mjs",
     "start": "node build.mjs && node server/index.mjs",
     "saban:dev": "node server/index.mjs --dev",
-    "saban:seed": "node scripts/saban/seed-models.mjs"
+    "saban:seed": "node scripts/saban/seed-models.mjs",
+    "saban:demo": "node scripts/saban/auto-fill.mjs --du-an songkhoai"
   },
   "license": "ISC",
   "dependencies": {

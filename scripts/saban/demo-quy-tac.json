@@ -1,0 +1,36 @@
+{
+  "_ghiChu": "Quy tắc tự điền trang demo sa bàn (scripts/saban/auto-fill.mjs). Sửa số ở đây rồi chạy lại script — không cần sửa mã. Khoá thiếu lấy giá trị mặc định trong auto-fill-lib.mjs.",
+  "matDoToiDa": 0.55,
+  "luiTruoc": 12,
+  "luiBen": 8,
+  "khoangCach": 15,
+  "tyLeTrongLo": 0.98,
+  "banKinhTimDuong": 150,
+  "mauXuong": { "S": "Xưởng mẫu S", "M": "Xưởng mẫu M", "L": "Xưởng mẫu L", "XL": "Xưởng mẫu XL" },
+  "loDacBiet": {
+    "HT-01": "Trạm xử lý nước thải số 2",
+    "HT-04": "Trạm xử lý nước thải số 1",
+    "HT-06": "Trạm biến áp 110 kV số 2",
+    "HT-08": "Trạm biến áp 110 kV số 1",
+    "HT-02": "Trạm cấp nước sạch",
+    "HT-03": null,
+    "HT-05": null,
+    "HT-07": null,
+    "CC-01": "Nhà điều hành Amata",
+    "CC-02": null,
+    "CC-03": null
+  },
+  "tamagawa": { "mau": "Nhà máy Tamagawa", "lo": null },
+  "sanBong": { "mau": "Sân bóng đá 7 người", "phanLop": "DAT_HTXH_CayxanhCC_HT", "khaoSat": "src/assets/songkhoai.json" },
+  "duong": { "rongMacDinh": 12, "heSoLoGioi": 0.6, "rongMin": 6, "rongMax": 48 },
+  "cay": {
+    "mau": "Cây tạm (demo)",
+    "duong": { "buoc": 16, "cachMep": 4, "tranhMaLo": "^(CN|CC)-" },
+    "loXanh": { "phanLop": ["DAT_Cayxanhchuyendung_HT", "DAT_HTXH_CayxanhCC_HT"], "buoc": 14, "rung": 3, "tyLe": 0.6 },
+    "vienLo": { "buoc": 12, "lui": 5, "tranhNha": 3 },
+    "toiDaMoiLo": 400,
+    "toiDa": 9000,
+    "tiLe": [0.8, 1.25]
+  },
+  "den": { "mau": "Cột đèn tạm (demo)", "buoc": 40, "cachMep": 2, "toiDa": 1200 }
+}
