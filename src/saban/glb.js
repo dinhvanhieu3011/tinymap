@@ -13,7 +13,18 @@ function defaultLoader() {
 
 function prepare(scene) {
   scene.traverse(o => {
-    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    // alphaMode BLEND với hệ số alpha = 1 (vd. "splash" của trạm XLNT, alpha nằm trong kết cấu): vẽ kiểu cắt alpha (alphaTest
+    // 0,5) thay vì trộn — đặc, ghi độ sâu, không lỗi thứ tự vẽ trên sa bàn (nền Sơ đồ không có vật liệu trong suốt). alpha < 1
+    // (kính bán trong…) thì giữ nguyên.
+    for (const m of [].concat(o.material ?? [])) {
+      if (m?.transparent && m.opacity >= 1) {
+        m.transparent = false; m.depthWrite = true;
+        if (m.map || m.alphaMap) m.alphaTest = Math.max(m.alphaTest || 0, 0.5);
+        m.needsUpdate = true;
+      }
+    }
   });
 }
 

@@ -1,4 +1,5 @@
-// Dựng cảnh sa bàn trên Stage: nền khu (ranh), đường, mặt nước, lô phẳng tô màu theo loại đất, viền, nhãn mã lô.
+// Dựng cảnh sa bàn trên Stage (nền Sơ đồ kiểu bản vẽ quy hoạch): tấm nền đặc, mặt đường/nước phẳng (flat.js), lô phẳng tô màu
+// theo loại đất, viền lô, ranh đỏ, nhãn mã lô; nền Vệ tinh: ẩn nền/đường/nước, lô tô mờ.
 // Toạ độ cục bộ quanh duAn.goc (phép chiếu ellipsoid WGS84, src/saban/proj.js): x Đông, y Bắc (m) → three.js (x, cao, −y).
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
@@ -6,19 +7,44 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { ensureCCW, cleanRing, ringArea } from '../geo.js';
 import { makeEllipsoidProjection } from './proj.js';
-import { makeMask, roadMaterial, waterMaterial } from '../scene/materials.js';
-import { buildGround, buildRoads, buildWater } from '../scene/builders.js';
-import { roadsFromLines } from '../landuse.js';
 import { lotToLocal } from './lots.js';
+import { planFlats } from './flat.js';
 
 const LOT_Y = 0.06;        // mặt lô
-const EDGE_Y = 0.09;       // viền lô
-const DEFAULT_COLOR = '#cfcfcf';
-const GROUND_COLOR = '#ddd6c6';
+const ROAD_Y = 0.06;       // mặt đường / nước ngoài lô (không chồng lô — cùng cao độ)
+const EDGE_Y = 0.12;       // viền lô
+const RANH_Y = 0.2;        // nét ranh khu
+const ROAD_DEFAULT_W = 12; // m, tim đường thiếu lộ giới
 const LABEL_MIN_PX = 34;   // lô nhỏ hơn chừng này trên màn hình thì ẩn nhãn (camera xa)
 const LABEL_MAX = 80;      // số nhãn tối đa hiện cùng lúc
 const HILITE = '#ff7a45';
-const LOT_SAT_OPACITY = 0.34; // độ đục mặt lô ở nền vệ tinh (ảnh vẫn thấy qua lô)
+const LOT_SAT_OPACITY = 0.45; // độ đục mặt lô ở nền vệ tinh (ảnh vẫn thấy qua lô)
+
+/** Bảng màu nền Sơ đồ — lấy đúng từ bản dựng tham chiếu của chủ dự án (kcn_song_khoai_full.glb). */
+export const PLAN = {
+  ground: '#a99f7f', road: '#606264', water: '#5c8b95', ranh: '#c72c2c', unknown: '#cfcfcf', sky: '#cfe3f2',
+};
+/** Màu lô dự phòng theo phanLop (dự án không có mauLoaiDat). */
+export const LOT_COLORS = {
+  DAT_SX_Congnghiep_HT: '#e1d5b9', DAT_Dichvu_HT: '#ebb579', DAT_HTXH_CayxanhCC_HT: '#7fb55c',
+  DAT_Cayxanhchuyendung_HT: '#689b4f', DAT_KHAC_Honuoc_HT: '#5c8b95', DAT_KHAC_Songsuoi_HT: '#5c8b95',
+  DAT_HTKT_Hatangkhac_HT: '#b9afd1',
+};
+const DEFAULT_COLOR = PLAN.unknown;
+/**
+ * Bảng màu TẠM cũ do scripts/saban/songkhoai.json ghi vào du-an.json khi nhập (trước khi có bản tham chiếu). Dự án nhập trước đó
+ * còn mang đúng các giá trị này: coi là chưa chọn màu ⇒ dùng LOT_COLORS. Màu khác (người dùng tự chọn) vẫn được tôn trọng.
+ */
+const PROVISIONAL = {
+  DAT_SX_Congnghiep_HT: '#c9a227', DAT_Dichvu_HT: '#d9822b', DAT_HTKT_Hatangkhac_HT: '#7f8c8d', DAT_Cayxanhchuyendung_HT: '#3f9b4a',
+  DAT_HTXH_CayxanhCC_HT: '#7bc46a', DAT_KHAC_Songsuoi_HT: '#4a90c2', DAT_KHAC_Honuoc_HT: '#6bb3d9',
+};
+/** Màu lô: mauLoaiDat của dự án (trừ giá trị tạm cũ) > LOT_COLORS > #cfcfcf. */
+export function lotColor(mauLoaiDat, phanLop) {
+  const v = mauLoaiDat?.[phanLop];
+  if (typeof v === 'string' && v && String(v).toLowerCase() !== PROVISIONAL[phanLop]) return v;
+  return LOT_COLORS[phanLop] ?? DEFAULT_COLOR;
+}
 
 /** nen.* có thể là mảng Feature, FeatureCollection, Feature hay hình học trần → mảng hình học. */
 function geomsOf(x) {
@@ -80,7 +106,7 @@ function pushRingEdges(ring, y, out) {
  */
 export function buildSaban(stage, canh) {
   // tài nguyên phải trả lại cả khi dựng hỏng giữa chừng
-  const res = { group: new THREE.Group(), layer: null, mask: null, objects: [], extra: [] };
+  const res = { group: new THREE.Group(), layer: null, objects: [], extra: [] };
   try {
     return construct(stage, canh, res);
   } catch (e) {
@@ -95,9 +121,8 @@ function release(stage, res) {
   for (const o of res.objects) { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) mats.add(m); }
   for (const m of mats) m.dispose();
   for (const x of res.extra) x.dispose();
-  res.mask?.dispose();
   res.layer?.remove();
-  res.objects = []; res.extra = []; res.mask = null; res.layer = null;
+  res.objects = []; res.extra = []; res.layer = null;
 }
 
 function construct(stage, canh, res) {
@@ -125,48 +150,78 @@ function construct(stage, canh, res) {
     areaRing = pts.length >= 3 ? ensureCCW(convexHull(pts)) : [[-200, -200], [200, -200], [200, 200], [-200, 200]];
     if (!ranhRings.length) groundRings = [areaRing];
   }
-  // mặt nạ cắt đường/nước: một vòng bao mọi phần ranh
-  res.mask = makeMask(areaRing);
   let R = 50;
   for (const r of groundRings) for (const [x, y] of r) R = Math.max(R, Math.hypot(x, y));
 
-  // ---------- nền ----------
-  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-  const groundMeshes = [];
-  for (const r of groundRings) {
-    const m = add(new THREE.Mesh(buildGround(r, Math.max(8, Math.min(40, R / 120)), GROUND_COLOR), groundMat), 'Nền');
+  // ---------- nền Sơ đồ (kiểu bản dựng quy hoạch của chủ dự án): tấm nền đặc + mặt đường + mặt nước ngoài lô ----------
+  // Mọi vật liệu ĐẶC (transparent false, opacity 1, depthWrite true). Thứ tự chồng bằng cao độ + polygonOffset:
+  //   nền y=0 < mặt đường/nước y=0.10 < lô y=0.06 + offset… (lô và đường KHÔNG chồng nhau — planFlats trừ lô khỏi đường).
+  const HALF_X = Math.max(3400, R * 1.1), HALF_Z = Math.max(1700, R * 0.55);
+  const cx0 = (() => { let a = Infinity, b = -Infinity; for (const r of groundRings) for (const [x] of r) { a = Math.min(a, x); b = Math.max(b, x); } return Number.isFinite(a) ? (a + b) / 2 : 0; })();
+  const cy0 = (() => { let a = Infinity, b = -Infinity; for (const r of groundRings) for (const [, y] of r) { a = Math.min(a, y); b = Math.max(b, y); } return Number.isFinite(a) ? (a + b) / 2 : 0; })();
+  const groundMat = new THREE.MeshStandardMaterial({ color: PLAN.ground, roughness: 1, metalness: 0 });
+  groundMat.envMapIntensity = 0;
+  const gGeo = new THREE.PlaneGeometry(HALF_X * 2 * 1.25, HALF_Z * 2 * 1.6);
+  gGeo.rotateX(-Math.PI / 2);
+  gGeo.translate(cx0, 0, -cy0);
+  const groundMesh = add(new THREE.Mesh(gGeo, groundMat), 'Nền');
+  groundMesh.receiveShadow = true;
+  const groundMeshes = [groundMesh];
+
+  const flatMat = (color, factor) => {
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: factor * 2 });
+    m.envMapIntensity = 0;
+    return m;
+  };
+  /** MultiPolygon polygon-clipping → lưới phẳng ở cao độ y. */
+  const flatMesh = (mp, y, mat, name) => {
+    const pos = [];
+    for (const poly of mp) triangulate(poly.map(r => cleanRing(r)).filter(r => r.length >= 3), y, pos);
+    if (!pos.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+    const m = add(new THREE.Mesh(g, mat), name);
     m.receiveShadow = true;
-    groundMeshes.push(m);
-  }
-
-  // ---------- mặt nước ----------
-  const waterAreas = [], waterLines = [];
-  for (const f of featuresOf(nen.nuoc)) {
-    const g = f.geometry;
-    if (!g) continue;
-    for (const poly of polygonsOf(g)) {
-      const rings = poly.map(r => cleanRing(r.map(c => proj.toXY(c[0], c[1])))).filter(r => r.length >= 3);
-      if (rings.length) waterAreas.push({ rings });
-    }
-    const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-    for (const cs of lines) {
-      const pts = cleanRing(cs.map(c => proj.toXY(c[0], c[1])));
-      if (pts.length >= 2) waterLines.push({ pts, width: +f.properties?.rong || 8 });
-    }
-  }
-  if (waterAreas.length || waterLines.length) {
-    const wg = buildWater(waterAreas, waterLines);
-    if (wg) add(new THREE.Mesh(wg, waterMaterial()), 'Mặt nước').receiveShadow = true;
-  }
-
-  // ---------- đường ----------
+    return m;
+  };
+  const polysOfGeoms = x => geomsOf(x).flatMap(polygonsOf).map(p => p.map(r => cleanRing(r.map(c => proj.toXY(c[0], c[1])))).filter(r => r.length >= 3)).filter(p => p.length);
   const roadFeatures = featuresOf(nen.duong).filter(f => /LineString/.test(f.geometry?.type || ''));
-  if (roadFeatures.length) {
-    const { roads, junctions } = roadsFromLines(roadFeatures, proj);
-    if (roads.length) {
-      const rb = buildRoads(roads, [], areaRing, junctions);
-      add(new THREE.Mesh(rb.surface, roadMaterial()), 'Đường').receiveShadow = true;
+  const roadLinesLocal = [];
+  for (const f of roadFeatures) {
+    const g = f.geometry, lg = +f.properties?.logioi;
+    const w = Number.isFinite(lg) && lg > 0 ? Math.min(120, Math.max(6, lg)) : ROAD_DEFAULT_W;
+    for (const cs of g.type === 'LineString' ? [g.coordinates] : g.coordinates) {
+      const pts = cleanRing(cs.map(c => proj.toXY(c[0], c[1])));
+      if (pts.length >= 2) roadLinesLocal.push({ pts, width: w });
     }
+  }
+  const tFlat = performance.now();
+  const flats = planFlats({
+    ranh: ranhRings.map(r => [r]),
+    lots: localLots.flatMap(l => l.rings),
+    roads: roadLinesLocal,
+    water: polysOfGeoms(nen.nuoc),
+    clip: [[cx0 - HALF_X, cy0 - HALF_Z], [cx0 + HALF_X, cy0 - HALF_Z], [cx0 + HALF_X, cy0 + HALF_Z], [cx0 - HALF_X, cy0 + HALF_Z]],
+  });
+  const flatStats = { ...flats.stats, ms: Math.round(performance.now() - tFlat) };
+  const roadMat = flatMat(PLAN.road, -1), waterMat = flatMat(PLAN.water, -1);
+  flatMesh(flats.road, ROAD_Y, roadMat, 'Đường');
+  flatMesh(flats.water, ROAD_Y, waterMat, 'Mặt nước');
+
+  // ranh khu: nét đỏ mảnh trên mọi mặt phẳng
+  const ranhSegs = [];
+  for (const r of ranhRings) pushRingEdges(r, RANH_Y, ranhSegs);
+  const ranhMat = new LineMaterial({ color: PLAN.ranh, linewidth: 2 });
+  res.extra.push(ranhMat);
+  if (ranhSegs.length) {
+    const g = new LineSegmentsGeometry();
+    g.setPositions(ranhSegs);
+    const l = new LineSegments2(g, ranhMat);
+    l.name = 'Ranh khu';
+    l.renderOrder = 4;
+    group.add(l);
+    res.objects.push(l);
   }
 
   // ---------- lô: một lưới phẳng màu theo loại đất + một lớp viền ----------
@@ -180,10 +235,11 @@ function construct(stage, canh, res) {
     }
     ranges.push({ start, count: pos.length / 3 - start, color: lots[i].chiTieu?.phanLop });
   });
+  const colorOf = phanLop => lotColor(duAn.mauLoaiDat, phanLop);
   const colors = new Float32Array(pos.length);
   const c = new THREE.Color();
   for (const rg of ranges) {
-    c.set(duAn.mauLoaiDat?.[rg.color] ?? DEFAULT_COLOR);
+    c.set(colorOf(rg.color));
     for (let k = rg.start; k < rg.start + rg.count; k++) colors.set([c.r, c.g, c.b], k * 3);
   }
   const baseColors = colors.slice();
@@ -192,17 +248,35 @@ function construct(stage, canh, res) {
   lotGeo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
   lotGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   // đẩy mặt lô lên trước nền: chênh 6 cm nhỏ hơn sai số độ sâu khi nhìn toàn khu
-  const lotMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  const lotMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  lotMat.envMapIntensity = 0;
   const lotMesh = add(new THREE.Mesh(lotGeo, lotMat), 'Lô');
   lotMesh.receiveShadow = true;
   localLots.forEach((ll, i) => lotMeshes.set(ll.id, { mesh: lotMesh, start: ranges[i].start, count: ranges[i].count }));
 
-  // viền: nét mảnh luôn nổi trên mặt lô (đợt 1 chỉ có nền phẳng nên bỏ kiểm tra độ sâu)
+  // viền lô: nét mảnh ĐẶC, màu lô tối đi ~28 % (theo đỉnh). Vẽ sau mặt phẳng, trước công trình (renderOrder), không kiểm độ sâu
+  // → luôn nổi trên mặt phẳng nhưng nhà/cây vẽ sau che được (không xuyên qua khối nhà như trước).
+  const edgeCol = new Float32Array(edges.length);
+  {
+    let k = 0;
+    localLots.forEach((ll, i) => {
+      c.set(colorOf(lots[i].chiTieu?.phanLop)).multiplyScalar(0.72);
+      let nSeg = 0;
+      for (const part of ll.rings) for (const ring of part) nSeg += ring.length;
+      for (let s = 0; s < nSeg * 2; s++, k++) edgeCol.set([c.r, c.g, c.b], k * 3);
+    });
+  }
   const edgeGeo = new THREE.BufferGeometry();
   edgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(edges, 3));
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0x2b2f36, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
+  edgeGeo.setAttribute('color', new THREE.BufferAttribute(edgeCol, 3));
+  const edgeMat = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false });
   const edgeMesh = add(new THREE.LineSegments(edgeGeo, edgeMat), 'Viền lô');
-  edgeMesh.renderOrder = 5;
+  // thứ tự vẽ: nền (−3) → mặt phẳng (−2) → viền, ranh (−1) → công trình (0)
+  groundMesh.renderOrder = -3;
+  for (const o of group.children) if (o.isMesh && o !== groundMesh && !o.isLineSegments2) o.renderOrder = -2;
+  edgeMesh.renderOrder = -1;
+  const ranhLine = group.getObjectByName('Ranh khu');
+  if (ranhLine) { ranhLine.renderOrder = -1; ranhMat.depthTest = false; ranhMat.depthWrite = false; }
 
   // viền nổi bật lô đang chọn: nét dày theo điểm ảnh
   const hiMat = new LineMaterial({ color: HILITE, linewidth: 3, depthTest: false, depthWrite: false, transparent: true });
@@ -263,6 +337,7 @@ function construct(stage, canh, res) {
   function updateLabels() {
     stage.renderer.getSize(sz);
     hiMat.resolution.set(sz.x, sz.y);
+    ranhMat.resolution.set(sz.x, sz.y);
     if (!labels.length) return;
     const W = stage.host.clientWidth, H = stage.host.clientHeight;
     const cam = stage.camera;
@@ -337,19 +412,58 @@ function construct(stage, canh, res) {
    * Kiểu nền: 'so-do' (nền đặc, lô tô đặc — như đợt 1) | 've-tinh' (ẩn nền đặc để thấy ảnh vệ tinh của stage.basemap bên dưới;
    * lô tô mờ ~34 % + viền sáng đậm để ảnh vẫn đọc được qua lô). Ảnh vệ tinh do main.js nạp/gỡ.
    */
+  /**
+   * Nhìn kiểu "bản vẽ quy hoạch" (nền Sơ đồ) — áp lên Stage của TRANG NÀY (không sửa src/scene/stage.js): trời xanh nhạt phẳng,
+   * tắt sương (sương của Stage làm bạc nền ở khoảng cách toàn cảnh), tắt tone mapping ACES và phản chiếu môi trường để màu ra
+   * đúng bảng màu tham chiếu; ánh sáng: bán cầu + một nguồn hướng, tổng chiếu rọi mặt ngang ≈ π ⇒ mặt ngang ra đúng màu gốc,
+   * tường tối hơn (khối nhà "flat-shaded" như bản tham chiếu). Gọi lại sau stage.setTime (main.js applyNen gọi setNen sau setTime).
+   */
+  const SUN_DIR = new THREE.Vector3(-0.45, 0.8, 0.4).normalize(); // từ Tây-Nam, cao ~53°
+  function applyPlanLook() {
+    const r = stage.renderer, sc = stage.scene;
+    r.toneMapping = THREE.NoToneMapping;
+    sc.environmentIntensity = 0;
+    if (sc.fog) { sc.fog.near = 1e7; sc.fog.far = 2e7; }
+    stage.host.style.background = PLAN.sky;
+    const hemiI = 1.95, sunI = (Math.PI - hemiI) / SUN_DIR.y;
+    stage.hemi.color.set(0xffffff);
+    stage.hemi.groundColor.set(0x8c8c8c);
+    stage.hemi.intensity = hemiI;
+    stage.sun.color.set(0xffffff);
+    stage.sun.intensity = sunI;
+    stage.sun.position.copy(SUN_DIR).multiplyScalar(R * 2.5).add(new THREE.Vector3(cx0, 0, -cy0));
+    stage.sun.target.position.set(cx0, 0, -cy0);
+    stage.sun.target.updateMatrixWorld();
+    stage.sun.castShadow = true;
+    stage.moon.intensity = 0;
+  }
+  function restoreStageLook() {
+    stage.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    if (stage._lastTime) stage.setTime(stage._lastTime);
+  }
+
+  /**
+   * Kiểu nền: 'so-do' (MẶC ĐỊNH — nền đặc #a99f7f, lô/đường/nước đặc, ranh đỏ: kiểu bản dựng tham chiếu) | 've-tinh' (ẩn nền,
+   * đường, nước để thấy ảnh vệ tinh của stage.basemap; lô tô mờ 45 % + viền sáng). Ảnh vệ tinh do main.js nạp/gỡ.
+   */
   let nenMode = 'so-do';
   function setNen(mode) {
     nenMode = mode === 've-tinh' ? 've-tinh' : 'so-do';
     const sat = nenMode === 've-tinh';
     for (const m of groundMeshes) m.visible = !sat;
+    for (const n of ['Đường', 'Mặt nước']) { const o = group.getObjectByName(n); if (o) o.visible = !sat; }
     lotMat.transparent = sat;
     lotMat.opacity = sat ? LOT_SAT_OPACITY : 1;
     lotMat.depthWrite = !sat;
     lotMat.needsUpdate = true;
-    edgeMat.color.set(sat ? 0xfff3c4 : 0x2b2f36);
-    edgeMat.opacity = sat ? 0.9 : 0.55;
+    edgeMat.vertexColors = !sat;
+    edgeMat.color.set(sat ? 0xfff3c4 : 0xffffff);
+    edgeMat.needsUpdate = true;
+    if (sat) restoreStageLook(); else applyPlanLook();
     return nenMode;
   }
+  // nhìn Sơ đồ ngay khi dựng (main.js còn gọi setNen sau setTime)
+  applyPlanLook();
 
   function dispose() {
     highlight(null); // trả hình học viền chọn
@@ -383,5 +497,5 @@ function construct(stage, canh, res) {
     return out;
   }
 
-  return { proj, localLots, lotMeshes, highlight, updateLabels, home, probe, dispose, areaRing, R, setNen, getNen: () => nenMode };
+  return { proj, localLots, lotMeshes, highlight, updateLabels, home, probe, dispose, areaRing, R, setNen, getNen: () => nenMode, flatStats, colorOf };
 }

@@ -34,15 +34,15 @@
     "DAT_Cayxanhchuyendung_HT": "CXCD",
     "DAT_HTXH_CayxanhCC_HT": "CXCC"
   },
-  "_ghiChu": "mauLoaiDat là bảng màu tạm do người làm chọn, chờ đối chiếu cms.land_type.color_hex. Loại không có ở đây dùng #cfcfcf khi vẽ.",
+  "_ghiChu": "mauLoaiDat = bảng màu của bản dựng quy hoạch tham chiếu (models/kcn_song_khoai_full.glb, chủ dự án dựng từ cùng SHP). Loại không có ở đây dùng #cfcfcf khi vẽ.",
   "mauLoaiDat": {
-    "DAT_SX_Congnghiep_HT": "#c9a227",
-    "DAT_Dichvu_HT": "#d9822b",
-    "DAT_HTKT_Hatangkhac_HT": "#7f8c8d",
-    "DAT_Cayxanhchuyendung_HT": "#3f9b4a",
-    "DAT_HTXH_CayxanhCC_HT": "#7bc46a",
-    "DAT_KHAC_Songsuoi_HT": "#4a90c2",
-    "DAT_KHAC_Honuoc_HT": "#6bb3d9"
+    "DAT_SX_Congnghiep_HT": "#e1d5b9",
+    "DAT_Dichvu_HT": "#ebb579",
+    "DAT_HTKT_Hatangkhac_HT": "#b9afd1",
+    "DAT_Cayxanhchuyendung_HT": "#689b4f",
+    "DAT_HTXH_CayxanhCC_HT": "#7fb55c",
+    "DAT_KHAC_Songsuoi_HT": "#5c8b95",
+    "DAT_KHAC_Honuoc_HT": "#5c8b95"
   },
   "loXayDung": ["DAT_SX_Congnghiep_HT", "DAT_Dichvu_HT", "DAT_HTKT_Hatangkhac_HT"]
 }

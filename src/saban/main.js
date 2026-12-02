@@ -18,7 +18,7 @@ import {
 import { buildSaban } from './scene.js';
 import { mountPanel, renderOutsideList } from './panel.js';
 import {
-  lotAt, lotsOfFootprint, footprintRing, densityOf, placementsByLot, choDat, snapAngleToLot,
+  lotAt, lotsOfFootprint, footprintOf, densityOf, placementsByLot, choDat, snapAngleToLot,
 } from './lots.js';
 import { createGlbCache } from './glb.js';
 import { createPlacementLayer } from './placement.js';
@@ -142,7 +142,7 @@ function stopPlacing() {
 }
 
 // ---------------- nền: Vệ tinh | Sơ đồ ----------------
-// ?nen=so-do|ve-tinh (ưu tiên, cho e2e chạy không cần mạng) > sessionStorage > mặc định 've-tinh'. Ảnh vệ tinh do TRÌNH DUYỆT
+// ?nen=so-do|ve-tinh (ưu tiên) > sessionStorage > mặc định 'so-do' (nền kiểu bản vẽ quy hoạch; vệ tinh là tuỳ chọn). Ảnh vệ tinh do TRÌNH DUYỆT
 // tải từ Esri; không tải được (mất mạng / bị chặn / CORS) → báo một lần, về "Sơ đồ", không ném lỗi.
 const NEN_KEY = 'saban.nen';
 const NEN_Q = new URLSearchParams(location.search).get('nen');
@@ -150,7 +150,7 @@ const validNen = v => (v === 've-tinh' || v === 'so-do' ? v : null);
 function initialNen() {
   const q = validNen(NEN_Q);
   if (q) return q;
-  try { return validNen(sessionStorage.getItem(NEN_KEY)) || 've-tinh'; } catch { return 've-tinh'; }
+  try { return validNen(sessionStorage.getItem(NEN_KEY)) || 'so-do'; } catch { return 'so-do'; }
 }
 let nen = initialNen();
 let nenWarned = false;
@@ -205,7 +205,7 @@ function lotsFor(ct) {
   if (!built || !Number.isFinite(ct?.lon) || !Number.isFinite(ct?.lat)) return [];
   const a = assetOf(ct.moHinh);
   if (a && validBbox(a.bbox) && Number.isFinite(a.bbox.x) && Number.isFinite(a.bbox.z)) {
-    return lotsOfFootprint(footprintRing(ct, a.bbox, built.proj), built.localLots).map(r => r.id);
+    return lotsOfFootprint(footprintOf(ct, a, built.proj), built.localLots).map(r => r.id);
   }
   const [x, y] = built.proj.toXY(ct.lon, ct.lat);
   const id = lotAt(x, y, built.localLots);
