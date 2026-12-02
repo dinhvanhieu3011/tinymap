@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { createStore, StoreError } from './store.mjs';
+import { modelRoutes } from './routes-models.mjs';
 
 const gzip = promisify(zlib.gzip);
 
@@ -121,8 +122,11 @@ function describeError(e) {
   return { status: 500, loi: 'Lỗi máy chủ nội bộ.' };
 }
 
-export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [] } = {}) {
+export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [], maxUploadMb } = {}) {
   if (!dataRoot || !distRoot) throw new TypeError('createServer cần dataRoot và distRoot');
+  // Giới hạn tải GLB: tham số, hoặc SABAN_MAX_UPLOAD_MB, mặc định 200 MB.
+  const uploadMb = maxUploadMb ?? Number(process.env.SABAN_MAX_UPLOAD_MB || 200);
+  if (!Number.isFinite(uploadMb) || uploadMb <= 0) throw new TypeError(`maxUploadMb/SABAN_MAX_UPLOAD_MB phải là số dương, nhận ${uploadMb}`);
   const store = createStore(dataRoot);
   const modelDir = path.resolve(dataRoot, 'mo-hinh');
 
@@ -175,10 +179,11 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
     });
   }
 
-  const ctx = { store, readBody, readJsonBody, sendJson, HttpError };
+  const sendNoContent = res => { res.writeHead(204, { ...SEC, 'Cache-Control': 'no-store' }); res.end(); };
+  const ctx = { store, readBody, readJsonBody, sendJson, sendNoContent, HttpError, maxUploadBytes: Math.floor(uploadMb * 1024 * 1024) };
 
   // Bảng route: { method, match(seg) → boolean, handler(req, res, ctx, seg) }. Route GET phục vụ cả HEAD.
-  // Route ghi của các task sau thêm vào bảng này (hoặc qua `extraRoutes`).
+  // Route ghi thêm ở module riêng (routes-models.mjs…) hoặc qua `extraRoutes`.
   const apiDuAn = (s, n, tail) => s.length === n && s[0] === 'api' && s[1] === 'du-an' && (tail === undefined || s[3] === tail);
   const routes = [
     { method: 'GET', match: s => s.length === 1 && s[0] === '', handler: (req, res) => {
@@ -195,6 +200,7 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
       handler: async (req, res, c, s) => sendJson(req, res, 200, await store.readLoGoc(s[2]), { compress: true }) },
     { method: 'GET', match: s => s.length === 3 && s[0] === 'files' && s[1] === 'mo-hinh' && MODEL_FILE_RE.test(s[2]),
       handler: (req, res, c, s) => serveModel(req, res, s[2]) },
+    ...modelRoutes(ctx),
     ...extraRoutes,
   ];
   for (const r of routes) {

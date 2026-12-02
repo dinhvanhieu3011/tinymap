@@ -217,5 +217,29 @@ export function createStore(root) {
     return enqueue(abs, () => fs.appendFile(abs, line));
   }
 
-  return { listProjects, readCanh, readLoGoc, readJsonSafe, writeJson, updateDoc, appendLog, writeBytes, readBytes, statPath };
+  /**
+   * Quét MỌI dự án (mọi du-an/<id>/cong-trinh.json) tìm chỗ đặt dùng mô hình `moHinhId` → [{ duAn, soCho, ctIds }] (chỉ dự án có chỗ đặt).
+   * Dự án chưa có cong-trinh.json bị bỏ qua; tệp hỏng/sai cấu trúc → CORRUPT (file = đường dẫn tương đối) — không đoán.
+   */
+  async function listPlacementsUsing(moHinhId) {
+    let dirs;
+    try {
+      dirs = await fs.readdir(path.join(base, 'du-an'), { withFileTypes: true });
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+    const out = [];
+    for (const d of dirs.filter(x => x.isDirectory() && ID_RE.test(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = `du-an/${d.name}/cong-trinh.json`;
+      const doc = await readJsonFile(resolveInside(rel), rel, { optional: true });
+      if (doc === undefined) continue;
+      if (!isObj(doc) || (doc.ct != null && !Array.isArray(doc.ct))) throw corrupt(rel, 'ct phải là mảng');
+      const ctIds = (doc.ct ?? []).filter(c => c?.moHinh === moHinhId).map(c => c.id);
+      if (ctIds.length) out.push({ duAn: d.name, soCho: ctIds.length, ctIds });
+    }
+    return out;
+  }
+
+  return { listProjects, readCanh, readLoGoc, readJsonSafe, writeJson, updateDoc, appendLog, writeBytes, readBytes, statPath, listPlacementsUsing };
 }

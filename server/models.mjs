@@ -171,8 +171,7 @@ export async function optimizeGlb(buf) {
 }
 
 /** Đoán loại từ tên tệp (theo từ, bỏ dấu): cay/tree → cây; den/lamp/light → đèn; còn lại công trình. */
-export function hintLoai(ten, extras) {
-  if (isObj(extras) && LOAI.includes(extras.loai)) return extras.loai;
+export function hintLoai(ten) {
   const words = String(ten ?? '')
     .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd')
     .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -185,6 +184,8 @@ const nghiSaiDonVi = bbox => {
   const m = Math.max(bbox.x, bbox.y, bbox.z);
   return m > 2000 || m < 0.1;
 };
+/** ['nghi-sai-don-vi'] khi bbox (đã nhân heSo, mét) > 2000 m hoặc < 0,1 m; ngược lại []. */
+export const canhBaoDonVi = bbox => (nghiSaiDonVi(bbox) ? ['nghi-sai-don-vi'] : []);
 const withWarn = asset => (nghiSaiDonVi(asset.bbox) ? { ...asset, canhBao: ['nghi-sai-don-vi'] } : asset);
 
 class Found {
@@ -192,12 +193,10 @@ class Found {
 }
 
 /**
- * Lưu GLB vào thư viện. Ghi `mo-hinh/goc/<shaGoc>.glb` (bản gốc) và `mo-hinh/<sha>.glb` (bản tối ưu, KHÔNG nhân heSo);
- * thêm Asset vào `mo-hinh/thu-vien.json`. Cùng bản tối ưu (cùng sha) → trả Asset cũ, không nhân đôi, không ghi lại thư viện
- * (vẫn bảo đảm hai tệp có trên đĩa). `heSo` (0,001 / 0,01 / 1…) lưu trên Asset, nhân vào `bbox` (mét); trình duyệt áp khi nạp.
- * `canhBao: ['nghi-sai-don-vi']` chỉ có trong giá trị trả về (không lưu) khi bbox (đã nhân heSo) > 2000 m hoặc < 0,1 m.
+ * Tối ưu + ghi hai tệp bất biến (`mo-hinh/goc/<shaGoc>.glb`, `mo-hinh/<sha>.glb`; đã có thì không ghi lại) mà KHÔNG đụng thư viện.
+ * Trả { file, sha, bbox (đã nhân heSo, mét), heSo, dungLuong, nodes, tris }. Dùng cho nhập mới (saveModel) và thay file (PUT /file).
  */
-export async function saveModel({ store, buf, ten, loai, heSo = 1 }) {
+export async function prepareModel({ store, buf, heSo = 1 }) {
   if (!Number.isFinite(heSo) || heSo <= 0) throw new RangeError('heSo phải là số dương');
   const opt = await optimizeGlb(buf);
   const file = `${opt.sha}.glb`;
@@ -211,18 +210,29 @@ export async function saveModel({ store, buf, ten, loai, heSo = 1 }) {
     x: round(opt.bbox.x * k), y: round(opt.bbox.y * k), z: round(opt.bbox.z * k),
     min: opt.bbox.min.map(v => round(v * k)), max: opt.bbox.max.map(v => round(v * k)),
   };
+  return { file, sha: opt.sha, bbox, heSo, dungLuong: opt.dungLuong, nodes: opt.nodes, tris: opt.tris };
+}
+
+/**
+ * Lưu GLB vào thư viện: prepareModel rồi thêm Asset vào `mo-hinh/thu-vien.json`. Cùng bản tối ưu (cùng sha) → trả Asset cũ,
+ * không nhân đôi, không ghi lại thư viện. `heSo` (0,001 / 0,01 / 1…) lưu trên Asset, nhân vào `bbox` (mét); trình duyệt áp khi nạp.
+ * `canhBao: ['nghi-sai-don-vi']` chỉ có trong giá trị trả về (không lưu). id = 'mh-' + 8 ký tự đầu của sha; nếu id đã do một
+ * mô hình khác giữ (sau khi thay file) thì lấy thêm ký tự cho tới khi không trùng.
+ */
+export async function saveModel({ store, buf, ten, loai, heSo = 1 }) {
+  const p = await prepareModel({ store, buf, heSo });
   const name = String(ten ?? '').trim() || 'Mô hình';
   const asset = {
-    id: 'mh-' + opt.sha.slice(0, 8),
+    id: 'mh-' + p.sha.slice(0, 8),
     ten: name,
     loai: LOAI.includes(loai) ? loai : hintLoai(name),
-    file,
+    file: p.file,
     anh: null,
-    bbox,
-    heSo,
-    dungLuong: opt.dungLuong,
-    nodes: opt.nodes,
-    tris: opt.tris,
+    bbox: p.bbox,
+    heSo: p.heSo,
+    dungLuong: p.dungLuong,
+    nodes: p.nodes,
+    tris: p.tris,
     ngayNhap: new Date().toISOString(),
     ghiChu: '',
   };
@@ -230,8 +240,9 @@ export async function saveModel({ store, buf, ten, loai, heSo = 1 }) {
   try {
     await store.updateDoc('mo-hinh/thu-vien.json', doc => {
       if (!Array.isArray(doc.mh)) doc.mh = [];
-      const cu = doc.mh.find(a => a?.file === file);
+      const cu = doc.mh.find(a => a?.file === p.file);
       if (cu) throw new Found(cu); // ném để updateDoc không ghi lại (không tăng rev)
+      for (let n = 8; doc.mh.some(a => a?.id === asset.id) && n < 64; n++) asset.id = 'mh-' + p.sha.slice(0, n + 1);
       doc.mh.push(asset);
       return doc;
     }, { defaults: { rev: 0, mh: [] } });
