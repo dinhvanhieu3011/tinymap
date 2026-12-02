@@ -71,14 +71,65 @@ export function readBody(req, { limit = DEFAULT_JSON_LIMIT } = {}) {
 
 /** Đọc thân JSON: Content-Type phải application/json (415), rỗng/hỏng → 400, vượt limit → 413. */
 export async function readJsonBody(req, { limit = DEFAULT_JSON_LIMIT } = {}) {
-  const ct = String(req.headers['content-type'] ?? '').trim().toLowerCase();
-  if (!ct.startsWith('application/json')) throw new HttpError(415, 'Content-Type phải là application/json.', { close: true });
+  // so đúng kiểu media (bỏ tham số "; charset=…"): application/jsonx, application/json-patch+json… → 415
+  const ct = String(req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+  if (ct !== 'application/json') throw new HttpError(415, 'Content-Type phải là application/json.', { close: true });
   const buf = await readBody(req, { limit });
   try {
     return JSON.parse(buf.toString('utf8'));
   } catch {
     throw new HttpError(400, 'Thân yêu cầu không phải JSON hợp lệ.');
   }
+}
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+/** Tên máy (bỏ cổng, chữ thường) của giá trị Host / authority: 'a.b:80' → 'a.b', '[::1]:8080' → '[::1]'. Sai dạng → null. */
+export function hostName(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s) return null;
+  const m = s.match(/^(\[[0-9a-f:.]+\]|[^:[\]/\s@]+)(?::(\d{1,5}))?$/);
+  return m ? m[1] : null;
+}
+
+/** Một mục danh sách cho phép (từ HOST / SABAN_ALLOWED_HOSTS) → tên máy chuẩn; IPv6 trần được bọc []. */
+function normAllowed(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes(':') && !s.startsWith('[') && /^[0-9a-f:.]+$/.test(s)) return `[${s}]`;
+  return hostName(s);
+}
+
+/**
+ * Danh sách Host được phép (chống DNS rebinding): localhost / 127.0.0.1 / [::1] + HOST (khi không phải 0.0.0.0/::)
+ * + SABAN_ALLOWED_HOSTS (phân cách dấu phẩy). Mọi cổng đều nhận.
+ */
+export function defaultAllowedHosts(env = process.env) {
+  const out = new Set(LOOPBACK);
+  const h = String(env.HOST ?? '').trim();
+  if (h && h !== '0.0.0.0' && h !== '::') { const n = normAllowed(h); if (n) out.add(n); }
+  for (const x of String(env.SABAN_ALLOWED_HOSTS ?? '').split(',')) { const n = normAllowed(x); if (n) out.add(n); }
+  return [...out];
+}
+
+/**
+ * Chặn yêu cầu từ trang lạ (spec: máy chủ chỉ cho máy này/mạng đã khai): Host phải thuộc danh sách (thiếu → 403);
+ * lệnh ghi còn bị chặn khi có Origin mà tên máy không thuộc danh sách, hoặc Sec-Fetch-Site: cross-site. Trả lỗi hoặc null.
+ */
+export function checkRequestOrigin(req, allowed) {
+  const host = hostName(req.headers.host);
+  if (!host || !allowed.has(host)) return 'Host không được phép (chỉ nhận localhost hoặc tên đã khai trong SABAN_ALLOWED_HOSTS).';
+  if (WRITE_METHODS.has(req.method)) {
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+      let oh = null;
+      try { oh = origin === 'null' ? null : hostName(new URL(origin).host); } catch { oh = null; }
+      if (!oh || !allowed.has(oh)) return 'Lệnh ghi từ trang khác nguồn bị từ chối.';
+    }
+    if (String(req.headers['sec-fetch-site'] ?? '').toLowerCase() === 'cross-site') return 'Lệnh ghi từ trang khác nguồn bị từ chối.';
+  }
+  return null;
 }
 
 function acceptsGzip(req) {
@@ -123,8 +174,13 @@ function describeError(e) {
   return { status: 500, loi: 'Lỗi máy chủ nội bộ.' };
 }
 
-export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [], maxUploadMb } = {}) {
+/**
+ * allowedHosts: danh sách tên máy (không cổng) được phép trong Host; mặc định defaultAllowedHosts(process.env).
+ * Thiếu Host (HTTP/1.0) → 403 như Host lạ.
+ */
+export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [], maxUploadMb, allowedHosts } = {}) {
   if (!dataRoot || !distRoot) throw new TypeError('createServer cần dataRoot và distRoot');
+  const allowed = new Set((allowedHosts ?? defaultAllowedHosts()).map(normAllowed).filter(Boolean));
   // Giới hạn tải GLB: tham số, hoặc SABAN_MAX_UPLOAD_MB, mặc định 200 MB.
   const uploadMb = maxUploadMb ?? Number(process.env.SABAN_MAX_UPLOAD_MB || 200);
   if (!Number.isFinite(uploadMb) || uploadMb <= 0) throw new TypeError(`maxUploadMb/SABAN_MAX_UPLOAD_MB phải là số dương, nhận ${uploadMb}`);
@@ -212,6 +268,9 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
   }
 
   async function route(req, res) {
+    // Trước mọi định tuyến: chống DNS rebinding / CSRF (Host lạ, Origin lạ, Sec-Fetch-Site: cross-site khi ghi).
+    const cam = checkRequestOrigin(req, allowed);
+    if (cam) throw new HttpError(403, cam, { close: WRITE_METHODS.has(req.method) });
     const rawUrl = req.url ?? '';
     if (!rawUrl.startsWith('/')) throw new HttpError(400, 'Đường dẫn không hợp lệ.');
     const rawPath = rawUrl.split(/[?#]/, 1)[0];
@@ -293,7 +352,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   });
   server.listen(port, host, () => {
-    const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
+    const wild = host === '0.0.0.0' || host === '::';
+    const shown = wild ? 'localhost' : host;
     console.log(`Sa bàn: http://${shown}:${server.address().port}  (${dev ? 'dev' : 'dist'}, dữ liệu: ${dataRoot}, HOST=${host} — đặt biến HOST để đổi địa chỉ lắng nghe)`);
+    console.log(`Host được phép: ${defaultAllowedHosts().join(', ')}`);
+    if (wild) {
+      console.warn(`Cảnh báo: HOST=${host} mở cho cả mạng và CHƯA có đăng nhập — ai vào được máy này đều sửa/xoá được dữ liệu. `
+        + 'Máy khác trong mạng LAN cần SABAN_ALLOWED_HOSTS=<ip-hoặc-tên-máy-này> (nếu không sẽ nhận 403).');
+    }
   });
 }

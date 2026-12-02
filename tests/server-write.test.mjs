@@ -117,6 +117,20 @@ test('readJsonBody: Content-Type sai → 415; thiếu → 415', async () => {
   } finally { await t.close(); }
 });
 
+test('readJsonBody: so đúng kiểu media — application/jsonx, json-patch+json → 415; hoa/thường + charset → 200', async () => {
+  const t = await setup();
+  try {
+    for (const ct of ['application/jsonx', 'application/json-patch+json', 'application/json5', 'xapplication/json', 'application/json-seq; charset=utf-8']) {
+      const r = await t.call('/_t/json', { method: 'POST', headers: { 'Content-Type': ct }, body: '{"a":1}' });
+      assert.equal(r.status, 415, ct);
+    }
+    for (const ct of ['APPLICATION/JSON', 'application/json;charset=UTF-8', ' application/json ; charset=utf-8']) {
+      const r = await t.call('/_t/json', { method: 'POST', headers: { 'Content-Type': ct }, body: '{"a":1}' });
+      assert.equal(r.status, 200, ct);
+    }
+  } finally { await t.close(); }
+});
+
 test('readJsonBody: JSON hỏng / rỗng → 400; JSON tốt (có charset) → 200', async () => {
   const t = await setup();
   try {

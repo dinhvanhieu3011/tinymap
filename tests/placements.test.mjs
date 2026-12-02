@@ -163,3 +163,18 @@ test('xoay chuẩn hoá chính xác: giá trị trong [0,360) giữ nguyên từ
   assert.equal(tiny, 360 - 1e-12);
   assert.equal(validatePatch({ xoay: 37.123457 }, ctx).value.xoay, 37.123457);
 });
+
+test('z giới hạn ±Z_MAX (10000 m) ở cả validatePlacement và validatePatch', async () => {
+  const { Z_MAX } = await import('../server/placements.mjs');
+  assert.equal(Z_MAX, 10000);
+  const ctx = { assets: new Map([['mh-a', { id: 'mh-a', ten: 'A' }]]), lotIds: new Set() };
+  const base = { moHinh: 'mh-a', lon: 106.8, lat: 20.9 };
+  for (const z of [10000.001, -10001, 1e300]) {
+    assert.equal(validatePlacement({ ...base, z }, ctx).ok, false, String(z));
+    assert.equal(validatePatch({ z }, ctx).ok, false, String(z));
+  }
+  for (const z of [10000, -10000, 0, 123.4]) {
+    assert.equal(validatePlacement({ ...base, z }, ctx).value.z, z);
+    assert.equal(validatePatch({ z }, ctx).value.z, z);
+  }
+});

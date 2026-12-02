@@ -235,7 +235,7 @@ test('uploadModel: chỉ nhận rev phản hồi khi đúng rev đang giữ + 1;
 
 test('hết giờ chờ: AbortController huỷ, báo "Không kết nối được máy chủ."; JSON 30 s, thân GLB/PNG 120 s', async () => {
   const seen = [];
-  api.setTimeouts({ json: 30, body: 60 });
+  api.setTimeouts({ json: 30, body: 600 });
   try {
     globalThis.fetch = (url, init = {}) => new Promise((res, rej) => {
       const t0 = Date.now();
@@ -245,8 +245,9 @@ test('hết giờ chờ: AbortController huỷ, báo "Không kết nối đượ
     await assert.rejects(api.patchPlacement('mau', 'ct-1', { xoay: 1 }), { message: 'Không kết nối được máy chủ.' });
     await assert.rejects(api.uploadModel(new Blob(['x'])), { message: 'Không kết nối được máy chủ.' });
     assert.ok(seen[0] instanceof AbortSignal && seen[2] instanceof AbortSignal);
-    assert.ok(seen[1] >= 25 && seen[1] < 55, `JSON huỷ sau ~30 ms (${seen[1]})`);
-    assert.ok(seen[3] >= 55, `thân nhị phân huỷ sau ~60 ms (${seen[3]})`);
+    // trần rộng (500 ms): chạy song song cả bộ test làm bộ hẹn giờ trễ; chỉ cần biết JSON dùng giờ JSON, không phải giờ thân
+    assert.ok(seen[1] >= 25 && seen[1] < 500, `JSON huỷ sau ~30 ms (${seen[1]})`);
+    assert.ok(seen[3] >= 590, `thân nhị phân huỷ sau ~600 ms (${seen[3]})`);
   } finally { api.setTimeouts(); }
   const d = api.setTimeouts();
   assert.deepEqual(d, { json: 30000, body: 120000 }, 'mặc định');

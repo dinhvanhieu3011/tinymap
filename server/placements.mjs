@@ -7,6 +7,8 @@ export const PATCH_KEYS = ['ten', 'lon', 'lat', 'z', 'xoay', 'tiLe', 'lo', 'thuo
 export const TRANG_THAI = ['da-dat', 'cho-dat'];
 export const MAX_CT_PER_PROJECT = 20000;
 
+/** Cao độ z (m) tối đa theo trị tuyệt đối — khớp Z_LIMIT phía trình duyệt (placement.js). */
+export const Z_MAX = 10000;
 const MAX_TEN = 120;
 const MAX_LO = 50;
 const MAX_TT_KEYS = 50;
@@ -92,7 +94,7 @@ export function validatePlacement(input, ctx) {
     ['trangThai', checkTrangThai],
     ['lon', v => checkNum('lon', v, -180, 180)],
     ['lat', v => checkNum('lat', v, -90, 90)],
-    ['z', v => checkNum('z', v)],
+    ['z', v => checkNum('z', v, -Z_MAX, Z_MAX)],
     ['xoay', checkXoay],
     ['tiLe', v => checkNum('tiLe', v, 0.01, 100)],
     ['lo', v => checkLo(v, ctx?.lotIds)],
@@ -123,7 +125,7 @@ export function validatePatch(input, ctx) {
     ten: v => { const r = checkTen(v); return r.loi || r.v ? r : { loi: 'ten không được trống.' }; },
     lon: v => checkNum('lon', v, -180, 180),
     lat: v => checkNum('lat', v, -90, 90),
-    z: v => checkNum('z', v),
+    z: v => checkNum('z', v, -Z_MAX, Z_MAX),
     xoay: checkXoay,
     tiLe: v => checkNum('tiLe', v, 0.01, 100),
     lo: v => checkLo(v, ctx?.lotIds),

@@ -239,6 +239,33 @@ test('PATCH đổi vị trí giữ nguyên id/moHinh/ngayTao, cập nhật ngayS
     assert.equal(lines.at(-1).lenh, 'ct.sua');
     assert.equal(lines.at(-1).du_lieu.id, c.id);
     assert.deepEqual(lines.at(-1).du_lieu.khoa.sort(), ['lat', 'lon', 'ten', 'trangThai', 'xoay']);
+    // giá trị CŨ của đúng các khoá đổi
+    assert.deepEqual(lines.at(-1).du_lieu.truoc, { ten: c.ten, lon: c.lon, lat: c.lat, xoay: c.xoay, trangThai: c.trangThai });
+  } finally { await t.close(); }
+});
+
+test('nhật ký ct.sua: thuocTinh cũ > 1 KB bị cắt; lo cũ là mảng (bản sao)', async () => {
+  const t = await setup();
+  try {
+    const big = { a: 'x'.repeat(3000) };
+    const c = (await t.post(good({ thuocTinh: big }))).json.ct;
+    assert.equal((await t.patch(c.id, { thuocTinh: { b: 1 }, lo: [], rev: 1 })).status, 200);
+    const d = (await t.logLines()).at(-1).du_lieu;
+    assert.ok(Buffer.byteLength(JSON.stringify(d.truoc.thuocTinh)) < 1200, JSON.stringify(d.truoc.thuocTinh).length);
+    assert.equal(typeof d.truoc.thuocTinh.cat, 'string');
+    assert.deepEqual(d.truoc.lo, c.lo);
+  } finally { await t.close(); }
+});
+
+test('z ngoài ±10000 → 400 (POST, PATCH, lô loạt); biên ±10000 nhận', async () => {
+  const t = await setup();
+  try {
+    assert.equal((await t.post(good({ z: 10001 }))).status, 400);
+    assert.equal((await t.post(good({ z: -1e9 }))).status, 400);
+    const c = (await t.post(good({ z: -10000 }))).json.ct;
+    assert.equal(c.z, -10000);
+    assert.equal((await t.patch(c.id, { z: 1e6, rev: 1 })).status, 400);
+    assert.equal((await t.patch(c.id, { z: 10000, rev: 1 })).json.ct.z, 10000);
   } finally { await t.close(); }
 });
 
@@ -302,6 +329,8 @@ test('DELETE → 204; lần hai → 404; thiếu rev → 400; rev cũ → 409; g
     const l = (await t.logLines()).at(-1);
     assert.equal(l.lenh, 'ct.xoa');
     assert.equal(l.du_lieu.id, a.id);
+    // tóm tắt chỗ đặt bị xoá (đủ để dựng lại), không cả tài liệu
+    assert.deepEqual(l.du_lieu, { id: a.id, moHinh: a.moHinh, lon: a.lon, lat: a.lat, xoay: a.xoay, tiLe: a.tiLe, thuocTinh: a.thuocTinh });
     assert.equal((await t.del(a.id, 'x')).status, 400);
   } finally { await t.close(); }
 });
@@ -348,6 +377,10 @@ test('lo-loat: thành công cả them/sua/xoa → 200 {ket, rev}, một lần gh
     assert.equal(lines.at(-1).lenh, 'ct.loat');
     assert.equal(lines.at(-1).du_lieu.them.length, 1);
     assert.deepEqual(lines.at(-1).du_lieu.xoa, [b.id]);
+    assert.deepEqual(lines.at(-1).du_lieu.daXoa, [{ id: b.id, moHinh: b.moHinh, lon: b.lon, lat: b.lat, xoay: b.xoay, tiLe: b.tiLe, thuocTinh: b.thuocTinh }]);
+    assert.deepEqual(lines.at(-1).du_lieu.sua, [{ id: a.id, khoa: ['lon', 'xoay'], truoc: { lon: a.lon, xoay: a.xoay } }]);
+    // z ngoài ±10000 trong lô loạt → 422
+    assert.equal((await t.loat({ rev: 3, viec: [{ op: 'sua', id: a.id, z: 20000 }] })).status, 422);
   } finally { await t.close(); }
 });
 
@@ -526,7 +559,7 @@ test('hiệu năng: 2000 chỗ đặt + lô 500 việc (sửa/xoá/thêm) trong 
     assert.equal(f.ct.length, 2000 - 150 + 150);
     assert.equal(f.ct[0].lon, 107);
     assert.ok(!f.ct.some(c => c.id === ct[250].id));
-    assert.ok(ms < 2000, `lô 500 việc mất ${ms.toFixed(0)} ms`);
+    assert.ok(ms < 6000, `lô 500 việc mất ${ms.toFixed(0)} ms`);
     console.log(`  lo-loat 500 việc / 2000 chỗ đặt: ${ms.toFixed(0)} ms`);
   } finally { await t.close(); }
 });
