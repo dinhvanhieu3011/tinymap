@@ -1,21 +1,26 @@
-// Tự điền trang demo sa bàn: MỘT khối nhà theo hình lô cho mỗi lô CN-*/CC-* (GLB đùn riêng từng lô), mẫu thật cho lô đặc biệt
-// (trạm, nhà điều hành, sân bóng — thu nhỏ đều cho vừa lô), cây; cột đèn chỉ khi --den. CHỈ qua HTTP của máy chủ đang chạy
-// (kiểm hợp lệ, rev, nhật ký, chặn Host vẫn áp dụng). Không đọc/ghi data/ trực tiếp.
-//   node scripts/saban/auto-fill.mjs --du-an songkhoai [--may-chu http://127.0.0.1:8080] [--cau-hinh scripts/saban/demo-quy-tac.json]
-//                                    [--xoa] [--don-thu-vien] [--khong-cay] [--den]
-// Mọi chỗ đặt do script tạo mang thuocTinh { nguon: 'demo-tu-dong', quyTac }. Thứ tự mỗi lần chạy:
-//   (1) xoá chỗ đặt có nhãn đó (lô nguyên tử ≤ 500 việc) — chỗ đặt không nhãn (người dùng đặt tay) không bị đụng;
-//   (2) --don-thu-vien: xoá khỏi thư viện các mẫu tên kết thúc "(demo)" KHÔNG được chỗ đặt không nhãn nào dùng (trừ mẫu cây/đèn
-//       tạm và các khối "Khối xưởng … (demo)" sẽ dùng lại) — DELETE /api/mo-hinh/:id?ca-cho-dat=1;
-//   (3) tải GLB khối từng lô + đặt; (4) mẫu thật lô đặc biệt; (5) cây; (6) đèn (--den).
-// --xoa: chỉ bước (1) (và (2) nếu kèm --don-thu-vien).
+// Tự điền trang demo sa bàn (đợt 3): MẪU GLB CỦA CHỦ DỰ ÁN KHỚP THEO LÔ. CHỈ qua HTTP của máy chủ đang chạy (kiểm hợp lệ, rev,
+// nhật ký, chặn Host vẫn áp dụng). Không đọc/ghi data/ trực tiếp.
+//   node scripts/saban/auto-fill.mjs --du-an songkhoai [--may-chu http://127.0.0.1:8080] [--xoa] [--don-thu-vien]
+//
+// Cảnh của trang do bộ dựng OSM-app vẽ (src/saban/scene.js): đường, cây, đèn, xe, xưởng ước tính và công trình KHẢO SÁT (khoanh
+// từ ảnh — src/assets/songkhoai.json). Script này chỉ đặt mô hình GLB "thay lô":
+//   - lô đặc biệt (CC-01 nhà điều hành, HT-* trạm, HC-02 trạm bơm nếu vừa) và lô CN KHÔNG có dữ liệu khảo sát (mẫu xưởng theo hạng
+//     S/M/L/XL, không vừa thì hạng nhỏ hơn); sân bóng ở lô cây xanh công cộng lớn nhất vừa sân;
+//   - mỗi lô MỘT GLB riêng (scripts/saban/fit-template.mjs): lõi mẫu giữ nguyên, sân/rào/cây cắt theo lô, mặt tiền ra đường;
+//     tải lên thư viện "<tên mẫu> — <mã lô>" (loai cong-trinh), đặt MỘT chỗ ở tâm lô (xoay 0, tiLe 1 — hướng/tỉ lệ đã nướng vào GLB).
+//   - lô CN CÓ khảo sát: không GLB (bộ dựng vẽ từ dữ liệu khảo sát). Không đặt cây/đèn GLB (bộ dựng tự vẽ).
+// Mọi chỗ đặt mang thuocTinh { nguon: 'demo-tu-dong', quyTac, thayLo: true, lo, mau_goc, xoay_mau, tiLe_mau, day (đáy lõi) }.
+// Thứ tự: (1) xoá chỗ đặt có nhãn; (2) --don-thu-vien: xoá mẫu do script tạo ("… (demo)", "… — <mã lô>") không được chỗ đặt TAY
+// nào dùng (13 mẫu gốc và mẫu của chỗ đặt tay giữ nguyên); (3) khớp + tải + đặt. Chạy lại cho kết quả y hệt (tất định).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planFill, mergeConfig, splitTagged, featuresOf, blockItem, blockName, NGUON, PART_SEP } from './auto-fill-lib.mjs';
-import { buildTreeGlb, buildLampGlb, buildBlockGlb, TREE_NAME, LAMP_NAME } from './make-demo-models.mjs';
-import { splitTemplate } from './demo-templates.mjs';
-import { densityOf } from '../../src/saban/lots.js';
+import { splitTagged, featuresOf, roadLines, NGUON } from './auto-fill-lib.mjs';
+import { planFitJobs, assetByName, fittedName, isGeneratedName, ringsToAttr } from './fit-template-lib.mjs';
+import { fitTemplateGlb } from './fit-template.mjs';
+import { makeEllipsoidProjection } from '../../src/saban/proj.js';
+import { lotToLocal, lotAt } from '../../src/saban/lots.js';
+import { ringArea, cleanRing, ringCentroid } from '../../src/geo.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const BATCH = 500;
@@ -41,34 +46,9 @@ function client(base) {
   return { base, get: p => req('GET', p), post: (p, o) => req('POST', p, o), del: p => req('DELETE', p) };
 }
 
-/** Tải GLB lên thư viện (cùng byte → máy chủ trả mẫu cũ). → Asset. */
 async function upload(api, ten, loai, buf) {
   const r = await api.post(`/api/mo-hinh?ten=${encodeURIComponent(ten)}&loai=${loai}`, { buf });
   return { ...r.mh, ten: r.mh.ten || ten };
-}
-
-/**
- * Mẫu thật "cả lô" dùng ở lô đặc biệt/sân bóng → tách phần (bỏ tấm nền `ground` tràn lô, mỗi khối nhà một phần 'cong-trinh'
- * để mật độ tính đúng phần nhà). → Map id mẫu → { parts, partsBbox, cover }.
- */
-async function prepareUnits(api, assets, names, { log }) {
-  const units = new Map();
-  for (const a of assets) {
-    if (!names.some(n => a.ten === n || (a.ten.startsWith(n + ' (') && !a.ten.includes(PART_SEP)))) continue;
-    const res = await fetch(new URL(`/files/mo-hinh/${a.file}`, api.base));
-    if (!res.ok) { log(`  (không tải được tệp mẫu ${a.ten}: HTTP ${res.status} — dùng nguyên mẫu)`); continue; }
-    const { parts } = await splitTemplate(Buffer.from(await res.arrayBuffer()), { perBuilding: true });
-    if (!parts.length) { log(`  (không nhận ra cấu trúc khối nhà của ${a.ten} — dùng nguyên mẫu)`); continue; }
-    const base = a.ten.replace(/\s*\(.*\)\s*$/, '');
-    const up = [];
-    for (const p of parts) up.push(await upload(api, `${base}${PART_SEP}${p.ten} (demo)`, p.loai, p.buf));
-    const mn = [0, 1, 2].map(i => Math.min(...up.map(p => p.bbox.min[i]))), mx = [0, 1, 2].map(i => Math.max(...up.map(p => p.bbox.max[i])));
-    const partsBbox = { x: mx[0] - mn[0], y: mx[1] - mn[1], z: mx[2] - mn[2], min: mn, max: mx };
-    const cover = up.filter(p => p.loai === 'cong-trinh').reduce((s, p) => s + p.bbox.x * p.bbox.z, 0);
-    units.set(a.id, { parts: up, partsBbox, cover });
-    log(`  ${a.ten}: ${up.length} phần (khung ${partsBbox.x.toFixed(0)}×${partsBbox.z.toFixed(0)} m)`);
-  }
-  return units;
 }
 
 /** Gửi các việc theo lô ≤ 500, giữ rev; 409 → đọc lại rev (GET /canh) và thử lại tối đa 5 lần. */
@@ -100,17 +80,16 @@ async function sendBatches(api, duAn, viec, { rev, log, label }) {
 }
 
 /**
- * Mẫu "(demo)" được phép xoá khỏi thư viện: tên kết thúc "(demo)", không thuộc `giuTen`, KHÔNG có chỗ đặt không nhãn nào (ở mọi dự án
- * đã biết) trỏ tới. Thuần — test được. → mảng Asset.
+ * Mẫu do script tạo được phép xoá: tên "(demo)" hoặc "… — <mã lô>", không thuộc `giuTen`, KHÔNG có chỗ đặt không nhãn nào (ở mọi
+ * dự án) trỏ tới. Mẫu gốc (tên khác) không bao giờ bị chọn. Thuần — test được. → mảng Asset.
  */
 export function demoModelsToRemove(lib, untagged, giuTen = []) {
   const used = new Set(untagged.map(c => c.moHinh));
   const keep = new Set(giuTen);
-  return lib.filter(a => /\(demo\)\s*$/.test(a.ten || '') && !keep.has(a.ten) && !used.has(a.id));
+  return lib.filter(a => isGeneratedName(a.ten) && !keep.has(a.ten) && !used.has(a.id));
 }
 
-/** (2) dọn thư viện. Mẫu dùng bởi chỗ đặt không nhãn ở BẤT KỲ dự án nào thì giữ. → số mẫu đã xoá. */
-async function cleanLibrary(api, { log, giuTen }) {
+async function cleanLibrary(api, { log, giuTen = [] }) {
   const projects = await api.get('/api/du-an');
   const untagged = [];
   for (const p of projects || []) {
@@ -119,7 +98,7 @@ async function cleanLibrary(api, { log, giuTen }) {
   }
   let lib = await api.get('/api/mo-hinh');
   const del = demoModelsToRemove(lib.mh, untagged, giuTen);
-  log(`Dọn thư viện: ${del.length} mẫu "(demo)" không còn dùng (thư viện ${lib.mh.length} mẫu).`);
+  log(`Dọn thư viện: ${del.length} mẫu do script tạo không còn dùng (thư viện ${lib.mh.length} mẫu).`);
   let n = 0;
   for (const a of del) {
     for (let attempt = 0; ; attempt++) {
@@ -132,13 +111,37 @@ async function cleanLibrary(api, { log, giuTen }) {
   return n;
 }
 
-const pct = v => `${(v * 100).toFixed(1)}%`;
+/** thuocTinh.day: đáy các khối lõi (≤ 3000 ký tự — thuocTinh tối đa 4 KB): bỏ khối nhỏ nhất tới khi vừa. */
+function dayAttr(rings, origin) {
+  let rs = rings.slice().sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)));
+  let s = ringsToAttr(rs, origin);
+  while (s.length > 3000 && rs.length > 1) { rs = rs.slice(0, -1); s = ringsToAttr(rs, origin); }
+  return s.length > 3000 ? '' : s;
+}
+
+const fmt = v => (Math.round(v * 10) / 10).toFixed(1);
+
+/** Lô có công trình khảo sát (mã lô theo vị trí tâm nhà; nhóm 'nha'). */
+export function surveyedLotsOf(features, localLots, lots, proj) {
+  const out = new Set();
+  for (const f of features || []) {
+    if (f.properties?.nhom !== 'nha') continue;
+    const g = f.geometry, ring = g?.type === 'Polygon' ? g.coordinates[0] : g?.type === 'MultiPolygon' ? g.coordinates[0][0] : null;
+    if (!ring) continue;
+    const c = ringCentroid(cleanRing(ring.map(q => proj.toXY(q[0], q[1]))));
+    const id = lotAt(c[0], c[1], localLots);
+    const ma = id ? lots.find(l => l.id === id)?.ma : null;
+    if (ma) out.add(String(ma));
+    else if (f.properties?.lo) out.add(String(f.properties.lo));
+  }
+  return out;
+}
 
 /**
- * Chạy tự điền qua HTTP. → { removed, created, deletedModels, libBefore, libAfter, summary, blocks, density, ms, rev }.
- * opts: { base, duAn, cfg (đã trộn), xoa, donThuVien, cay, den, khaoSat, log }.
+ * Chạy tự điền qua HTTP. → { removed, created, deletedModels, libBefore, libAfter, fitted: [...], skipped: [...], ms, rev }.
+ * opts: { base, duAn, xoa, donThuVien, khaoSat (GeoJSON features khảo sát), log, fetchTemplate? (tên → Buffer, mặc định tải từ máy chủ) }.
  */
-export async function runAutoFill({ base, duAn, cfg, xoa = false, donThuVien = false, cay = true, den = false, khaoSat = [], log = console.log }) {
+export async function runAutoFill({ base, duAn, xoa = false, donThuVien = false, khaoSat = [], log = console.log }) {
   const t0 = Date.now();
   const api = client(base);
   const canhPath = `/api/du-an/${encodeURIComponent(duAn)}/canh`;
@@ -154,126 +157,125 @@ export async function runAutoFill({ base, duAn, cfg, xoa = false, donThuVien = f
     rev = await sendBatches(api, duAn, demo.map(id => ({ op: 'xoa', id })), { rev, log, label: 'xoa' });
   } else log(`Không có chỗ đặt nhãn ${NGUON} cũ (giữ ${giu.length} chỗ đặt tay).`);
 
-  // 2. dọn mẫu "(demo)" cũ (phần tách của xưởng mẫu, khối cũ…) — giữ mẫu cây/đèn tạm
+  // 2. dọn mẫu do script tạo
   let deletedModels = 0;
-  if (donThuVien) deletedModels = await cleanLibrary(api, { log, giuTen: [cfg.cay?.mau ?? TREE_NAME, cfg.den?.mau ?? LAMP_NAME] });
+  if (donThuVien) deletedModels = await cleanLibrary(api, { log });
   if (xoa) {
     const libAfter = (await api.get('/api/mo-hinh')).mh.length;
-    return { removed: demo.length, created: 0, deletedModels, libBefore, libAfter, summary: null, ms: Date.now() - t0 };
+    return { removed: demo.length, created: 0, deletedModels, libBefore, libAfter, fitted: [], skipped: [], ms: Date.now() - t0 };
   }
 
-  // mẫu tạm + tách mẫu thật của lô đặc biệt
+  // 3. kế hoạch
   const lib = (await api.get('/api/mo-hinh')).mh;
-  const alias = new Map();
-  if (cay) { const a = await upload(api, cfg.cay.mau, 'cay', await buildTreeGlb()); alias.set(a.id, cfg.cay.mau); }
-  if (den) { const a = await upload(api, cfg.den.mau, 'den', await buildLampGlb()); alias.set(a.id, cfg.den.mau); }
-  log('Tách mẫu thật của lô đặc biệt (bỏ tấm nền, mỗi khối nhà một phần):');
-  const names = [...Object.values(cfg.loDacBiet || {}), cfg.sanBong?.mau].filter(Boolean);
-  const units = await prepareUnits(api, lib.filter(a => !a.ten.includes(PART_SEP) && !/\(demo\)\s*$/.test(a.ten)), names, { log });
-  const lib2 = (await api.get('/api/mo-hinh')).mh;
-  const assets = lib2.map(a => (alias.has(a.id) ? { ...a, ten: alias.get(a.id) } : a))
-    .sort((p, q) => alias.has(q.id) - alias.has(p.id));
-
-  // kế hoạch trên cảnh đã gỡ nhãn demo
-  canh = { ...canh, congTrinh: giu };
-  const t1 = Date.now();
-  const plan = planFill(canh, assets, cfg, { cay, den, khaoSat, units });
-  log(`Lập kế hoạch: ${plan.blocks.length} khối theo hình lô + ${plan.items.length} chỗ đặt khác trong ${((Date.now() - t1) / 1000).toFixed(1)} s.`);
-
-  // 3. GLB khối từng lô
-  const tB = Date.now();
-  const blockItems = [];
-  let bytes = 0;
-  for (const b of plan.blocks) {
-    const buf = await buildBlockGlb({ ring: b.ring, height: b.height, origin: b.origin, ma: b.ma, extras: { lo: b.ma, cao_m: b.height, mat_do_pct: Math.round(b.coverage * 1000) / 10, nguon: NGUON } });
-    bytes += buf.length;
-    const a = await upload(api, blockName(b.ma), 'cong-trinh', buf);
-    blockItems.push(blockItem(b, a, plan.proj));
+  const assets = new Map(lib.map(a => [a.id, a]));
+  const proj = makeEllipsoidProjection(canh.duAn.goc.lat, canh.duAn.goc.lon);
+  const localLots = canh.lo.map(l => lotToLocal(l, proj));
+  const llById = new Map(localLots.map(l => [l.id, l]));
+  const roads = roadLines(canh.nen, proj, { rongMacDinh: 12, heSoLoGioi: 1, rongMin: 6, rongMax: 120 });
+  const surveyedLots = surveyedLotsOf(khaoSat, localLots, canh.lo, proj);
+  const occupied = new Set();
+  for (const ct of giu) {
+    if (ct.trangThai === 'cho-dat' || assets.get(ct.moHinh)?.loai !== 'cong-trinh') continue;
+    for (const id of ct.lo || []) { const ma = canh.lo.find(l => l.id === id)?.ma; if (ma) occupied.add(String(ma)); }
   }
-  log(`  ${plan.blocks.length} GLB khối (${(bytes / 1024).toFixed(0)} KB, ${((Date.now() - tB) / 1000).toFixed(1)} s)`);
+  const lotArea = l => { const ll = llById.get(l.id); return ll ? ll.rings.reduce((s, p) => s + Math.abs(ringArea(p[0])), 0) : 0; };
+  const { jobs, skipped } = planFitJobs(canh.lo, { surveyedLots, occupied, lotArea });
+  log(`Kế hoạch: ${jobs.filter(j => j.kind !== 'san-bong').length} lô cần mẫu khớp lô (+ dò sân bóng); lô CN có khảo sát (dựng từ khảo sát): ${[...surveyedLots].filter(m => /^CN-/.test(m)).sort().join(', ') || 'không'}.`);
 
-  // 4–6. ghi: khối, mẫu đặc biệt, cây, đèn
-  const all = [...blockItems, ...plan.items];
-  rev = await sendBatches(api, duAn, all, { rev, log, label: 'them' });
-
-  // kiểm mật độ sau khi ghi (đọc lại máy chủ)
-  const after = await api.get(canhPath);
-  const amap = new Map(after.thuVien.map(a => [a.id, a]));
-  const blds = after.congTrinh.filter(c => amap.get(c.moHinh)?.loai === 'cong-trinh');
-  const dens = [], over = [], overTay = [];
-  const built = new Set(plan.blocks.map(b => b.lotId));
-  for (const lot of after.lo) {
-    const mine = blds.filter(c => c.lo?.includes(lot.id));
-    if (!mine.length) continue;
-    const ll = plan.localLots.find(l => l.id === lot.id);
-    let d;
-    try { d = densityOf(lot, ll, mine, amap, plan.proj); } catch (e) { log(`  (không tính được mật độ ${lot.ma}: ${e.message})`); continue; }
-    if (built.has(lot.id)) dens.push({ ma: lot.ma, matDo: d.matDo });
-    if (d.vuot) {
-      const demoOnly = densityOf(lot, ll, mine.filter(c => c.thuocTinh?.nguon === NGUON), amap, plan.proj);
-      (demoOnly.vuot ? over : overTay).push(`${lot.ma} ${pct(d.matDo)}`);
+  // 4. khớp từng lô
+  const tplCache = new Map();
+  const template = async a => {
+    if (!tplCache.has(a.file)) {
+      const r = await fetch(new URL(`/files/mo-hinh/${a.file}`, base));
+      if (!r.ok) throw new Error(`không tải được tệp mẫu ${a.ten}: HTTP ${r.status}`);
+      tplCache.set(a.file, Buffer.from(await r.arrayBuffer()));
     }
-  }
-  const density = {
-    min: dens.length ? Math.min(...dens.map(d => d.matDo)) : 0,
-    max: dens.length ? Math.max(...dens.map(d => d.matDo)) : 0,
-    avg: dens.length ? dens.reduce((s, d) => s + d.matDo, 0) / dens.length : 0,
-    over, overTay, lots: dens,
+    return tplCache.get(a.file);
   };
-  const libAfter = after.thuVien.length;
-  const s = plan.summary;
-  log('\n===== TÓM TẮT TỰ ĐIỀN =====');
-  log(`  Khối theo hình lô (CN ${plan.blocks.filter(b => b.cls !== 'CC').length}, CC ${plan.blocks.filter(b => b.cls === 'CC').length}): ${plan.blocks.length}`);
-  for (const d of s.dacBiet) log(`  ${d.ma.padEnd(8)} ${d.mau.padEnd(30)} tiLe ${d.tiLe}`);
-  log(`  Cây: ${s.cay.duong + s.cay.loXanh + s.cay.vienLo + s.cay.ranh} (đường ${s.cay.duong} / lô xanh ${s.cay.loXanh} / ranh ${s.cay.ranh} / viền lô ${s.cay.vienLo}${s.cay.tia ? `; tỉa ${s.cay.tia}` : ''})`);
-  log(`  Cột đèn: ${s.den}${den ? '' : ' (tắt — bật bằng --den)'}`);
-  log(`  Tổng chỗ đặt mới: ${all.length} (đã xoá ${demo.length} cũ; giữ ${giu.length} đặt tay)`);
-  log(`  Mật độ lô có khối (${dens.length}): min ${pct(density.min)}, tb ${pct(density.avg)}, max ${pct(density.max)}`);
-  log(`  Lô vượt chỉ tiêu do chỗ đặt demo: ${over.length ? over.join(', ') : 'không có'}`);
-  if (overTay.length) log(`  Lô vượt chỉ tiêu do công trình ĐẶT TAY (không đụng tới): ${overTay.join(', ')}`);
-  if (s.chuaCoMau.length) log(`  Lô đặc biệt chưa có mẫu (để trống): ${s.chuaCoMau.join(', ')}`);
-  if (s.boQua.length) { log(`  Bỏ qua ${s.boQua.length}:`); for (const b of s.boQua) log(`    - ${b.ma}: ${b.lyDo}`); }
-  log(`  Thư viện: ${libBefore} → ${libAfter} mẫu${donThuVien ? ` (xoá ${deletedModels} mẫu "(demo)" cũ)` : ''}`);
+  const fitted = [], viec = [];
+  let pitchDone = false, bytes = 0;
+  for (const job of jobs) {
+    if (job.kind === 'san-bong' && pitchDone) continue;
+    const ll = llById.get(job.lotId);
+    if (!ll?.rings.length) { skipped.push({ ma: job.ma, lyDo: 'lô rỗng' }); continue; }
+    let part = ll.rings[0];
+    for (const p of ll.rings) if (Math.abs(ringArea(p[0])) > Math.abs(ringArea(part[0]))) part = p;
+    const reasons = [];
+    let done = null;
+    for (let k = 0; k < job.tries.length; k++) {
+      const a = assetByName(lib, job.tries[k]);
+      if (!a) { reasons.push(`không có mẫu "${job.tries[k]}" trong thư viện`); continue; }
+      // xưởng: chỉ mẫu cuối (nhỏ nhất) được thu nhỏ đều; trước đó thử mẫu nhỏ hơn
+      const r = await fitTemplateGlb(await template(a), { ma: job.ma, rings: part }, roads, { mauGoc: a.ten, noScale: job.kind === 'xuong' && k < job.tries.length - 1 });
+      if (!r.ok) { reasons.push(`${a.ten}: ${r.lyDo}`); continue; }
+      done = { a, r };
+      break;
+    }
+    if (!done) {
+      if (job.kind !== 'san-bong') skipped.push({ ma: job.ma, lyDo: reasons.join('; ') || 'không khớp được' });
+      continue;
+    }
+    const { a, r } = done;
+    bytes += r.buf.length;
+    const up = await upload(api, fittedName(a.ten, job.ma), 'cong-trinh', r.buf);
+    const [lon, lat] = proj.toLL(r.origin[0], r.origin[1]);
+    const quyTac = job.kind === 'xuong' ? `khop-lo:${/Xưởng mẫu (\w+)/.exec(a.ten)?.[1] ?? 'xuong'}` : job.kind === 'san-bong' ? `san-bong:${job.ma}` : `lo-dac-biet:${job.ma}`;
+    viec.push({
+      // z = đáy thấp nhất của mẫu (ao lắng, phao bơm âm dưới mặt đất): lớp công trình nâng mẫu theo bbox.min.y, z bù lại để mặt
+      // đất của mẫu (y = 0) nằm đúng mặt đất sa bàn
+      op: 'them', moHinh: up.id, ten: up.ten, lon, lat, z: Math.min(0, Math.round((up.bbox?.min?.[1] ?? 0) * 100) / 100) + 0, xoay: 0, tiLe: 1, lo: [job.lotId],
+      thuocTinh: {
+        nguon: NGUON, quyTac, thayLo: true, lo: job.ma, mau_goc: a.ten, xoay_mau: Math.round(r.extras.xoay * 10) / 10, tiLe_mau: r.extras.tiLe,
+        bo_nha: r.bo.nha.join(', ') || '—', bo_cay: r.bo.cay, cay_moi: r.extras.cay_moi, day: dayAttr(r.coreRings, r.origin),
+      },
+    });
+    fitted.push({ ma: job.ma, kind: job.kind, mau: a.ten, xoay: r.extras.xoay, tiLe: r.extras.tiLe, roadDist: r.fit.roadDist, boNha: r.bo.nha, boTuong: r.bo.tuong, boKhac: r.bo.khac, boCay: r.bo.cay, cayMoi: r.extras.cay_moi, coreNames: r.keptCore, kb: Math.round(r.buf.length / 1024), modelId: up.id });
+    if (job.kind === 'san-bong') pitchDone = true;
+  }
+  if (!pitchDone && jobs.some(j => j.kind === 'san-bong')) skipped.push({ ma: '(sân bóng)', lyDo: 'không lô cây xanh công cộng nào vừa sân' });
+  log(`  ${fitted.length} GLB khớp lô (${(bytes / 1024 / 1024).toFixed(1)} MB).`);
+
+  // 5. ghi
+  rev = await sendBatches(api, duAn, viec, { rev, log, label: 'them' });
+  const libAfter = (await api.get('/api/mo-hinh')).mh.length;
+
+  log('\n===== TÓM TẮT TỰ ĐIỀN (mẫu khớp lô) =====');
+  log(`  ${'Lô'.padEnd(9)} ${'Mẫu'.padEnd(28)} xoay°   tỉ lệ  bỏ (nhà | tường | khác | cây)  + cây rào`);
+  for (const f of fitted) log(`  ${f.ma.padEnd(9)} ${f.mau.slice(0, 28).padEnd(28)} ${fmt(f.xoay).padStart(5)}  ${String(f.tiLe).padStart(5)}  ${f.boNha.join(',') || '—'} | ${f.boTuong.join(',') || '—'} | ${f.boKhac.join(',') || '—'} | ${f.boCay}  +${f.cayMoi}`);
+  if (skipped.length) { log(`  Bỏ qua ${skipped.length}:`); for (const b of skipped) log(`    - ${b.ma}: ${b.lyDo}`); }
+  log(`  Lô CN dựng từ khảo sát (không GLB): ${[...surveyedLots].filter(m => /^CN-/.test(m)).length}`);
+  log(`  Tổng chỗ đặt mới: ${viec.length} (đã xoá ${demo.length} cũ; giữ ${giu.length} đặt tay)`);
+  log(`  Thư viện: ${libBefore} → ${libAfter} mẫu${donThuVien ? ` (xoá ${deletedModels} mẫu do script tạo)` : ''}`);
   log(`  Thời gian: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  return { removed: demo.length, created: all.length, deletedModels, libBefore, libAfter, summary: s, blocks: plan.blocks, density, ms: Date.now() - t0, rev };
+  return { removed: demo.length, created: viec.length, deletedModels, libBefore, libAfter, fitted, skipped, surveyedLots: [...surveyedLots], ms: Date.now() - t0, rev };
 }
 
 function parseArgs(argv) {
-  const o = { mayChu: 'http://127.0.0.1:8080', cauHinh: path.join(ROOT, 'scripts/saban/demo-quy-tac.json'), xoa: false, donThuVien: false, cay: true, den: false };
+  const o = { mayChu: 'http://127.0.0.1:8080', xoa: false, donThuVien: false, khaoSat: path.join(ROOT, 'src/assets/songkhoai.json') };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--du-an') o.duAn = argv[++i];
     else if (a === '--may-chu') o.mayChu = argv[++i];
-    else if (a === '--cau-hinh') o.cauHinh = argv[++i];
     else if (a === '--xoa') o.xoa = true;
     else if (a === '--don-thu-vien') o.donThuVien = true;
-    else if (a === '--khong-cay') o.cay = false;
-    else if (a === '--den') o.den = true;
-    else if (a === '--khong-den') o.den = false;
+    else if (a === '--khao-sat') o.khaoSat = argv[++i];
+    else if (a === '--cau-hinh' || a === '--den' || a === '--khong-den' || a === '--khong-cay') { if (a === '--cau-hinh') i++; console.log(`(bỏ qua ${a}: đợt 3 không đặt cây/đèn GLB — bộ dựng cảnh tự vẽ)`); }
     else throw new Error(`tham số lạ: ${a}`);
   }
   if (!o.duAn) throw new Error('thiếu --du-an <mã>');
   return o;
 }
 
-async function readKhaoSat(rel) {
-  if (!rel) return [];
-  try {
-    const j = JSON.parse(await fs.readFile(path.resolve(ROOT, rel), 'utf8'));
-    return featuresOf(j.congtrinh).filter(f => f.properties?.loai === 'san_bong');
-  } catch { return []; }
+/** Công trình khảo sát (GeoJSON features) từ tệp JSON có khoá congtrinh (src/assets/songkhoai.json) hoặc FeatureCollection. */
+export async function readKhaoSat(file) {
+  if (!file) return [];
+  try { const j = JSON.parse(await fs.readFile(file, 'utf8')); return featuresOf(j.congtrinh ?? j); } catch { return []; }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     const o = parseArgs(process.argv.slice(2));
-    let user = {};
-    try { user = JSON.parse(await fs.readFile(o.cauHinh, 'utf8')); } catch (e) {
-      if (e.code !== 'ENOENT') throw new Error(`không đọc được cấu hình ${o.cauHinh}: ${e.message}`);
-      console.log(`(không có ${o.cauHinh}: dùng quy tắc mặc định)`);
-    }
-    const cfg = mergeConfig(user);
-    await runAutoFill({ base: o.mayChu, duAn: o.duAn, cfg, xoa: o.xoa, donThuVien: o.donThuVien, cay: o.cay, den: o.den, khaoSat: await readKhaoSat(cfg.sanBong?.khaoSat) });
+    await runAutoFill({ base: o.mayChu, duAn: o.duAn, xoa: o.xoa, donThuVien: o.donThuVien, khaoSat: o.duAn === 'songkhoai' ? await readKhaoSat(o.khaoSat) : [] });
   } catch (e) {
     if (e?.cause?.code === 'ECONNREFUSED') console.error('lỗi: không kết nối được máy chủ — chạy `npm start` trước (hoặc --may-chu <địa chỉ>).');
     else console.error('lỗi:', e?.message ?? e);

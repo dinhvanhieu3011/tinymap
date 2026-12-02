@@ -342,10 +342,10 @@ test('splitTagged: --xoa chỉ lấy chỗ đặt nhãn demo, giữ chỗ đặt
   assert.deepEqual(r.giu.map(c => c.id), ['b', 'c', 'd']);
 });
 
-test('demoModelsToRemove: chỉ mẫu "(demo)" không được chỗ đặt không nhãn dùng; giữ mẫu gốc và mẫu cây/đèn', () => {
-  const lib = [{ id: 'g', ten: 'Trạm biến áp' }, { id: 'p', ten: 'Xưởng mẫu S · nhà xưởng (demo)' }, { id: 'u', ten: 'Xưởng mẫu M · văn phòng (demo)' }, { id: 't', ten: 'Cây tạm (demo)' }];
-  const r = demoModelsToRemove(lib, [{ moHinh: 'u' }, { moHinh: 'g' }], ['Cây tạm (demo)']);
-  assert.deepEqual(r.map(a => a.id), ['p']);
+test('demoModelsToRemove: chỉ mẫu do script tạo ("(demo)", "… — <mã lô>") không được chỗ đặt không nhãn dùng; giữ mẫu gốc', () => {
+  const lib = [{ id: 'g', ten: 'Trạm biến áp' }, { id: 'p', ten: 'Xưởng mẫu S · nhà xưởng (demo)' }, { id: 'u', ten: 'Xưởng mẫu M · văn phòng (demo)' }, { id: 'f', ten: 'Xưởng mẫu M — CN-M-05' }, { id: 'h', ten: 'Xưởng mẫu S — CN-S-01' }];
+  const r = demoModelsToRemove(lib, [{ moHinh: 'u' }, { moHinh: 'g' }, { moHinh: 'h' }]);
+  assert.deepEqual(r.map(a => a.id), ['p', 'f']);
 });
 
 // ───── mẫu tạm ─────
@@ -370,7 +370,7 @@ test('mẫu tạm: cây ≤ 300 tam giác, cao ~6 m, tán r ≈ 2,6 m, hai sắc
 });
 
 // ───── HTTP thật: idempotent, giữ chỗ đặt tay, --don-thu-vien an toàn, --xoa ─────
-test('auto-fill qua HTTP: khối từng lô, chạy 2 lần như nhau, chỗ đặt tay còn, --don-thu-vien không xoá mẫu gốc/mẫu đang dùng tay, --xoa', async () => {
+test('auto-fill qua HTTP (đợt 3): mẫu xưởng khớp lô cho lô CN không khảo sát, lô có khảo sát không GLB, chạy 2 lần như nhau, chỗ đặt tay + mẫu gốc còn, --xoa', async () => {
   const { createServer } = await import('../server/index.mjs');
   const { runAutoFill } = await import('../scripts/saban/auto-fill.mjs');
   const { addBox, toGlb } = await import('./helpers/make-glb.mjs');
@@ -388,10 +388,17 @@ test('auto-fill qua HTTP: khối từng lô, chạy 2 lần như nhau, chỗ đ�
   const quiet = () => {};
   const J = async (p, o) => (await fetch(base + p, o)).json();
   try {
-    const boxGlb = async ([w, h, d], name = 'Nha') => {
+    /** Xưởng mẫu nhỏ (khung 40 × 60): buildings (xưởng 24×30, văn phòng 10×6), site (ground, paving_and_parking, fence_and_gate, trees). */
+    const tplGlb = async () => {
       const doc = new Document(); doc.setLogger(new Logger(Logger.Verbosity.SILENT));
       const buf = doc.createBuffer();
-      doc.createScene('s').addChild(doc.createNode(name).setMesh(addBox(doc, buf, [w, h, d], 'nha')).setTranslation([0, 0, -d]));
+      const box = (n, x0, y0, w, d, h) => doc.createNode(n).setMesh(addBox(doc, buf, [w, h, d], n)).setTranslation([x0, 0, -(y0 + d)]);
+      const b = doc.createNode('buildings').addChild(box('factory_building_01', 8, 18, 24, 30, 9)).addChild(box('office_building_01', 6, 6, 10, 6, 7));
+      const fence = doc.createNode('fence_and_gate').setMesh(addBox(doc, buf, [40, 2, 0.2], 'f'));
+      const tree = addBox(doc, buf, [1, 5, 1], 'tree');
+      const trees = doc.createNode('trees').addChild(doc.createNode('tree_001').setMesh(tree).setTranslation([3, 0, -3])).addChild(doc.createNode('tree_002').setMesh(tree).setTranslation([37, 0, -57]));
+      const site = doc.createNode('site').addChild(doc.createNode('ground').setMesh(addBox(doc, buf, [44, 1, 64], 'g')).setTranslation([-2, -1, -62])).addChild(fence).addChild(trees);
+      doc.createScene('s').addChild(doc.createNode('factory_template_S').setExtras({ lot_size_m: '40 x 60' }).addChild(doc.createNode('factory').addChild(b).addChild(site)));
       return toGlb(doc);
     };
     const up = async (ten, glb) => {
@@ -399,9 +406,7 @@ test('auto-fill qua HTTP: khối từng lô, chạy 2 lần như nhau, chỗ đ�
       assert.equal(r.status, 201);
       return (await r.json()).mh;
     };
-    const goc = await up('Mẫu gốc của chủ', await boxGlb([20, 8, 20]));
-    const oldPart = await up('Xưởng mẫu S · nhà xưởng (demo)', await boxGlb([30, 8, 30], 'P1'));     // phần cũ: phải bị dọn
-    const usedPart = await up('Xưởng mẫu M · văn phòng (demo)', await boxGlb([12, 8, 12], 'P2'));    // phần cũ, đang được đặt tay: giữ
+    const goc = await up('Xưởng mẫu S (40×60 m)', await tplGlb());
     const canh0 = await J('/api/du-an/mau/canh');
     const post = async body => {
       const c = await J('/api/du-an/mau/canh');
@@ -409,56 +414,48 @@ test('auto-fill qua HTTP: khối từng lô, chạy 2 lần như nhau, chỗ đ�
       assert.equal(r.status, 201);
       return (await r.json()).ct.id;
     };
-    const handId = await post({ moHinh: goc.id, lon: 106.8086, lat: 20.9737, ten: 'Đặt tay' });
-    const handPart = await post({ moHinh: usedPart.id, lon: 106.8092, lat: 20.9757, ten: 'Đặt tay phần' });
-    // chỗ đặt có nhãn trỏ vào phần cũ: xoá theo dây chuyền khi dọn
-    await post({ moHinh: oldPart.id, lon: 106.8095, lat: 20.9745, thuocTinh: { nguon: NGUON } });
-    assert.ok(canh0);
+    // chỗ đặt tay ngoài lô CN (giữ nguyên)
+    const handId = await post({ moHinh: goc.id, lon: 106.8120, lat: 20.9770, ten: 'Đặt tay' });
+    // khảo sát: một nhà trong CN-02 → CN-02 dựng từ khảo sát, không GLB
+    const cn02 = canh0.lo.find(l => l.ma === 'CN-02'), ring = cn02.geom.type === 'Polygon' ? cn02.geom.coordinates[0] : cn02.geom.coordinates[0][0];
+    const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length, cy = ring.reduce((s, p) => s + p[1], 0) / ring.length, d = 0.00005;
+    const khaoSat = [{ type: 'Feature', properties: { nhom: 'nha', loai: 'xuong', lo: 'CN-02' }, geometry: { type: 'Polygon', coordinates: [[[cx - d, cy - d], [cx + d, cy - d], [cx + d, cy + d], [cx - d, cy + d], [cx - d, cy - d]]] } }];
 
-    const cfg = mergeConfig({});
-    const r1 = await runAutoFill({ base, duAn: 'mau', cfg, donThuVien: true, log: quiet });
-    const lib1 = (await J('/api/mo-hinh')).mh;
-    const has = id => lib1.some(a => a.id === id);
-    assert.ok(!has(oldPart.id), 'phần "(demo)" cũ bị dọn');
-    assert.ok(has(usedPart.id), 'phần "(demo)" đang được đặt tay: giữ');
-    assert.ok(has(goc.id), 'mẫu gốc giữ');
-    assert.equal(r1.deletedModels, 1);
+    const r1 = await runAutoFill({ base, duAn: 'mau', donThuVien: true, khaoSat, log: quiet });
     const after1 = await J('/api/du-an/mau/canh');
-    assert.ok(after1.congTrinh.some(c => c.id === handId) && after1.congTrinh.some(c => c.id === handPart), 'chỗ đặt tay còn');
-    assert.ok(!after1.congTrinh.some(c => c.moHinh === oldPart.id), 'chỗ đặt nhãn của phần cũ đã gỡ');
+    const lib1 = (await J('/api/mo-hinh')).mh;
+    assert.ok(lib1.some(a => a.id === goc.id), 'mẫu gốc giữ');
+    assert.ok(after1.congTrinh.some(c => c.id === handId), 'chỗ đặt tay còn');
     const demo1 = after1.congTrinh.filter(c => c.thuocTinh?.nguon === NGUON);
     assert.equal(demo1.length, r1.created);
-    // mỗi lô CN có đúng một khối
-    const blocks = demo1.filter(c => /^khoi:/.test(c.thuocTinh.quyTac));
-    const cn = after1.lo.filter(l => /^CN-/.test(l.ma));
-    assert.equal(blocks.length, cn.length, `khối ${blocks.length} / lô CN ${cn.length}`);
-    for (const l of cn) assert.equal(blocks.filter(b => b.lo[0] === l.id).length, 1, `lô ${l.ma}: 1 khối`);
-    for (const b of blocks) {
-      const a = lib1.find(x => x.id === b.moHinh);
-      assert.match(a.ten, /^Khối xưởng CN-\d+ \(demo\)$/);
-      assert.equal(a.loai, 'cong-trinh');
-      assert.ok(b.thuocTinh.cao_m >= 10 && typeof b.thuocTinh.day === 'string');
+    const cn01 = after1.lo.find(l => l.ma === 'CN-01');
+    const on01 = demo1.filter(c => c.lo[0] === cn01.id), on02 = demo1.filter(c => c.lo[0] === cn02.id);
+    assert.equal(on02.length, 0, 'CN-02 (có khảo sát): không GLB');
+    const skip01 = r1.skipped.find(s => s.ma === 'CN-01');
+    assert.ok(on01.length === 1 || skip01, `CN-01: đúng 1 GLB khớp lô hoặc bỏ qua có lý do (${skip01?.lyDo})`);
+    if (on01.length) {
+      const a = lib1.find(x => x.id === on01[0].moHinh);
+      assert.equal(a.ten, 'Xưởng mẫu S — CN-01');
+      assert.equal(on01[0].thuocTinh.thayLo, true);
+      assert.equal(on01[0].thuocTinh.mau_goc, goc.ten);
+      const f = r1.fitted.find(x => x.ma === 'CN-01');
+      assert.ok(f.coreNames.includes('factory_building_01'), 'giữ tên khối lõi');
     }
-    assert.ok(demo1.some(c => c.thuocTinh.quyTac?.startsWith('cay-')), 'có cây');
-    assert.equal(r1.density.over.length, 0, 'không lô nào vượt mật độ do demo');
+    assert.ok(!demo1.some(c => /^cay|^den/.test(c.thuocTinh.quyTac || '')), 'không cây/đèn GLB');
 
-    const r2 = await runAutoFill({ base, duAn: 'mau', cfg, donThuVien: true, log: quiet });
-    assert.equal(r2.removed, r1.created, 'lần 2 gỡ đúng số chỗ đặt lần 1');
+    const r2 = await runAutoFill({ base, duAn: 'mau', donThuVien: true, khaoSat, log: quiet });
+    assert.equal(r2.removed, r1.created);
     const after2 = await J('/api/du-an/mau/canh');
     const key = c => `${c.moHinh}|${c.lon.toFixed(9)}|${c.lat.toFixed(9)}|${c.xoay}|${c.tiLe}|${c.lo.join()}`;
-    const demo2 = after2.congTrinh.filter(c => c.thuocTinh?.nguon === NGUON);
-    assert.deepEqual(demo2.map(key).sort(), demo1.map(key).sort(), 'lần 2 cho kết quả y hệt');
-    const lib2 = (await J('/api/mo-hinh')).mh;
-    assert.deepEqual(lib2.map(a => a.id).sort(), lib1.map(a => a.id).sort(), 'thư viện như lần 1 (khối cùng byte → cùng mẫu)');
-    assert.ok(lib2.some(a => a.id === usedPart.id) && lib2.some(a => a.id === goc.id));
+    assert.deepEqual(after2.congTrinh.filter(c => c.thuocTinh?.nguon === NGUON).map(key).sort(), demo1.map(key).sort(), 'lần 2 y hệt (cùng byte → cùng mẫu)');
 
-    const r3 = await runAutoFill({ base, duAn: 'mau', cfg, xoa: true, donThuVien: true, log: quiet });
+    const r3 = await runAutoFill({ base, duAn: 'mau', xoa: true, donThuVien: true, log: quiet });
     assert.equal(r3.created, 0);
     const after3 = await J('/api/du-an/mau/canh');
-    assert.deepEqual(after3.congTrinh.map(c => c.id).sort(), [handId, handPart].sort(), '--xoa chỉ còn chỗ đặt tay');
+    assert.deepEqual(after3.congTrinh.map(c => c.id), [handId], '--xoa chỉ còn chỗ đặt tay');
     const lib3 = (await J('/api/mo-hinh')).mh;
-    assert.ok(!lib3.some(a => /^Khối xưởng/.test(a.ten)), '--xoa --don-thu-vien dọn cả khối');
-    assert.ok(lib3.some(a => a.id === usedPart.id) && lib3.some(a => a.id === goc.id) && lib3.some(a => a.ten === 'Cây tạm (demo)'));
+    assert.ok(!lib3.some(a => / — CN-/.test(a.ten)), '--xoa --don-thu-vien dọn mẫu khớp lô');
+    assert.ok(lib3.some(a => a.id === goc.id), 'mẫu gốc còn');
   } finally {
     server.closeAllConnections();
     await new Promise(r => server.close(r));

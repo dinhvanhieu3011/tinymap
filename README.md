@@ -113,47 +113,58 @@ Danh sách cố định trong script (xưởng mẫu S/M/L/XL, Tamagawa, nhà đ
 **Chưa có**: ghép/chia/khôi phục lô (đợt 4), trang chi tiết công trình (đợt 3), hệ VN2000 chính thức của dự án (hiện là
 giả định), xuất CityJSON; đăng nhập.
 
-### Trang demo (tự điền)
+### Trang demo (tự điền, đợt 3: kiểu nhìn trang Phú Hà + mẫu khớp lô)
 
-Không cần đặt tay từng công trình, từng cây: script dựng **một khối nhà theo đúng hình lô** cho mỗi lô công nghiệp/dịch vụ, đặt
-mẫu thật của chủ dự án ở lô hạ tầng (trạm, nhà điều hành, sân bóng), trồng cây ở lô cây xanh, dọc ranh và dọc đường; trang hiện
-trên **nền Sơ đồ** kiểu bản dựng quy hoạch (nền kaki đặc, lô tô màu theo loại đất, mặt nhựa, mặt nước, ranh đỏ).
+Trang sa bàn dựng cảnh bằng **chính bộ dựng của trang OSM** (`World`: `src/scene/world.js` + `builders.js` + `materials.js`,
+`planLandUse`) — nền sáng, xưởng mái dốc xanh/xám theo lô, đường có vạch kẻ + vỉa hè + nút giao, kênh xanh, cây dày dọc đường,
+cột đèn, xe chạy, xe đỗ, dựng dần theo ô (`src/saban/engine-model.js` chuyển gói `/canh` thành đầu vào của bộ dựng):
+
+- lô CN **có dữ liệu khảo sát** (công trình khoanh từ ảnh, `src/assets/songkhoai.json` → `congtrinh`: CN-XL-05/06/09/10/11,
+  CN-M-04/06/08, CN-S-04/14/15 + vài lô HT) → dựng **đúng hiện trạng** (`surveyedToLocal`: mái theo `mau_mai`, cao theo
+  `cao_uoc_m`; vd. CN-XL-11 có 20 nhà), không đặt GLB;
+- lô **có mô hình GLB đặt sẵn** (chỗ đặt mẫu `cong-trinh`) → bộ dựng chỉ trải nền (không sinh xưởng ước tính, bỏ nhà khảo sát);
+- lô còn lại → xưởng ước tính của `planLandUse` (như trang OSM).
+- Lô vẫn chọn được (bấm, danh sách), có viền mảnh + lô chọn viền cam; nhãn mã lô; thẻ lô tính mật độ gồm cả nhà của bộ dựng.
+- **Nền: Sơ đồ** (mặc định) = cảnh như trang Phú Hà không ảnh; **Vệ tinh** = cùng cảnh + ảnh Esri quanh khu (Basemap của bộ dựng).
+- Chỗ đặt đơn đã nạp được **gộp lệnh vẽ** theo vật liệu (4 giỏ, `placement.js`): 85 mẫu khớp lô ≈ 300 lệnh vẽ thay vì ~3 000.
 
 ```bash
 npm start                                                             # 1. máy chủ (giữ chạy)
-node scripts/saban/auto-fill.mjs --du-an songkhoai --don-thu-vien     # 2. tự điền (= npm run saban:demo), ~10–60 s
+node scripts/saban/auto-fill.mjs --du-an songkhoai --don-thu-vien     # 2. tự điền (= npm run saban:demo), ~50 s
 # 3. mở http://127.0.0.1:8080/saban.html?du-an=songkhoai
 ```
 
-- Script **chỉ nói chuyện với máy chủ đang chạy qua HTTP** (`--may-chu http://127.0.0.1:8080` mặc định): kiểm hợp lệ, `rev`,
-  nhật ký và chặn Host vẫn áp dụng; ghi bằng lô nguyên tử `cong-trinh/lo-loat` (≤ 500 việc/lần, tự đọc lại `rev` khi 409).
-- **Khối theo hình lô** (`massing.mjs`): đáy = lô **co vào đều** một khoảng lùi d (phép co Minkowski: lô trừ các "viên nang"
-  bán kính d quanh mọi cạnh — không tự cắt; góc lõm bo tròn), d tìm nhị phân để mật độ = mục tiêu tất định theo id lô (CN-S
-  45–55 %, M 42–52 %, L 38–48 %, XL 35–45 %, CC 35–50 %; trần 55 %); lùi tối thiểu 6 m tới mọi cạnh lô; rút gọn Douglas–Peucker
-  ~1 m, ≤ 24 đỉnh; ≥ 99,5 % đáy trong lô. Cao CN-S 10–14 m, M 12–16, L 14–20, XL 16–24, CC 12–30. Mỗi khối là **một GLB riêng**
-  (`Khối xưởng <mã lô> (demo)`, vài KB; nút `khoi_<mã>`, extras `{ lo, cao_m, mat_do_pct, nguon }`; gốc = trọng tâm đáy) và **một
-  chỗ đặt** ở trọng tâm, `xoay 0`, `tiLe 1`; `thuocTinh.day` mang đáy thật để trang tính mật độ theo đáy thật (không theo hộp
-  bao). Lô có công trình đặt tay: trừ phần đó (+6 m) trước khi co; còn < 15 % → để trống, ghi lý do.
-- **Lô đặc biệt** (`loDacBiet`: HT-01/04 xử lý nước thải, HT-06/08 trạm biến áp, HT-02 cấp nước, CC-01 nhà điều hành; `null` =
-  để trống) và sân bóng (lô cây xanh công cộng, ưu tiên lô có sân khảo sát): mẫu thật (tách phần, bỏ tấm nền), **thu nhỏ đều**
-  (`tiLe`, nhị phân, sàn `tiLeToiThieu` 0,5) tới khi ≥ 98 % đáy trong lô — chỗ DUY NHẤT script đổi tỉ lệ; không vừa → bỏ qua.
-- **Cây** (trần `cay.toiDa` 3 400): hàng viền 11 m + lưới thưa trong lô cây xanh, hàng 12 m dọc ranh khu, 22 m dọc đường (trong
-  ranh chỉ trên lô cây xanh); lô xưởng để trống như bản tham chiếu. **Cột đèn**: tắt mặc định, bật bằng `--den`.
-- **Nhãn**: mọi chỗ đặt do script tạo có `thuocTinh.nguon = "demo-tu-dong"` (+ `quyTac`). Mỗi lần chạy, script **xoá trước** các
-  chỗ đặt có nhãn này rồi đặt lại; công trình bạn đặt tay (không có nhãn) **không bị đụng tới**. Không dùng ngẫu nhiên: chạy lại
-  cho kết quả y hệt (khối cùng byte → máy chủ trả đúng mẫu cũ).
-- `--don-thu-vien`: sau khi gỡ chỗ đặt nhãn demo, xoá khỏi thư viện mọi mẫu tên kết thúc `(demo)` **không được chỗ đặt không
-  nhãn nào** (ở mọi dự án) dùng — trừ Cây tạm/Cột đèn tạm (`DELETE /api/mo-hinh/:id?ca-cho-dat=1`). Mẫu gốc không bị xoá.
-- `--xoa`: chỉ gỡ chỗ đặt nhãn demo (kèm `--don-thu-vien` thì dọn cả mẫu demo). `--khong-cay`, `--den`, `--cau-hinh <tệp>`.
-- Cuối lần chạy in tóm tắt: số khối, mẫu thật + `tiLe`, cây, lô bỏ qua kèm lý do, mật độ min/tb/max, lô vượt chỉ tiêu (do demo
-  phải là 0), thư viện trước/sau.
-- **Nền**: công tắc **Nền: Vệ tinh | Sơ đồ** ở thanh trên. **Mặc định Sơ đồ** (nhớ trong phiên): tấm nền đặc #a99f7f rộng quanh
-  khu; lô đặc theo `mauLoaiDat` (bảng màu bản dựng tham chiếu: công nghiệp #e1d5b9, dịch vụ #ebb579, cây xanh #7fb55c / #689b4f,
-  nước #5c8b95, hạ tầng #b9afd1; dự án nhập trước còn bảng màu tạm cũ thì trang tự dùng bảng này); mặt nhựa #606264 = phần trong
-  ranh không thuộc lô + hành lang tim đường × lộ giới ngoài ranh (`src/saban/flat.js`); nen.nuoc chỉ vẽ phần ngoài mọi lô; ranh
-  khu nét đỏ #c72c2c; không trong suốt, không sương, không tone mapping. **Vệ tinh** (`?nen=ve-tinh`) là tuỳ chọn: ảnh Esri do
-  trình duyệt tải (cần Internet; dòng nguồn ảnh góc dưới trái), lô tô mờ 45 %; không tải được → báo một lần và về Sơ đồ.
-- Kiểm thử trên bản chép dữ liệu thật: `node tests/e2e/demo-fill.mjs` (không có `data/` thì bỏ qua).
+**Mẫu khớp lô** (`scripts/saban/fit-template.mjs`, phần thuần `fit-template-lib.mjs`): mẫu "cả lô" của chủ dự án →
+một GLB MỚI cho từng lô:
+
+- **Lõi giữ nguyên** (cây con `buildings` / `process_units` và khối công trình cùng cấp như `switchyard_110kv`,
+  `treatment_train_*`): hình học, tên nút, extras, vật liệu chép nguyên. Khối phụ ra ngoài lô hoặc đè khối khác bị bỏ ("nhà thừa").
+- **Hướng**: mặt tiền mẫu (phía Nam, +z glTF) quay ra **tim đường gần nhất** — thử 4 cạnh của hình chữ nhật bao nhỏ nhất của
+  lô; chọn: không thu nhỏ → mặt tiền gần mép đường nhất → ít bỏ khối → trục dài theo cạnh dài lô.
+- **Kích thước**: lõi + lùi 6 m phải lọt lô; chỉ khi lõi chính không lọt mới **thu nhỏ đều** cả mẫu (sàn 0,6; dưới → bỏ qua có
+  lý do). Mẫu xưởng: thử hạng của lô (CN-S/M/L/XL) rồi các hạng nhỏ hơn ở tỉ lệ 1, chỉ mẫu nhỏ nhất được thu nhỏ.
+- **Sân dựng lại theo lô**: `ground` = lô co 0,5 m; `paving` = sân quanh lõi (6 m) trong lô co 3 m + đường vào từ cổng; `fence`
+  dọc ranh lô (cách 0,3 m) chừa cổng 14 m ở chỗ cổng của mẫu; cây mẫu ngoài lô / đè nhà / đè sân bỏ, thêm cây dọc rào (3 m vào
+  trong) theo khoảng cách cây của mẫu. Vật sân khác (cột cờ, cột đèn, bãi sỏi) giữ nếu trong lô. Trạm bơm trên hồ: chỉ bỏ nền +
+  mặt hồ của mẫu (hồ thật do sa bàn vẽ).
+- Hướng + tỉ lệ nướng vào nút gốc; gốc GLB = tâm lô ⇒ chỗ đặt `xoay 0`, `tiLe 1`. Extras gốc: `khop_lo { lo, mau_goc, xoay,
+  tiLe, bo: { nha, tuong, khac, cay }, cay_moi, nguon: 'khop-lo-tu-dong' }`.
+- Thử một lô: `node scripts/saban/fit-template.mjs --mau models/factory_template_M.glb --canh canh.json --lo CN-M-05 --ra out.glb`.
+
+**auto-fill.mjs** (chỉ qua HTTP của máy chủ đang chạy: kiểm hợp lệ, `rev`, nhật ký, chặn Host vẫn áp dụng):
+
+1. gỡ mọi chỗ đặt `thuocTinh.nguon = "demo-tu-dong"` (công trình đặt tay không bị đụng);
+2. `--don-thu-vien`: xoá mẫu do script tạo (`… (demo)`, `… — <mã lô>`) **không được chỗ đặt không nhãn nào** (mọi dự án) dùng;
+   mẫu gốc của chủ dự án không bao giờ bị chọn;
+3. lô đặc biệt (CC-01 nhà điều hành Amata, HT-08/HT-06 trạm 110 kV, HT-04/HT-01 xử lý nước thải, HT-02 cấp nước, HC-02 trạm bơm
+   nước thô) + mọi lô CN **không** có khảo sát (lô có công trình đặt tay: bỏ qua) + sân bóng ở lô cây xanh công cộng lớn nhất vừa
+   sân → GLB khớp lô, tải lên thư viện `<tên mẫu> — <mã lô>`, **một** chỗ đặt ở tâm lô (`thuocTinh`: `quyTac`, `thayLo`, `lo`,
+   `mau_goc`, `xoay_mau`, `tiLe_mau`, `bo_nha`, `bo_cay`, `cay_moi`, `day` = đáy các khối lõi để tính mật độ);
+4. không đặt cây/đèn GLB (bộ dựng tự vẽ). Tất định: chạy lại → GLB cùng byte → cùng mẫu, cùng chỗ đặt.
+- Nhà máy Tamagawa: bản dựng tổng (`kcn_song_khoai_full.glb`, chỉ tham khảo) không đặt nó ở lô nào → không dùng.
+- Tóm tắt cuối lần chạy: mỗi lô — mẫu, xoay, tỉ lệ, khối/tường/cây bị bỏ, cây rào mới; lô bỏ qua kèm lý do; thư viện trước/sau.
+- `--xoa`: chỉ gỡ chỗ đặt nhãn demo (kèm `--don-thu-vien` thì dọn cả mẫu do script tạo).
+- Kiểm thử trên bản chép dữ liệu thật: `node tests/e2e/demo-fill.mjs` (không có `data/` thì bỏ qua) → `tests/out/demo3-*.png`.
 
 ## Sa bàn số KCN Sông Khoai (bản demo trong app OSM)
 

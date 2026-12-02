@@ -342,6 +342,15 @@ chiếu `models/kcn_song_khoai_full.glb` (chỉ để so, không nạp vào app)
   thật cho `densityOf`); lô HT/CC-01/sân bóng → mẫu thật thu nhỏ đều vừa lô (sàn 0,5); `--don-thu-vien` xoá mẫu "(demo)" cũ
   không ai đặt tay; cây ~3 400 (lô xanh, ranh, lề đường); đèn chỉ khi `--den`.
 
+**Demo v3 (03/12/2026, chủ dự án bác "một khối mỗi lô")** — "giống trang Phú Hà (sabanso.tetdy.top)"; lô có công trình hiện
+hữu không phải một khối; mẫu GLB "sửa khớp" = kích thước, hướng, bỏ nền/cây/nhà/tường thừa — lõi đã xuất đúng.
+- Cảnh trang sa bàn = bộ dựng của trang OSM (`World` + `planLandUse`, `src/saban/engine-model.js`): xưởng mái dốc, đường vạch
+  kẻ/vỉa hè/nút giao, cây, đèn, xe; lô CN có dữ liệu khảo sát (`songkhoai.json` → `congtrinh`) dựng đúng hiện trạng; lô có GLB đặt
+  sẵn chỉ trải nền. Nền Sơ đồ = không ảnh; Vệ tinh = ảnh Esri dưới cùng cảnh. Chỗ đặt đơn gộp lệnh vẽ theo vật liệu.
+- Mẫu khớp lô (`scripts/saban/fit-template*.mjs`): lõi chép nguyên; sân/rào/cây dựng lại theo lô; mặt tiền ra đường gần nhất;
+  chỉ thu nhỏ đều khi lõi không lọt (sàn 0,6). Tự điền: lô đặc biệt + lô CN không khảo sát + sân bóng, mỗi lô một GLB
+  `<mẫu> — <mã lô>`; không cây/đèn GLB. Chi tiết: README "Trang demo".
+
 Trước đợt 1: chốt mốc so sánh cho luồng OSM (working tree hiện có nhiều thay đổi chưa commit — hỏi người dùng có commit làm mốc không).
 
 ## 7. Để người làm tự quyết
