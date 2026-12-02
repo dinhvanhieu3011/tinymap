@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { createStore, StoreError } from './store.mjs';
 import { modelRoutes } from './routes-models.mjs';
+import { ctRoutes } from './routes-ct.mjs';
 
 const gzip = promisify(zlib.gzip);
 
@@ -180,7 +181,7 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
   }
 
   const sendNoContent = res => { res.writeHead(204, { ...SEC, 'Cache-Control': 'no-store' }); res.end(); };
-  const ctx = { store, readBody, readJsonBody, sendJson, sendNoContent, HttpError, maxUploadBytes: Math.floor(uploadMb * 1024 * 1024) };
+  const ctx = { store, log, readBody, readJsonBody, sendJson, sendNoContent, HttpError, maxUploadBytes: Math.floor(uploadMb * 1024 * 1024) };
 
   // Bảng route: { method, match(seg) → boolean, handler(req, res, ctx, seg) }. Route GET phục vụ cả HEAD.
   // Route ghi thêm ở module riêng (routes-models.mjs…) hoặc qua `extraRoutes`.
@@ -201,6 +202,7 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
     { method: 'GET', match: s => s.length === 3 && s[0] === 'files' && s[1] === 'mo-hinh' && MODEL_FILE_RE.test(s[2]),
       handler: (req, res, c, s) => serveModel(req, res, s[2]) },
     ...modelRoutes(ctx),
+    ...ctRoutes(ctx),
     ...extraRoutes,
   ];
   for (const r of routes) {

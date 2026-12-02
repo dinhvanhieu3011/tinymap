@@ -114,7 +114,16 @@ export function createStore(root) {
     if (!lo || !Array.isArray(lo.lo)) throw new StoreError('CORRUPT', 'lo.json sai cấu trúc', { file: 'lo.json' });
     checkDuAn(duAn);
     checkNen(nen);
-    return { duAn, nen, lo: lo.lo, congTrinh: ct?.ct ?? [], thuVien: tv?.mh ?? [] };
+    const revOf = d => (Number.isFinite(d?.rev) ? d.rev : 0);
+    return { duAn, nen, lo: lo.lo, congTrinh: ct?.ct ?? [], thuVien: tv?.mh ?? [], revCongTrinh: revOf(ct), revThuVien: revOf(tv) };
+  }
+
+  /** Tập id lô của dự án (từ lo.json). Dự án không có → NOT_FOUND, id sai → BAD_ID. */
+  async function readLotIds(id) {
+    const dir = await projectDir(id);
+    const lo = await readJsonFile(path.join(dir, 'lo.json'), 'lo.json');
+    if (!lo || !Array.isArray(lo.lo)) throw new StoreError('CORRUPT', 'lo.json sai cấu trúc', { file: 'lo.json' });
+    return new Set(lo.lo.map(l => l?.id).filter(x => typeof x === 'string'));
   }
 
   async function readLoGoc(id) {
@@ -241,5 +250,5 @@ export function createStore(root) {
     return out;
   }
 
-  return { listProjects, readCanh, readLoGoc, readJsonSafe, writeJson, updateDoc, appendLog, writeBytes, readBytes, statPath, listPlacementsUsing };
+  return { listProjects, readCanh, readLotIds, readLoGoc, readJsonSafe, writeJson, updateDoc, appendLog, writeBytes, readBytes, statPath, listPlacementsUsing };
 }
