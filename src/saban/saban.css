@@ -313,3 +313,10 @@ button { cursor: pointer; }
   .sb-seg__b { padding: 0 8px; }
   .sb-credits > span { font-size: 9.5px; }
 }
+
+/* ---------- chú thích nhà khi bấm (bộ dựng cảnh World) ---------- */
+.saban-tip {
+  position: absolute; z-index: 6; transform: translate(12px, 12px); max-width: 320px; pointer-events: none;
+  padding: 6px 9px; border-radius: 7px; font: 12px/1.45 var(--sans, system-ui); background: rgba(17, 19, 23, 0.86); color: #f1efea;
+}
+.saban-tip a { color: #9cc7ff; pointer-events: auto; }

@@ -133,10 +133,43 @@ export function footprintRing(ct, bbox, proj) {
  * → mảng [dx, dy] (≥ 3 điểm) hoặc null.
  */
 export function parseDay(s) {
+  const all = parseDays(s);
+  if (!all) return null;
+  if (all.length === 1) return all[0];
+  // nhiều đáy (mẫu khớp lô: mỗi khối lõi một đáy) → bao lồi của tất cả (để xét thuộc lô)
+  return hull(all.flat());
+}
+
+/** Như parseDay nhưng nhiều đáy, ngăn bằng "|" → mảng đáy hoặc null (một đáy hỏng → null). */
+export function parseDays(s) {
   if (typeof s !== 'string' || !s) return null;
-  const pts = s.split(';').map(p => p.split(',').map(Number));
-  if (pts.length < 3 || pts.some(p => p.length !== 2 || !p.every(Number.isFinite))) return null;
-  return pts;
+  const out = [];
+  for (const part of s.split('|')) {
+    const pts = part.split(';').map(p => p.split(',').map(Number));
+    if (pts.length < 3 || pts.some(p => p.length !== 2 || !p.every(Number.isFinite))) return null;
+    out.push(pts);
+  }
+  return out.length ? out : null;
+}
+
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+
+/** Mọi đáy (mét cục bộ) của chỗ đặt: các đáy trong thuocTinh.day (ngăn "|"), không thì hộp đáy Asset.bbox. */
+export function footprintsOf(ct, asset, proj) {
+  const days = parseDays(ct?.thuocTinh?.day);
+  if (!days) return [footprintRing(ct, asset.bbox, proj)];
+  const k = ct.tiLe ?? 1;
+  const th = (ct.xoay || 0) * D2R, c = Math.cos(th), s = Math.sin(th);
+  const [ox, oy] = proj.toXY(ct.lon, ct.lat);
+  return days.map(day => day.map(([dx, dy]) => { const px = dx * k, py = dy * k; return [ox + px * c + py * s, oy - px * s + py * c]; }));
 }
 
 /**
@@ -202,18 +235,25 @@ export function lotsOfFootprint(ring, localLots, { minShare = 0.05 } = {}) {
  * hợp lại (đáy chồng nhau không tính đôi) / diện tích lô. vuot = matDo > chiTieu.matDo/100 (null nếu thiếu chỉ tiêu).
  * @param lot Lô gốc (có chiTieu); localLot = lotToLocal(lot, proj); assetsById: Map|object id → Asset.
  */
-export function densityOf(lot, localLot, cts, assetsById, proj) {
+export function densityOf(lot, localLot, cts, assetsById, proj, extraRings = []) {
   const dienTichLo = lotAreaM2(localLot);
   const lotMp = multiOf(localLot);
   const pieces = [];
+  // đáy nhà khác trong lô (nhà khảo sát / xưởng ước tính của bộ dựng cảnh — trang sa bàn vẽ chung với công trình đặt)
+  for (const ring of extraRings) {
+    if (!ring || ring.length < 3) continue;
+    if (localLot.bbox && !overlap(ringBox(ring), localLot.bbox)) continue;
+    try { const mp = polygonClipping.intersection(polyOf(ring), lotMp); if (mp.length) pieces.push(mp); } catch { /* vành suy biến: bỏ */ }
+  }
   for (const ct of cts) {
     if (ct.trangThai !== 'da-dat') continue;
     const asset = assetsById instanceof Map ? assetsById.get(ct.moHinh) : assetsById?.[ct.moHinh];
     if (!asset || asset.loai !== 'cong-trinh' || !asset.bbox) continue;
-    const ring = footprintOf(ct, asset, proj);
-    if (localLot.bbox && !overlap(ringBox(ring), localLot.bbox)) continue;
-    const mp = polygonClipping.intersection(polyOf(ring), lotMp);
-    if (mp.length) pieces.push(mp);
+    for (const ring of footprintsOf(ct, asset, proj)) {
+      if (localLot.bbox && !overlap(ringBox(ring), localLot.bbox)) continue;
+      const mp = polygonClipping.intersection(polyOf(ring), lotMp);
+      if (mp.length) pieces.push(mp);
+    }
   }
   const dienTichDay = pieces.length ? multiPolygonArea(polygonClipping.union(...pieces)) : 0;
   const matDo = dienTichLo > 0 ? dienTichDay / dienTichLo : 0;

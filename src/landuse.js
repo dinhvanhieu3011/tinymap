@@ -265,8 +265,11 @@ export function surveyedToLocal(features, proj) {
   return out;
 }
 
-/** keyOf lấy mã lô từ thửa; surveyed: công trình hiện trạng (surveyedToLocal), lô có công trình khoanh thì không sinh khối ước tính. */
-export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed, density, roadLines = null, keyOf = p => p.props?.kyhieu, surveyed = null }) {
+/**
+ * keyOf lấy mã lô từ thửa; surveyed: công trình hiện trạng (surveyedToLocal), lô có công trình khoanh thì không sinh khối ước tính.
+ * skip: tập mã lô (keyOf) chỉ trải nền, không sinh công trình/cây/rào (vd. lô đã có mô hình GLB đặt riêng ở trang sa bàn).
+ */
+export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed, density, roadLines = null, keyOf = p => p.props?.kyhieu, surveyed = null, skip = null }) {
   const r = rng(seed ^ 0x7f4a7c15);
   const areaPoly = [areaRing];
   const abb = bboxOf(areaRing);
@@ -412,6 +415,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
     // Xét cả theo vị trí (có đỉnh / tâm công trình nằm trong lô) vì có lô DWG chưa tách được mã, và nhà vắt qua 2 lô.
     if (surveyed && (surveyed.lots.has(String(keyOf(p) ?? '')) || surveyed.buildings.some(b => bboxIntersects(b.bbox, p.bbox)
       && [b.c, ...b.rings[0]].some(q => pointInPolygon(q[0], q[1], p.rings))))) continue;
+    if (skip && skip.has(String(keyOf(p) ?? ''))) continue;
     if (density <= 0.01) continue;
     const pr = rng(hashSeed('parcel' + seed + p.id));
     const pick = arr => arr[Math.floor(pr() * arr.length)];

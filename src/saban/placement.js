@@ -170,6 +170,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
       if (!validBbox(asset.bbox)) lift.position.y = liftOf(asset, model);
       setContent(it, parts.some(p => p.merged) ? groupOfParts(parts, asset) : model.clone(true));
       it.state = 'ready';
+      batchDirty = true;
     }, e => {
       if (disposed || items.get(it.id) !== it || it.token !== token) return;
       fail(it, asset, e);
@@ -187,6 +188,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
   function removeItem(id) {
     const it = items.get(id);
     if (!it) return;
+    batchDirty = true;
     if (gizmo.object === it.root) gizmo.detach();
     it.token++;
     it.root.parent?.remove(it.root);
@@ -342,6 +344,109 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
       writeMatrices(g);
     }
     refreshGizmo();
+    batchDirty = true;
+  }
+
+  // ---------------- gộp lệnh vẽ chỗ đặt đơn (mẫu "thay lô" trang demo: ~85 GLB × ~17 vật liệu) ----------------
+  // Chỗ đặt đơn đã nạp xong, KHÔNG đang chọn, chia vào BATCH_BUCKETS giỏ theo băm id (chọn/dời một chỗ chỉ dựng lại giỏ của nó).
+  // Mỗi giỏ: một Mesh cho mỗi vật liệu (hình học nướng ma trận thế giới), userData.batch = [{ end (tam giác), id }] để chọn bằng tia.
+  // Gốc chỗ đặt gốc ẩn đi (vẫn còn: objectOf, khung chọn khi được chọn lại).
+  const BATCH_BUCKETS = 4;
+  // vật liệu cùng tên + cùng thông số (mẫu của chủ dự án dùng chung bảng vật liệu: galvanized, roof_white, concrete…) gộp chung;
+  // mỗi GLB nạp riêng nên đối tượng vật liệu khác nhau dù giống hệt → khoá theo chữ ký, dùng vật liệu gặp đầu tiên
+  const matKey = m => [m.type, m.name, m.color?.getHexString(), m.emissive?.getHexString(), m.roughness, m.metalness, m.opacity, m.transparent, m.alphaTest, m.side, m.vertexColors,
+    ...['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap'].map(k => (m[k]?.image ? `${m[k].image.width}x${m[k].image.height}:${m[k].repeat?.x},${m[k].repeat?.y}` : ''))].join('|');
+  const batches = new Map(); // khoá giỏ → { sig, meshes, ids }
+  let batchDirty = false;
+  const hashId = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % BATCH_BUCKETS; };
+  const ctSig = ct => `${ct.id}:${ct.lon},${ct.lat},${ct.z},${ct.xoay},${ct.tiLe}`;
+  function dropBatch(key) {
+    const b = batches.get(key);
+    if (!b) return;
+    for (const m of b.meshes) { m.parent?.remove(m); m.geometry.dispose(); }
+    for (const id of b.ids) { const it = items.get(id); if (it) it.root.visible = true; }
+    batches.delete(key);
+  }
+  function rebuildBatches() {
+    batchDirty = false;
+    const want = new Map();
+    for (const it of items.values()) {
+      if (it.state !== 'ready' || it.id === selected || !cts.has(it.id)) continue;
+      const key = `${it.layer}|${hashId(String(it.id))}`;
+      if (!want.has(key)) want.set(key, []);
+      want.get(key).push(it);
+    }
+    for (const key of [...batches.keys()]) if (!want.has(key)) dropBatch(key);
+    for (const [key, list] of want) {
+      list.sort((a, b) => (a.id < b.id ? -1 : 1));
+      const sig = list.map(it => ctSig(cts.get(it.id)) + '|' + it.sig).join(';');
+      if (batches.get(key)?.sig === sig) continue;
+      dropBatch(key);
+      if (list.length < 2) continue; // một chỗ: vẽ thẳng
+      const layerGroup = layers[list[0].layer];
+      layerGroup.updateMatrixWorld(true);
+      const inv = layerGroup.matrixWorld.clone().invert();
+      const byMat = new Map();
+      for (const it of list) {
+        it.root.visible = true;
+        it.root.updateMatrixWorld(true);
+        it.content.traverse(o => {
+          if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.geometry.getAttribute('position')) return;
+          const k = matKey(o.material);
+          if (!byMat.has(k)) byMat.set(k, { material: o.material, parts: [] });
+          byMat.get(k).parts.push({ o, id: it.id, m: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) });
+        });
+      }
+      const meshes = [];
+      for (const { material, parts } of byMat.values()) {
+        const hasN = parts.every(p => p.o.geometry.getAttribute('normal')), hasUV = parts.every(p => p.o.geometry.getAttribute('uv'));
+        let nv = 0, ni = 0;
+        for (const p of parts) { nv += p.o.geometry.getAttribute('position').count; ni += p.o.geometry.index ? p.o.geometry.index.count : p.o.geometry.getAttribute('position').count; }
+        const P = new Float32Array(nv * 3), N = hasN ? new Float32Array(nv * 3) : null, UV = hasUV ? new Float32Array(nv * 2) : null, I = new Uint32Array(ni);
+        const ranges = [];
+        const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+        let vo = 0, io = 0, lastId = null;
+        for (const p of parts) {
+          const g = p.o.geometry, pos = g.getAttribute('position'), nor = hasN ? g.getAttribute('normal') : null, uv = hasUV ? g.getAttribute('uv') : null;
+          nm.getNormalMatrix(p.m);
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(p.m); P.set([v.x, v.y, v.z], (vo + i) * 3);
+            if (nor) { v.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize(); N.set([v.x, v.y, v.z], (vo + i) * 3); }
+            if (uv) { UV[(vo + i) * 2] = uv.getX(i); UV[(vo + i) * 2 + 1] = uv.getY(i); }
+          }
+          const idx = g.index;
+          const cnt = idx ? idx.count : pos.count;
+          for (let k = 0; k < cnt; k++) I[io + k] = vo + (idx ? idx.getX(k) : k);
+          // lật mặt khi ma trận đảo chiều (tỉ lệ âm): giữ hướng tam giác
+          if (p.m.determinant() < 0) for (let k = 0; k < cnt; k += 3) { const t = I[io + k + 1]; I[io + k + 1] = I[io + k + 2]; I[io + k + 2] = t; }
+          io += cnt; vo += pos.count;
+          if (lastId === p.id && ranges.length) ranges[ranges.length - 1].end = io / 3;
+          else ranges.push({ end: io / 3, id: p.id });
+          lastId = p.id;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+        if (N) geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); else geo.computeVertexNormals();
+        if (UV) geo.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+        geo.setIndex(new THREE.BufferAttribute(I, 1));
+        geo.computeBoundingSphere(); geo.computeBoundingBox();
+        const mesh = new THREE.Mesh(geo, material);
+        mesh.name = 'Gộp công trình';
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.userData.batch = ranges;
+        layerGroup.add(mesh);
+        meshes.push(mesh);
+      }
+      for (const it of list) it.root.visible = false;
+      batches.set(key, { sig, meshes, ids: list.map(it => it.id) });
+    }
+  }
+  /** id chỗ đặt của tam giác faceIndex trong lưới gộp. */
+  function batchIdAt(mesh, faceIndex) {
+    const r = mesh.userData.batch;
+    let lo = 0, hi = r.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (faceIndex < r[mid].end) hi = mid; else lo = mid + 1; }
+    return r[lo]?.id ?? null;
   }
 
   /** Chỗ đang chọn không còn hiển thị (xoá / cho-dat) → bỏ chọn trước khi chia nhóm; trả true nếu cần báo 'chon'. */
@@ -423,6 +528,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     if (gizmo.dragging) return; // không đổi chọn giữa lúc kéo
     selected = next;
     sync();
+    rebuildBatches(); // chỗ vừa chọn ra khỏi giỏ gộp ngay (thấy được, tay nắm gắn đúng)
     if (notify) emit({ kieu: 'chon', id: selected });
   }
 
@@ -574,6 +680,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
   // việc mỗi khung: camera có thể đổi phối cảnh ↔ trực giao (stage.setStyle); khung chọn bám đối tượng
   function frame() {
     if (gizmo.camera !== stage.camera) gizmo.camera = stage.camera;
+    if (batchDirty) rebuildBatches();
     if (selHelper.visible) {
       const it = items.get(selected);
       if (it) selBox.setFromObject(it.root);
@@ -601,6 +708,11 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
       let o = h.object, ok = true;
       for (let p = o; p && p !== root; p = p.parent) if (!p.visible) { ok = false; break; }
       if (!ok) continue;
+      if (o.userData.batch) {
+        const id = batchIdAt(o, h.faceIndex);
+        if (id != null) return id;
+        continue;
+      }
       if (o.isInstancedMesh) {
         const id = o.userData.ids?.[h.instanceId];
         if (id != null) return id;
@@ -666,6 +778,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     root.remove(selHelper);
     selHelper.geometry.dispose();
     selHelper.material.dispose();
+    for (const key of [...batches.keys()]) dropBatch(key);
     for (const id of [...items.keys()]) removeItem(id);
     for (const aid of [...groups.keys()]) removeGroup(aid);
     for (const pp of partsCache.values()) pp.then(({ parts }) => { for (const p of parts) if (p.merged) p.geometry.dispose(); }, () => {});

@@ -11,7 +11,8 @@
 // Dữ liệu: state.cts = bản máy chủ đã xác nhận. Kéo tay nắm cập nhật cảnh trước (lạc quan); ghi lỗi → layer.setPlacements(state.cts)
 //   đưa đối tượng về chỗ cũ. 409 (rev cũ) → báo "Có người vừa sửa", chờ hàng ghi rỗi, nạp lại cảnh, giữ chọn nếu còn.
 import './saban.css';
-import { Stage } from '../scene/stage.js';
+import { World } from '../scene/world.js';
+import songkhoai from '../assets/songkhoai.json';
 import {
   getCanh, listProjects, addPlacement, patchPlacement, deletePlacement, flushWrites, ApiConflict,
 } from './api.js';
@@ -218,7 +219,7 @@ const byLot = () => (byLotCache ??= placementsByLot(state.cts));
 function getLotExtras(lotId) {
   const lot = lotById(lotId), ll = built?.localLots.find(l => l.id === lotId);
   const cts = byLot().get(lotId) || [];
-  const density = lot && ll ? densityOf(lot, ll, state.cts, state.assets, built.proj) : null;
+  const density = lot && ll ? densityOf(lot, ll, state.cts, state.assets, built.proj, built.footprintsInLot(lotId)) : null;
   const cho = choDat(state.cts).filter(ct => Array.isArray(ct.lo) && ct.lo.includes(lotId));
   return { cts, density, choDat: cho };
 }
@@ -434,6 +435,15 @@ function pickPlacementFromList(id) {
   if (narrow.matches) setPanelOpen(false);
 }
 
+/**
+ * Công trình khảo sát (khoanh từ ảnh vệ tinh, kèm trong gói trang: src/assets/songkhoai.json → congtrinh) cho dự án Sông Khoai;
+ * dự án khác: không có. Bộ dựng cảnh vẽ chúng đúng hiện trạng (nhiều nhà mỗi lô), trừ lô đã có mô hình GLB đặt sẵn.
+ */
+function surveyedFor(canh) {
+  const id = String(canh?.duAn?.id || '');
+  return /song-?khoai/i.test(id) || /Sông Khoai/i.test(canh?.duAn?.ten || '') ? songkhoai.congtrinh : null;
+}
+
 function noonToday(lat, lon) {
   const d = new Date();
   // 05:00 UTC ≈ 12:00 giờ Việt Nam (UTC+7)
@@ -453,7 +463,8 @@ function bindPicking(stage) {
     if (layer?.isPlacing()) return;            // (1) lớp tự đặt
     if (layer?.consumedPointer?.()) return;    // (2) bấm trên tay nắm
     const hit = layer?.pickAt(e.clientX, e.clientY);
-    if (hit) { layer.select(hit); return; }    // (3) công trình
+    // bộ dựng cảnh (World) tự hiện chú thích nhà khi bấm — trúng công trình đặt thì thẻ công trình thay chỗ chú thích
+    if (hit) { if (stage.tipEl) stage.tipEl.hidden = true; layer.select(hit); return; } // (3) công trình
     const g = stage.groundAt(e.clientX, e.clientY);
     const lot = g ? lotAt(g.x, g.y, built.localLots) : null;
     layer?.select(null);                       // (4)/(5)
@@ -601,7 +612,12 @@ async function load() {
   showStatus('Đang tải sa bàn…');
   try {
     if (!saban.stage) {
-      saban.stage = new Stage(host, { onFrame: () => built?.updateLabels() });
+      // World = bộ dựng cảnh của trang OSM (kiểu nhìn trang Phú Hà): đường vạch kẻ, cây, đèn, xe chạy, dựng dần theo ô
+      const tip = document.createElement('div');
+      tip.className = 'saban-tip';
+      tip.hidden = true;
+      host.appendChild(tip);
+      saban.stage = new World(host, { labelsEl: host, tipEl: tip, onFrame: () => built?.updateLabels() });
       saban.stage.basemap.onError = () => onNenError(); // ≥ 4 ô ảnh lỗi
     }
     if (!pickBound) { bindPicking(saban.stage); pickBound = true; }
@@ -625,13 +641,15 @@ async function load() {
     tenEl.textContent = ten;
     document.title = `${ten} — Sa bàn`;
 
-    built = buildSaban(saban.stage, canh);
+    const tB = performance.now();
+    built = buildSaban(saban.stage, canh, { surveyed: surveyedFor(canh) });
+    saban.timing = { buildMs: Math.round(performance.now() - tB) };
     saban.stage.setTime(noonToday(canh.duAn.goc.lat, canh.duAn.goc.lon));
     applyNen();
     mountParts(saban.stage);
     const tPl = performance.now();
     layer.setPlacements(state.cts);
-    saban.timing = { setPlacementsMs: performance.now() - tPl };
+    saban.timing.setPlacementsMs = performance.now() - tPl;
     $('demo-note').hidden = !state.cts.some(c => c?.thuocTinh?.nguon === 'demo-tu-dong');
     renderOutside();
     setSheet('lot');
