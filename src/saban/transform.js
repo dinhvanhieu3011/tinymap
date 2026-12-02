@@ -15,11 +15,12 @@ export function placementToObject(ct, proj, _bbox) {
   return { x, y: ct.z || 0, z: -north, rotY: -(ct.xoay || 0) * D2R };
 }
 
-/** Đối tượng three → { lon, lat, z, xoay } (xoay chuẩn hoá [0, 360)). */
+/** Đối tượng three → { lon, lat, z, xoay } (xoay chuẩn hoá [0, 360), làm tròn 1e-6° để không gửi nhiễu số; không −0). */
 export function objectToPlacementPatch({ x, y, z, rotY }, proj) {
   const [lon, lat] = proj.toLL(x, -z);
   let xoay = (-rotY / D2R) % 360;
   if (xoay < 0) xoay += 360;
+  xoay = Math.round(xoay * 1e6) / 1e6; // sau khi chuẩn hoá: kết quả là bội 1e-6 gần nhất, không cộng thêm gì
   if (xoay >= 360) xoay = 0;
   return { lon, lat, z: y, xoay: xoay + 0 }; // + 0: −0 → 0
 }

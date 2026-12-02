@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import {
-  groupForInstancing, diffPlacements, nextDuplicate, keyAction, placeholderBox, yawOf, isClick, loaiOf,
+  groupForInstancing, diffPlacements, nextDuplicate, keyAction, placeholderBox, yawOf, isClick, loaiOf, isMeaningfulChange,
 } from '../src/saban/placement-logic.js';
 import { objectToPlacementPatch } from '../src/saban/transform.js';
 
@@ -181,4 +181,42 @@ test('loaiOf: loại hợp lệ giữ nguyên; thiếu/lạ → khac', () => {
   assert.equal(loaiOf({ loai: 'cong-trinh' }), 'cong-trinh');
   assert.equal(loaiOf({ loai: 'xe' }), 'khac');
   assert.equal(loaiOf(undefined), 'khac');
+});
+
+// ── phím trong vùng [data-no-shortcuts] (thư viện, thẻ công trình, bảng lô) ──
+test('keyAction: bỏ qua mọi phím khi đích nằm trong [data-no-shortcuts]', () => {
+  const inside = { tagName: 'BUTTON', closest: sel => (sel === '[data-no-shortcuts]' ? {} : null) };
+  const outside = { tagName: 'BUTTON', closest: () => null };
+  for (const k of ['Delete', 'Backspace', 'g', 'r']) assert.equal(keyAction(K(k, { target: inside }), SEL), null, k);
+  assert.equal(keyAction(K('d', { ctrlKey: true, target: inside }), SEL), null, 'Ctrl+D');
+  assert.equal(keyAction(K('Delete', { target: outside }), SEL), 'delete', 'ngoài vùng → vẫn xoá');
+  assert.equal(keyAction(K('Delete', { target: { tagName: 'CANVAS' } }), SEL), 'delete', 'đích không có closest');
+});
+
+// ── thay đổi đáng ghi ──
+test('isMeaningfulChange: nhiễu số (xoay, lon/lat 1e-9°, z 1e-6 m) → không ghi', () => {
+  const prev = ct('a', 'nha', { xoay: 30, z: 0, lo: ['lo-1'] });
+  assert.equal(isMeaningfulChange(prev, { lon: prev.lon, lat: prev.lat, z: 0, xoay: 30, tiLe: 1 }), false, 'y nguyên');
+  assert.equal(isMeaningfulChange(prev, { xoay: 29.99999999999999 }), false, 'xoay nhiễu');
+  assert.equal(isMeaningfulChange(prev, { lon: prev.lon + 5e-10, lat: prev.lat - 5e-10 }), false, 'lon/lat < 1e-9°');
+  assert.equal(isMeaningfulChange(prev, { z: 4e-7 }), false, 'z < 1e-6 m');
+  assert.equal(isMeaningfulChange({ ...prev, xoay: 0 }, { xoay: 359.9999999999 }), false, 'xoay quanh 0/360');
+  assert.equal(isMeaningfulChange(prev, { lo: ['lo-1'] }), false, 'cùng lô');
+  assert.equal(isMeaningfulChange(prev, {}), false, 'rỗng');
+  assert.equal(isMeaningfulChange(prev, null), false, 'null');
+});
+
+test('isMeaningfulChange: đổi thật → ghi', () => {
+  const prev = ct('a', 'nha', { xoay: 30, z: 0, lo: ['lo-1'], thuocTinh: { a: 1 } });
+  assert.equal(isMeaningfulChange(prev, { xoay: 30.001 }), true);
+  assert.equal(isMeaningfulChange(prev, { lon: prev.lon + 1e-7 }), true);
+  assert.equal(isMeaningfulChange(prev, { lat: prev.lat - 1e-7 }), true);
+  assert.equal(isMeaningfulChange(prev, { z: 0.01 }), true);
+  assert.equal(isMeaningfulChange(prev, { tiLe: 1.5 }), true);
+  assert.equal(isMeaningfulChange(prev, { lo: ['lo-2'] }), true);
+  assert.equal(isMeaningfulChange(prev, { lo: [] }), true);
+  assert.equal(isMeaningfulChange(prev, { ten: 'Khác' }), true);
+  assert.equal(isMeaningfulChange(prev, { thuocTinh: { a: 2 } }), true);
+  assert.equal(isMeaningfulChange(prev, { trangThai: 'cho-dat' }), true);
+  assert.equal(isMeaningfulChange({ ...prev, z: undefined }, { z: 0 }), false, 'z thiếu coi là 0');
 });

@@ -22,16 +22,34 @@ export class ApiConflict extends Error {
 
 const GLB_TYPE = 'model/gltf-binary';
 
-async function request(url, { method = 'GET', headers = {}, body, loiChung = 'Lỗi tải dữ liệu' } = {}) {
+// Hết giờ chờ (ms): lệnh JSON 30 s, lệnh mang thân GLB/PNG 120 s. setTimeouts() (không đối số) trả về mặc định — cho test.
+const TIMEOUT_DEFAULT = { json: 30_000, body: 120_000 };
+const timeouts = { ...TIMEOUT_DEFAULT };
+/** Đổi thời hạn chờ { json, body } (ms); không đối số → mặc định. Trả bản sao giá trị đang dùng. */
+export function setTimeouts(t) {
+  if (!t) Object.assign(timeouts, TIMEOUT_DEFAULT);
+  else for (const k of ['json', 'body']) if (Number.isFinite(t[k]) && t[k] > 0) timeouts[k] = t[k];
+  return { ...timeouts };
+}
+const NO_CONN = 'Không kết nối được máy chủ.';
+
+async function request(url, { method = 'GET', headers = {}, body, loiChung = 'Lỗi tải dữ liệu', binary = false } = {}) {
+  // AbortController: treo mạng không giữ hàng ghi mãi (lệnh sau trong cùng tài liệu chỉ chạy khi lệnh trước xong)
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), binary ? timeouts.body : timeouts.json) : null;
   let res;
-  try {
-    res = await fetch(url, { method, headers: { Accept: 'application/json', ...headers }, body });
-  } catch {
-    throw new Error('Không kết nối được máy chủ.');
-  }
   let data = null;
-  if (res.status !== 204) {
-    try { data = await res.json(); } catch { /* thân không phải JSON */ }
+  try {
+    try {
+      res = await fetch(url, { method, headers: { Accept: 'application/json', ...headers }, body, signal: ac?.signal });
+    } catch {
+      throw new Error(NO_CONN);
+    }
+    if (res.status !== 204) {
+      try { data = await res.json(); } catch { if (ac?.signal.aborted) throw new Error(NO_CONN); /* thân không phải JSON */ }
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   if (res.status === 409) throw new ApiConflict(data?.loi || 'Dữ liệu đã bị đổi ở nơi khác.', data);
   if (!res.ok) {
@@ -49,17 +67,30 @@ async function request(url, { method = 'GET', headers = {}, body, loiChung = 'L�
 // Xếp hàng ghi theo tài liệu. Lỗi của lệnh trước không chặn lệnh sau.
 const chains = { congTrinh: Promise.resolve(), thuVien: Promise.resolve() };
 
-/** Chạy `fn(rev)` khi tới lượt; rev đọc lúc chạy; thành công → rev lấy từ phản hồi (204 → +1). */
-function write(doc, fn) {
+/**
+ * Chạy `fn(rev)` khi tới lượt; rev đọc lúc chạy; thành công → rev lấy từ phản hồi (204 → +1).
+ * strictNext: chỉ nhận rev phản hồi khi đúng rev + 1 (lệnh không gửi rev như nhập GLB: rev lệch xa nghĩa là người khác
+ * đã ghi xen giữa — giữ rev cũ để lệnh sau bị 409 rồi nạp lại, thay vì "nhảy cóc" qua thay đổi chưa thấy).
+ */
+function write(doc, fn, { strictNext = false } = {}) {
   const run = chains[doc].then(async () => {
     const rev = revs[doc];
     const out = await fn(rev);
-    if (Number.isFinite(out?.rev)) revs[doc] = out.rev;
+    if (Number.isFinite(out?.rev)) { if (!strictNext || out.rev === rev + 1) revs[doc] = out.rev; }
     else if (out === null) revs[doc] = rev + 1;
     return out;
   });
   chains[doc] = run.catch(() => {});
   return run;
+}
+
+/** Chờ mọi lệnh ghi đang xếp hàng (cả hai tài liệu) xong — trước khi nạp lại cảnh / đổi dự án. Không ném. */
+export async function flushWrites() {
+  for (;;) {
+    const a = chains.congTrinh, b = chains.thuVien;
+    await Promise.all([a, b]);
+    if (a === chains.congTrinh && b === chains.thuVien) return;
+  }
 }
 
 const J = { 'Content-Type': 'application/json' };
@@ -96,8 +127,8 @@ export async function listModels() {
 /** Nhập GLB mới (thân thô, không rev) → { mh, canhBao, rev }. */
 export function uploadModel(file, { ten, loai, heSo } = {}) {
   return write('thuVien', () => request(`/api/mo-hinh${qs({ ten, loai, heSo })}`, {
-    method: 'POST', headers: { 'Content-Type': GLB_TYPE }, body: file,
-  }));
+    method: 'POST', headers: { 'Content-Type': GLB_TYPE }, body: file, binary: true,
+  }), { strictNext: true });
 }
 
 /** Sửa ten / loai / ghiChu → { mh, rev }. */
@@ -110,14 +141,14 @@ export function patchModel(id, patch) {
 /** Thay tệp GLB (thân thô) → { mh, canhBao, rev }. */
 export function replaceModelFile(id, file, { heSo } = {}) {
   return write('thuVien', rev => request(`/api/mo-hinh/${enc(id)}/file${qs({ rev, heSo })}`, {
-    method: 'PUT', headers: { 'Content-Type': GLB_TYPE }, body: file,
+    method: 'PUT', headers: { 'Content-Type': GLB_TYPE }, body: file, binary: true,
   }));
 }
 
 /** Gửi ảnh xem trước PNG → { mh, rev }. */
 export function uploadPreview(id, blob) {
   return write('thuVien', rev => request(`/api/mo-hinh/${enc(id)}/anh${qs({ rev })}`, {
-    method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: blob,
+    method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: blob, binary: true,
   }));
 }
 

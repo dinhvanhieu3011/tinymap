@@ -345,15 +345,20 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
 
   function select(id) { setSelected(id, true); }
 
+  let controlsOffByGizmo = false; // chỉ bật lại MapControls khi chính tay nắm đã tắt chúng
   gizmo.addEventListener('dragging-changed', e => {
-    stage.controls.enabled = !e.value;
-    if (e.value) return;
+    if (e.value) {
+      if (stage.controls.enabled) { stage.controls.enabled = false; controlsOffByGizmo = true; }
+      return;
+    }
+    if (controlsOffByGizmo) { stage.controls.enabled = true; controlsOffByGizmo = false; }
     const it = gizmo.object && items.get(gizmo.object.userData.ctId);
     const ct = it && cts.get(it.id);
     if (!ct) return;
     const r = it.root;
     // gốc đối tượng = điểm đặt (độ nâng đáy nằm ở nút con 'nâng') ⇒ position.y chính là z
     const p = objectToPlacementPatch({ x: r.position.x, y: r.position.y, z: r.position.z, rotY: yawOf(r.quaternion) }, proj);
+    p.z = Number.isFinite(p.z) ? Math.max(-Z_LIMIT, Math.min(Z_LIMIT, p.z)) + 0 : 0;
     const next = { ...ct, lon: p.lon, lat: p.lat, z: p.z, xoay: p.xoay };
     if (!visualChanged(ct, next)) return;
     cts.set(it.id, next); // lạc quan: chủ trả lại bản cũ (409/lỗi) qua setPlacements thì diff thấy và đặt lại
@@ -435,7 +440,9 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
   // ---------------- sự kiện ----------------
   // trình nghe của tay nắm gắn trước (khi tạo) nên chạy trước: bấm trúng tay nắm thì gizmo.dragging đã bật ở đây
   let down = null;
+  let consumed = false; // chuỗi con trỏ hiện tại bắt đầu trên tay nắm (chủ không được chọn/bỏ chọn theo cú bấm này)
   const onPointerDown = e => {
+    consumed = gizmo.dragging;
     down = gizmo.dragging ? null : { x: e.clientX, y: e.clientY, button: e.button, isPrimary: e.isPrimary };
   };
   const onPointerUp = e => {
@@ -571,7 +578,7 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     gizmo.detach();
     gizmo.dispose();
     stage.scene.remove(gizmoHelper);
-    stage.controls.enabled = true;
+    if (controlsOffByGizmo) { stage.controls.enabled = true; controlsOffByGizmo = false; }
     root.remove(selHelper);
     selHelper.geometry.dispose();
     selHelper.material.dispose();
@@ -595,6 +602,10 @@ export function createPlacementLayer({ stage, proj, glb, getAsset, onChange = ()
     beginPlacing,
     endPlacing,
     isPlacing: () => !!placing,
+    /** Mẫu đang đặt (hoặc null). */
+    placingAsset: () => placing?.asset ?? null,
+    /** true khi chuỗi con trỏ gần nhất (pointerdown → pointerup) bắt đầu trên tay nắm. */
+    consumedPointer: () => consumed,
     duplicate,
     update,
     focus,

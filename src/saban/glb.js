@@ -75,10 +75,19 @@ export function createGlbCache({ url = file => '/files/mo-hinh/' + file, loader 
   return { load, instantiate, dispose };
 }
 
-/** Ảnh PNG xem trước (nền trong suốt, camera ba phần tư) của một Object3D → Blob. */
-export async function renderPreview(object3D, { size = 256 } = {}) {
-  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+const newRenderer = () => new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+
+/**
+ * Ảnh PNG xem trước (nền trong suốt, camera ba phần tư) của một Object3D → Blob. Đối tượng phải là BẢN SAO tự do
+ * (glb.instantiate): đối tượng còn cha (đang ở trên cảnh) → Error, vì hàm gắn nó vào cảnh riêng rồi gỡ ra.
+ * Tone mapping ACES, exposure 1,05 như Stage (src/scene/stage.js) để ảnh khớp màu trên sa bàn.
+ */
+export async function renderPreview(object3D, { size = 256, createRenderer = newRenderer } = {}) {
+  if (object3D?.parent) throw new Error('renderPreview cần bản sao chưa gắn vào cảnh (đối tượng đang có cha).');
+  const renderer = createRenderer();
   try {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
     renderer.setPixelRatio(1);
     renderer.setSize(size, size, false);
     renderer.setClearColor(0x000000, 0);

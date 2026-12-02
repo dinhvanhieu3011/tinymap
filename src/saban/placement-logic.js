@@ -90,12 +90,18 @@ export function isTypingTarget(target) {
   return TYPING_TAGS.has(tag) || target.isContentEditable === true;
 }
 
+/** Đích nằm trong vùng tự xử lý phím (thư viện, thẻ công trình, bảng lô có thuộc tính data-no-shortcuts)? */
+export function inNoShortcutZone(target) {
+  try { return typeof target?.closest === 'function' && !!target.closest('[data-no-shortcuts]'); } catch { return false; }
+}
+
 /**
  * Phím → hành động của lớp công trình, hoặc null. state: { selected, placing }.
- * G dời, R xoay, Delete/Backspace xoá, Esc thoát đặt/bỏ chọn, Ctrl/Cmd+D nhân bản. Bỏ qua khi đang gõ chữ.
+ * G dời, R xoay, Delete/Backspace xoá, Esc thoát đặt/bỏ chọn, Ctrl/Cmd+D nhân bản. Bỏ qua khi đang gõ chữ hoặc khi
+ * đích nằm trong [data-no-shortcuts] (Delete trên nút của thư viện/thẻ không được xoá công trình đang chọn).
  */
 export function keyAction(ev, { selected = null, placing = false } = {}) {
-  if (!ev || isTypingTarget(ev.target)) return null;
+  if (!ev || isTypingTarget(ev.target) || inNoShortcutZone(ev.target)) return null;
   const k = String(ev.key ?? '');
   const mod = ev.ctrlKey || ev.metaKey;
   if (k === 'Escape') return placing || selected ? 'escape' : null;
@@ -136,4 +142,37 @@ export function yawOf(q) {
 export function isClick(down, up) {
   if (!down || !up || down.button !== 0 || down.isPrimary === false) return false;
   return Math.hypot(up.x - down.x, up.y - down.y) <= CLICK_PX;
+}
+
+// Ngưỡng "không đổi" khi so bản sửa với bản đã lưu (tay nắm sinh nhiễu số dấu phẩy động).
+const EPS = { lon: 1e-9, lat: 1e-9, z: 1e-6, xoay: 1e-6, tiLe: 1e-9 };
+const angleDiff = (a, b) => { const d = Math.abs((((a - b) % 360) + 540) % 360 - 180); return d; };
+const sameJson = (a, b) => { try { return JSON.stringify(a ?? null) === JSON.stringify(b ?? null); } catch { return false; } };
+const sameSet = (a, b) => {
+  const x = Array.isArray(a) ? a : [], y = Array.isArray(b) ? b : [];
+  return x.length === y.length && x.every(v => y.includes(v));
+};
+
+/**
+ * patch có đổi thật so với prevCt không (để bỏ lệnh ghi thừa)? Số so theo ngưỡng EPS (xoay theo vòng tròn: 359,9999999 ≈ 0);
+ * z/xoay/tiLe thiếu coi là 0/0/1; lo so như tập; ten/trangThai/moHinh so bằng; thuocTinh so JSON.
+ */
+export function isMeaningfulChange(prevCt, patch) {
+  if (!patch || typeof patch !== 'object') return false;
+  const p = prevCt || {};
+  const dflt = { z: 0, xoay: 0, tiLe: 1 };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    if (k in EPS) {
+      const a = p[k] ?? dflt[k];
+      if (!Number.isFinite(v) || !Number.isFinite(a)) { if (v !== a) return true; continue; }
+      const d = k === 'xoay' ? angleDiff(v, a) : Math.abs(v - a);
+      if (d > EPS[k]) return true;
+    } else if (k === 'lo') {
+      if (!sameSet(p.lo, v)) return true;
+    } else if (k === 'thuocTinh') {
+      if (!sameJson(p.thuocTinh, v)) return true;
+    } else if (p[k] !== v) return true;
+  }
+  return false;
 }

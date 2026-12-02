@@ -211,3 +211,21 @@ test('transform: khứ hồi 100 điểm ngẫu nhiên quanh Sông Khoai', () =>
   near(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: Math.PI / 2 }, proj).xoay, 270);
   near(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: -5 * Math.PI / 2 }, proj).xoay, 90);
 });
+
+test('objectToPlacementPatch: xoay làm tròn 1e-6, không −0, 359,9999999 → 0', () => {
+  const P = { toXY: (lon, lat) => [lon, lat], toLL: (x, y) => [x, y] };
+  const D = Math.PI / 180;
+  assert.equal(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: -29.99999999999999 * D }, P).xoay, 30);
+  assert.equal(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: -30.0000004 * D }, P).xoay, 30);
+  assert.equal(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: -12.3456789 * D }, P).xoay, 12.345679);
+  assert.equal(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: -359.9999999 * D }, P).xoay, 0);
+  assert.ok(Object.is(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: 1e-12 }, P).xoay, 0), 'không −0');
+  assert.ok(Object.is(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: -0 }, P).xoay, 0));
+});
+
+test('objectToPlacementPatch: góc âm (rotY > 0) vẫn là bội 1e-6 gọn', () => {
+  const P = { toXY: (lon, lat) => [lon, lat], toLL: (x, y) => [x, y] };
+  const D = Math.PI / 180;
+  assert.equal(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: 12.3456789 * D }, P).xoay, 347.654321);
+  assert.equal(objectToPlacementPatch({ x: 0, y: 0, z: 0, rotY: 90.0000000001 * D }, P).xoay, 270);
+});

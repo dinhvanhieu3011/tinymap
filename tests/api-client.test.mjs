@@ -220,3 +220,76 @@ test('ghi khác tài liệu chạy song song', async () => {
   gates.forEach(g => g());
   await Promise.all([p1, p2]);
 });
+
+test('uploadModel: chỉ nhận rev phản hồi khi đúng rev đang giữ + 1; lệch xa → giữ rev cũ (lệnh sau 409 rồi nạp lại)', async () => {
+  handler = () => json(201, { mh: { id: 'mh-1' }, canhBao: [], rev: 8 });
+  await api.uploadModel(new Blob(['x']));
+  assert.equal(api.getRevs().thuVien, 8, '7 → 8: nhận');
+  handler = () => json(201, { mh: { id: 'mh-2' }, canhBao: [], rev: 12 });
+  await api.uploadModel(new Blob(['y']));
+  assert.equal(api.getRevs().thuVien, 8, '8 → 12: người khác đã ghi xen giữa — giữ 8');
+  handler = () => json(201, { mh: { id: 'mh-1' }, canhBao: [], rev: 8 });
+  await api.uploadModel(new Blob(['x']));
+  assert.equal(api.getRevs().thuVien, 8, 'trùng byte (rev không đổi) — giữ');
+});
+
+test('hết giờ chờ: AbortController huỷ, báo "Không kết nối được máy chủ."; JSON 30 s, thân GLB/PNG 120 s', async () => {
+  const seen = [];
+  api.setTimeouts({ json: 30, body: 60 });
+  try {
+    globalThis.fetch = (url, init = {}) => new Promise((res, rej) => {
+      const t0 = Date.now();
+      seen.push(init.signal);
+      init.signal?.addEventListener('abort', () => { seen.push(Date.now() - t0); rej(new DOMException('aborted', 'AbortError')); });
+    });
+    await assert.rejects(api.patchPlacement('mau', 'ct-1', { xoay: 1 }), { message: 'Không kết nối được máy chủ.' });
+    await assert.rejects(api.uploadModel(new Blob(['x'])), { message: 'Không kết nối được máy chủ.' });
+    assert.ok(seen[0] instanceof AbortSignal && seen[2] instanceof AbortSignal);
+    assert.ok(seen[1] >= 25 && seen[1] < 55, `JSON huỷ sau ~30 ms (${seen[1]})`);
+    assert.ok(seen[3] >= 55, `thân nhị phân huỷ sau ~60 ms (${seen[3]})`);
+  } finally { api.setTimeouts(); }
+  const d = api.setTimeouts();
+  assert.deepEqual(d, { json: 30000, body: 120000 }, 'mặc định');
+});
+
+test('hết giờ không làm kẹt hàng ghi: lệnh sau vẫn chạy, rev giữ nguyên', async () => {
+  api.setTimeouts({ json: 20, body: 20 });
+  try {
+    let n = 0;
+    globalThis.fetch = (url, init = {}) => {
+      calls.push({ url, body: init.body });
+      if (n++ === 0) return new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))));
+      return Promise.resolve(json(200, { ct: {}, rev: 6 }));
+    };
+    const p1 = api.patchPlacement('mau', 'ct-1', { xoay: 1 });
+    const p2 = api.patchPlacement('mau', 'ct-1', { xoay: 2 });
+    await assert.rejects(p1, { message: 'Không kết nối được máy chủ.' });
+    await p2;
+    assert.equal(calls.length, 2);
+    assert.equal(JSON.parse(calls[1].body).rev, 5, 'lệnh hỏng không đổi rev');
+    assert.equal(api.getRevs().congTrinh, 6);
+  } finally { api.setTimeouts(); }
+});
+
+test('flushWrites: chờ cả hai hàng ghi rỗi (kể cả lệnh thêm vào trong lúc chờ), lỗi không ném', async () => {
+  const gates = [];
+  handler = () => new Promise(res => gates.push(() => res(json(200, { ct: {}, mh: {}, rev: 9 }))));
+  const p1 = api.patchPlacement('mau', 'ct-1', { xoay: 1 });
+  const p2 = api.patchModel('mh-1', { ten: 'x' });
+  let done = false;
+  const f = api.flushWrites().then(() => { done = true; });
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(done, false);
+  const p3 = api.patchPlacement('mau', 'ct-1', { xoay: 2 }); // thêm trong lúc chờ
+  gates[0](); gates[1]();
+  await Promise.all([p1, p2]);
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(done, false, 'còn p3');
+  gates[2]();
+  await p3;
+  await f;
+  assert.equal(done, true);
+  handler = () => json(500, { loi: 'x' });
+  await assert.rejects(api.patchPlacement('mau', 'ct-1', { xoay: 3 }));
+  await api.flushWrites(); // không ném
+});
