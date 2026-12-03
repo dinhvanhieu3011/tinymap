@@ -268,8 +268,10 @@ export function surveyedToLocal(features, proj) {
 /**
  * keyOf lấy mã lô từ thửa; surveyed: công trình hiện trạng (surveyedToLocal), lô có công trình khoanh thì không sinh khối ước tính.
  * skip: tập mã lô (keyOf) chỉ trải nền, không sinh công trình/cây/rào (vd. lô đã có mô hình GLB đặt riêng ở trang sa bàn).
+ * roads/junctions: mạng đường dựng sẵn (vd. buildRoadNet của sa bàn) — có thì dùng thẳng, không dò từ roadLines / khe giữa lô;
+ * đoạn nối qua ngã giao (`connector`) không chặn nhà/cây, đường chưa xây (`built: false`) vẫn là hành lang đường nên vẫn chặn.
  */
-export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed, density, roadLines = null, keyOf = p => p.props?.kyhieu, surveyed = null, skip = null }) {
+export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed, density, roadLines = null, keyOf = p => p.props?.kyhieu, surveyed = null, skip = null, roads = null, junctions = null }) {
   const r = rng(seed ^ 0x7f4a7c15);
   const areaPoly = [areaRing];
   const abb = bboxOf(areaRing);
@@ -300,7 +302,10 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
 
   // tim đường quy hoạch trong khe giữa các lô (chỉ khi bản đồ phủ phần lớn khu)
   out.roads = []; out.junctions = [];
-  if (roadLines?.length) {
+  if (roads) {
+    // mạng đường dựng sẵn: dùng thẳng
+    out.roads = roads; out.junctions = junctions || [];
+  } else if (roadLines?.length) {
     // có lớp giao thông: dùng tim đường thật, không dò từ khe giữa lô
     const lr = roadsFromLines(roadLines, proj);
     out.roads = lr.roads; out.junctions = lr.junctions;
@@ -316,7 +321,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
   const blocked = new Occupancy(abb, gres);
   blocked.a.fill(0);
   for (const b of realBuildings) { blocked.fill(b.rings[0], 1); }
-  for (const rd of osm.roads.concat(out.roads)) for (let i = 1; i < rd.pts.length; i++) blocked.stroke(rd.pts[i - 1], rd.pts[i], rd.width / 2 + 0.5);
+  for (const rd of osm.roads.concat(out.roads)) if (!rd.connector) for (let i = 1; i < rd.pts.length; i++) blocked.stroke(rd.pts[i - 1], rd.pts[i], rd.width / 2 + 0.5);
   for (const rl of osm.rails) for (let i = 1; i < rl.pts.length; i++) blocked.stroke(rl.pts[i - 1], rl.pts[i], rl.width / 2 + 1.5);
 
   /** Raster chỉ trống bên trong lô (lùi vào `setback` m) và không vướng vật cản. */
@@ -422,7 +427,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
     p.lot = keyOf(p) ?? null;
     const tree = (x, y) => ({ x, y, h: null, lot: p.lot });
 
-    if (C.build && !out.roads.length && !roadLines?.length) {
+    if (C.build && !out.roads.length && !roadLines?.length) { // không có mạng đường nào (kể cả mạng dựng sẵn `roads`)
       // cây + đèn dọc mép lô, phía ngoài (vỉa hè đường quy hoạch)
       const ring = p.rings[0];
       for (let i = 0; i < ring.length; i++) {

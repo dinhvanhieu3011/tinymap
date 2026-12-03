@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { buildEngineModel, lotsWithModels, catOf } from '../src/saban/engine-model.js';
+import { existsSync } from 'node:fs';
+import { buildEngineModel, lotsWithModels, catOf, keepOsmRoad, linkDeadEnds } from '../src/saban/engine-model.js';
+import { planLandUse, roadsFromLines } from '../src/landuse.js';
+import { makeEllipsoidProjection } from '../src/saban/proj.js';
+import { parseOSM } from '../src/osm.js';
 
 const FIX = fileURLToPath(new URL('./fixtures/saban/du-an/mau/', import.meta.url));
 async function canhMau() {
@@ -52,4 +56,107 @@ test('lotsWithModels: lô chính của chỗ đặt mẫu cong-trinh (không ch�
     congTrinh: [{ moHinh: 'm1', lo: ['l1'] }, { moHinh: 'm2', lo: ['l3'] }, { moHinh: 'm1', lo: ['l2'], trangThai: 'cho-dat' }],
   };
   assert.deepEqual([...lotsWithModels(canh)], ['CN-01']);
+});
+
+// ---- mạng đường sa bàn (buildRoadNet) ghép vào buildEngineModel
+const segDist = (P, a, b) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((P[0] - a[0]) * dx + (P[1] - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(P[0] - a[0] - t * dx, P[1] - a[1] - t * dy);
+};
+const lineDist = (P, pts) => { let d = Infinity; for (let i = 1; i < pts.length; i++) d = Math.min(d, segDist(P, pts[i - 1], pts[i])); return d; };
+
+test('buildEngineModel: đường từ buildRoadNet — roadnet.stats, chỉ đường quy hoạch (fixture không có OSM), nhà không đè lòng đường', async () => {
+  const canh = await canhMau();
+  const a = buildEngineModel(canh, { density: 0.8 });
+  assert.ok(a.roadnet && a.roadnet.edges >= 1, 'có roadnet.edges');
+  assert.ok(Number.isFinite(a.roadnet.ms));
+  assert.ok(a.osm.roads.length >= 1);
+  assert.ok(a.osm.roads.every(r => r.planned === true || !r.planned));
+  assert.equal(a.osm.roads.filter(r => !r.planned).length, 0, 'fixture không có osmDuong → không có đường OSM');
+  const drawn = a.osm.roads.filter(r => !r.connector);
+  for (const b of a.buildings) for (const r of drawn) {
+    assert.ok(lineDist(b.c, r.pts) >= r.width / 2, `nhà ${b.id} có tâm trên lòng đường ${r.id}`);
+  }
+});
+
+test('buildEngineModel: osm.junctions giữ nguyên rings của ngã giao buildRoadNet', async () => {
+  // fixture chỉ có một tim: thêm tim cắt ngang (bắc–nam) để có ngã tư
+  const canh = await canhMau();
+  canh.nen.duong.features.push({ type: 'Feature', properties: { logioi: 20 },
+    geometry: { type: 'LineString', coordinates: [[106.8105, 20.973], [106.8105, 20.977]] } });
+  const a = buildEngineModel(canh);
+  assert.ok(a.osm.roads.some(r => r.connector), 'có đoạn nối qua ngã giao (từ buildRoadNet)');
+  const net = a.osm.junctions.filter(j => !j.osm);
+  assert.equal(net.length, a.roadnet.junctions);
+  assert.ok(net.length >= 1);
+  for (const j of net) assert.ok(Array.isArray(j.rings) && j.rings.length >= 1, `ngã giao ${j.id} có rings`);
+});
+
+test('buildEngineModel: dải hiện trạng nước → thêm mặt nước', async () => {
+  const canh = await canhMau();
+  const a = buildEngineModel(canh);
+  canh.duAn.hienTrang = { dai: [{ tim: 0, loai: 'nuoc', lech: [-3, 3] }] };
+  const b = buildEngineModel(canh);
+  assert.ok(b.osm.waterAreas.length >= a.osm.waterAreas.length + 1, `${b.osm.waterAreas.length} vs ${a.osm.waterAreas.length}`);
+});
+
+test('keepOsmRoad: đường quốc lộ/tỉnh lộ giữ; đường làng ngoài khu bỏ; đường trong khu giữ', () => {
+  const area = [[0, 0], [100, 0], [100, 100], [0, 100]];
+  const far = [[1000, 1000], [1200, 1000]];
+  assert.equal(keepOsmRoad({ kind: 'primary', pts: far }, area), true);
+  assert.equal(keepOsmRoad({ kind: 'trunk_link', pts: far }, area), true);
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: far }, area), false);
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: [[10, 10], [50, 50], [90, 50]] }, area), true);
+  assert.equal(keepOsmRoad({ kind: 'service', pts: [[10, 10], [500, 500], [600, 600]] }, area), false, '1/3 đỉnh trong khu');
+  assert.equal(keepOsmRoad({ kind: 'service', pts: [[10, 10], [500, 500]] }, area), true, '1/2 đỉnh trong khu');
+});
+
+test('planLandUse: không truyền roads → vẫn dựng đường từ roadLines như cũ; truyền roads → dùng thẳng', async () => {
+  const canh = await canhMau();
+  const proj = makeEllipsoidProjection(canh.duAn.goc.lat, canh.duAn.goc.lon);
+  const osm = parseOSM({ elements: [] }, proj, [[-5000, -5000], [5000, -5000], [5000, 5000], [-5000, 5000]]);
+  const roadLines = canh.nen.duong.features;
+  const base = { parcels: [], proj, areaRing: [[-5000, -5000], [5000, -5000], [5000, 5000], [-5000, 5000]], osm, realBuildings: [], seed: 1, density: 0.5 };
+  const p1 = planLandUse({ ...base, roadLines });
+  const lr = roadsFromLines(roadLines, proj);
+  assert.ok(p1.roads.length > 0 && Array.isArray(p1.junctions));
+  assert.deepEqual(p1.roads, lr.roads);
+  assert.deepEqual(p1.junctions, lr.junctions);
+  const mine = [{ id: 'x', pts: [[0, 0], [10, 0]], width: 8, planned: true }];
+  const p2 = planLandUse({ ...base, roadLines, roads: mine, junctions: null });
+  assert.equal(p2.roads, mine);
+  assert.deepEqual(p2.junctions, []);
+});
+
+test('buildEngineModel: dữ liệu thật Sông Khoai (bỏ qua nếu thiếu)', { skip: !existsSync('data/du-an/songkhoai') }, async () => {
+  const D = 'data/du-an/songkhoai/', r = async f => JSON.parse(await fs.readFile(D + f, 'utf8'));
+  const duAn = await r('du-an.json'), nen = await r('nen.json'), lo = await r('lo.json');
+  const M = buildEngineModel({ duAn: { ...duAn, id: 'songkhoai' }, nen, lo: lo.lo ?? lo, congTrinh: [], thuVien: [] });
+  assert.ok(M.roadnet.junctions >= 8, `junctions ${M.roadnet.junctions}`);
+  assert.ok(M.osm.roads.length > 20);
+  assert.ok(M.buildings.length > 0);
+});
+
+test('linkDeadEnds: đầu cụt (mã null hoặc bậc 1) của lòng đã xây nối vào OSM ≤ 35 m; đoạn nối, đường chưa xây, nút chung không nối', () => {
+  const osm = [{ id: 'o', kind: 'primary', pts: [[0, 20], [200, 20]], nodes: ['o0', 'o1'], width: 10, drivable: true, layer: 0 }];
+  const A = { id: 'A', pts: [[50, 0], [50, -100]], nodes: [null, 'e0:0:b'], width: 7, drivable: true, built: true, planned: true, trimStart: 3, trimEnd: 4 };
+  const B = { id: 'B', pts: [[100, 0], [100, -100]], nodes: ['p:0', 'x'], width: 7, drivable: true, built: true, planned: true };
+  const B2 = { id: 'B2', pts: [[100, 0], [100, 10]], nodes: ['p:0', 'y'], width: 7, drivable: false, built: false, planned: true };
+  const C = { id: 'C', pts: [[150, 0], [150, -10]], nodes: [null, 'z'], width: 7, drivable: false, built: false, planned: true };
+  const K = { id: 'K', pts: [[50, -100], [60, -100]], nodes: ['e0:0:b', 'j'], width: 7, drivable: true, built: true, planned: true, connector: true };
+  const r = linkDeadEnds(osm, [A, B, B2, C, K], [{ id: 'j', rings: [[[0, 0], [1, 0], [1, 1]]] }]);
+  assert.equal(r.roads.length, 5);
+  assert.deepEqual(r.roads[0].pts[0], [50, 20], 'A nối vào OSM');
+  assert.equal(r.roads[0].nodes[0], 'link0');
+  assert.equal(r.roads[0].trimStart, 0);
+  assert.equal(A.nodes[0], null, 'không sửa bản gốc');
+  assert.ok(r.roads[0].nodes.includes('e0:0:b'));
+  assert.equal(r.roads[1], B, 'B: đầu p:0 dùng chung với B2 (bậc 2) ⇒ không nối');
+  assert.equal(r.roads[3], C, 'đường chưa xây không nối');
+  assert.equal(r.roads[4], K, 'đoạn nối không nối');
+  assert.equal(r.junctions.length, 2);
+  assert.ok(r.junctions[0].rings, 'giữ rings');
+  assert.ok(r.osmRoads[0].nodes.includes('link0'));
+  assert.equal(osm[0].nodes.length, 2);
 });

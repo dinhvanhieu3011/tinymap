@@ -2,7 +2,8 @@
 // trong node:test (tests/engine-model.test.mjs).
 //
 // Cùng đường dựng với ví dụ "KCN Sông Khoai" của trang OSM (src/main.js buildScene): lô → planLandUse (xưởng mái dốc theo lô,
-// sân, cây sân, rào, xe đỗ), tim đường → roadsFromLines (vạch kẻ, vỉa hè, nút giao), công trình khảo sát → surveyedToLocal.
+// sân, cây sân, rào, xe đỗ), công trình khảo sát → surveyedToLocal. Đường: mạng sa bàn buildRoadNet (roadnet.js — lòng đường
+// theo quy hoạch + hiện trạng, ngã giao, vỉa hè, dải phân cách, đường OSM ngoài khu), đầu cụt nối vào OSM (linkDeadEnds).
 // Khác: lô đã có mô hình GLB (chỗ đặt loại 'cong-trinh' trong lô) chỉ trải nền — không sinh công trình (skip), công trình khảo
 // sát trong lô đó cũng bỏ (mô hình GLB thay thế).
 import { planLandUse, surveyedToLocal, classifyText } from '../landuse.js';
@@ -10,6 +11,68 @@ import { parseOSM } from '../osm.js';
 import { cleanRing, ensureCCW, ringArea, ringCentroid, pointInPolygon, hashSeed } from '../geo.js';
 import { makeEllipsoidProjection } from './proj.js';
 import { makeSiteMask, polygonsXY } from './site-mask.js';
+import { buildRoadNet } from './roadnet.js';
+
+/** Đường OSM cấp quốc lộ / tỉnh lộ / huyện lộ (và nhánh nối) — luôn dựng dù nằm ngoài khu. */
+const MAJOR_OSM = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary',
+  'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
+
+/**
+ * Giữ đường OSM ngoài hành lang tim? — đường cấp lớn (MAJOR_OSM), hoặc ≥ 50% số đỉnh nằm trong vùng `areaRing`. Đường làng
+ * (residential/unclassified…) ngoài khu bị bỏ: rối sa bàn và đưa xe vào ngõ xóm.
+ */
+export function keepOsmRoad(road, areaRing) {
+  if (MAJOR_OSM.has(road?.kind)) return true;
+  const pts = road?.pts || [];
+  if (!pts.length || !areaRing || areaRing.length < 3) return false;
+  let n = 0;
+  for (const p of pts) if (pointInPolygon(p[0], p[1], [areaRing])) n++;
+  return n * 2 >= pts.length;
+}
+
+/**
+ * Nối đầu cụt lòng đường sa bàn vào đường OSM gần nhất (≤ 35 m) — như connectToOsm (planroads.js) nhưng theo quy ước mã
+ * nút của buildRoadNet: đầu cụt có mã `null`, đầu lòng tại ngã giao có mã riêng chỉ đoạn nối (`connector`) dùng chung — nên
+ * bậc tính trên MỌI đường của mạng, chỉ lòng đã xây chạy xe được (không phải đoạn nối) mới được nối.
+ * → { roads (thứ tự như vào, lòng được nối là bản sao), osmRoads (bản sao nếu bị chèn nút), junctions (+ nút `link`, osm: true) }.
+ */
+export function linkDeadEnds(osmRoads, roads, junctions) {
+  const deg = new Map();
+  for (const r of roads) for (const n of [r.nodes[0], r.nodes[r.nodes.length - 1]]) if (n != null) deg.set(n, (deg.get(n) || 0) + 1);
+  const osm = osmRoads.slice();
+  const junc = junctions.slice();
+  let k = 0;
+  const out = roads.map(r0 => {
+    if (r0.connector || r0.drivable === false) return r0;
+    let pr = r0;
+    for (const end of [0, 1]) {
+      const n = end ? pr.nodes[pr.nodes.length - 1] : pr.nodes[0];
+      if (n != null && deg.get(n) !== 1) continue;
+      const P = end ? pr.pts[pr.pts.length - 1] : pr.pts[0];
+      let best = null;
+      osm.forEach((r, ri) => {
+        if (!r.drivable || r.layer > 0) return;
+        for (let i = 1; i < r.pts.length; i++) {
+          const a = r.pts[i - 1], b = r.pts[i];
+          const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+          const t = Math.max(0, Math.min(1, ((P[0] - a[0]) * dx + (P[1] - a[1]) * dy) / l2));
+          const q = [a[0] + t * dx, a[1] + t * dy], d = Math.hypot(q[0] - P[0], q[1] - P[1]);
+          if (d < 35 && (!best || d < best.d)) best = { d, ri, i, q };
+        }
+      });
+      if (!best) continue;
+      const id = 'link' + (k++);
+      const r = osm[best.ri] = { ...osm[best.ri], pts: osm[best.ri].pts.slice(), nodes: osm[best.ri].nodes.slice() };
+      r.pts.splice(best.i, 0, best.q); r.nodes.splice(best.i, 0, id);
+      if (pr === r0) pr = { ...r0, pts: r0.pts.slice(), nodes: r0.nodes.slice() };
+      if (end) { pr.pts.push(best.q); pr.nodes[pr.nodes.length - 1] = null; pr.nodes.push(id); pr.trimEnd = 0; }
+      else { pr.pts.unshift(best.q); pr.nodes[0] = null; pr.nodes.unshift(id); pr.trimStart = 0; }
+      junc.push({ id, x: best.q[0], y: best.q[1], r: Math.max(pr.width, r.width) / 2 + 0.6, osm: true });
+    }
+    return pr;
+  });
+  return { roads: out, osmRoads: osm, junctions: junc };
+}
 
 /** phanLop (QHCT) → loại đất của landuse.js. */
 export const CAT_OF = {
@@ -59,7 +122,8 @@ function grow(ring, d) {
  * @param canh   gói /canh ({ duAn, nen, lo, congTrinh, thuVien })
  * @param opts   { surveyed: GeoJSON features (công trình khảo sát, WGS84) | null, skipLots: Set<ma lô> (đã có GLB),
  *                 density (0..1, mặc định 0.7), seed }
- * → { proj, areaRing, osm, buildings, solar, parked, edgeLamps, yardOk, siteOk, groundColor, plan, surveyedUsed, skipLots }
+ * → { proj, areaRing, osm, buildings, solar, parked, edgeLamps, yardOk, siteOk, groundColor, plan, surveyedUsed, skipLots,
+ *     roadnet (thống kê buildRoadNet: edges, lanes, junctions, built, unbuilt, ms…) }
  * siteOk(x, y): vật sinh tự động (cây, đèn) chỉ được nằm trong ranh (+5 m) và trong lô hoặc dải ven đường 15 m (site-mask.js) —
  * vùng dựng areaRing rộng hơn khu (làng, ruộng, ao ngoài ranh ở góc tây-bắc), bộ dựng OSM trồng cây dọc mọi bờ nước/đường trong đó.
  */
@@ -85,7 +149,11 @@ export function buildEngineModel(canh, opts = {}) {
       props: { kyhieu: l.ma, matdoxd: l.chiTieu?.matDo, tangcao: l.chiTieu?.tangCao, id: l.id },
     });
   }
-  const roadLines = featuresOf(nen.duong).filter(f => /LineString/.test(f.geometry?.type || ''));
+  // mạng đường sa bàn; đầu cụt của lòng đường đã xây (chạy xe được, không phải đoạn nối qua ngã giao) nối vào OSM
+  const net = buildRoadNet({ nen, lots, hienTrang: duAn.hienTrang, proj, areaRing, warn: console.warn });
+  const linked = linkDeadEnds(net.osmRoads.filter(r => keepOsmRoad(r, areaRing)), net.roads, net.junctions);
+  const roads = linked.roads.concat(linked.osmRoads);
+  const junctions = linked.junctions;
 
   // công trình khảo sát: bỏ phần nằm trong lô có GLB
   let surveyed = null, surveyedUsed = 0;
@@ -104,7 +172,7 @@ export function buildEngineModel(canh, opts = {}) {
 
   const osm0 = parseOSM({ elements: [] }, proj, areaRing);
   const plan = planLandUse({
-    parcels, proj, areaRing, osm: osm0, realBuildings: [], seed, density, roadLines,
+    parcels, proj, areaRing, osm: osm0, realBuildings: [], seed, density, roads, junctions,
     keyOf: p => (p.props?.kyhieu == null ? null : String(p.props.kyhieu)), surveyed, skip,
   });
   const waterExtra = [];
@@ -114,21 +182,25 @@ export function buildEngineModel(canh, opts = {}) {
   }
   const osm = {
     ...osm0,
-    greens: osm0.greens.concat(plan.paved.map(p => ({ kind: 'paved', color: p.color, rings: p.rings })), plan.greens),
-    waterAreas: osm0.waterAreas.concat(plan.waters.map(w => ({ rings: w.rings })), waterExtra),
+    greens: osm0.greens.concat(
+      plan.paved.map(p => ({ kind: 'paved', color: p.color, rings: p.rings })), plan.greens,
+      net.paved.map(p => ({ kind: 'paved', color: p.color, rings: p.rings })), // vỉa hè, dải phân cách bê tông
+      net.greens.map(g => ({ kind: 'lawn', rings: g.rings })),                // dải phân cách cỏ, dải hiện trạng 'co'
+    ),
+    waterAreas: osm0.waterAreas.concat(plan.waters.map(w => ({ rings: w.rings })), waterExtra, net.waters.map(w => ({ rings: w.rings }))),
     trees: osm0.trees.concat(plan.edgeTrees),
     barriers: osm0.barriers.concat(plan.barriers),
-    roads: plan.roads,
-    junctions: plan.junctions,
+    roads,
+    junctions,
   };
   const siteOk = makeSiteMask({
     ranh: polygonsXY(nen.ranh, proj),
     lots: parcels.flatMap(p => polygonsXY({ type: 'Polygon', coordinates: p.rings }, proj)),
-    roads: plan.roads,
+    roads: roads.filter(r => !r.connector),
   });
   return {
     proj, areaRing, osm, buildings: plan.buildings, solar: plan.solar, parked: plan.parked, edgeLamps: plan.edgeLamps,
-    yardOk: plan.yardOk, siteOk, groundColor: GROUND, plan, seed, surveyedUsed, skipLots: skip,
+    yardOk: plan.yardOk, siteOk, groundColor: GROUND, plan, seed, surveyedUsed, skipLots: skip, roadnet: net.stats,
   };
 }
 
