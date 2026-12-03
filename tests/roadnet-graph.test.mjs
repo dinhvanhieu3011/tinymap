@@ -1,0 +1,111 @@
+// Mạng tim đường sạch (src/saban/roadnet-graph.js): gộp tim song song, gộp nút, nối đầu hở. Tim dựng tay, mét cục bộ.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanNetwork } from '../src/saban/roadnet-graph.js';
+
+const deg = net => {
+  const d = new Map();
+  for (const e of net.edges) for (const k of [e.a, e.b]) d.set(k, (d.get(k) || 0) + 1);
+  return d;
+};
+const hubs = net => [...deg(net)].filter(([, v]) => v >= 3).map(([k]) => net.nodes.get(k));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+test('chồng ở khúc cua: tim song song cách 3 m gộp làm một, nút bậc ≥ 3 cách nhau ≥ 12 m', () => {
+  const net = cleanNetwork([
+    { tim: 0, pts: [[0, 0], [100, 0], [100, 100]], logioi: 20 },
+    { tim: 1, pts: [[60, 3], [97, 3], [97, 100]], logioi: 20 },
+  ]);
+  assert.equal(net.stats.merged, 1);
+  // không còn hai cạnh song song < 8 m: mọi cạnh đều thuộc tim 0
+  assert.ok(net.edges.every(e => e.tim === 0));
+  const h = hubs(net);
+  for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) assert.ok(dist(h[i], h[j]) >= 12);
+});
+
+test('chồng ở khúc cua: phần tim ngắn nhô ra ngoài vùng trùng được giữ làm tim riêng', () => {
+  const net = cleanNetwork([
+    { tim: 0, pts: [[0, 0], [200, 0]], logioi: 20 },
+    { tim: 1, pts: [[30, 60], [30, 3], [130, 3]], logioi: 20 }, // đoạn (30,60→30,3) nhô ra xa trục; đoạn song song 3 m dài 100 m
+  ]);
+  assert.equal(net.stats.merged, 1);
+  assert.ok(net.edges.some(e => e.tim === 1), 'phần không trùng còn lại');
+  // tim 1 còn lại nối vào tim 0 (không bỏ lơ lửng)
+  const d = deg(net);
+  assert.ok([...d.values()].some(v => v >= 3));
+});
+
+test('ba nút sát nhau: 3 tim nhánh cắt trục ở x = 0, 8, 16 → đúng một nút bậc ≥ 3 trong [0, 16]', () => {
+  const net = cleanNetwork([
+    { tim: 0, pts: [[-100, 0], [116, 0]], logioi: 20 },
+    { tim: 1, pts: [[0, -100], [0, 100]], logioi: 20 },
+    { tim: 2, pts: [[8, -100], [8, 100]], logioi: 20 },
+    { tim: 3, pts: [[16, -100], [16, 100]], logioi: 20 },
+  ], { mergeDist: 4 }); // nhánh cách nhau 8 m — chỉ kiểm gộp nút, không để gộp tim song song nuốt nhánh
+  const h = hubs(net);
+  assert.equal(h.length, 1);
+  assert.ok(h[0].x >= 0 && h[0].x <= 16, `x = ${h[0].x}`);
+  assert.ok(Math.abs(h[0].y) < 1e-6);
+});
+
+test('đầu hở cùng hướng 40 m: nối vào trục, có nút bậc 3 tại ~[150, 0]', () => {
+  const net = cleanNetwork([
+    { tim: 0, pts: [[0, 0], [300, 0]], logioi: 20 },
+    { tim: 1, pts: [[150, 40], [150, 200]], logioi: 20 },
+  ]);
+  assert.equal(net.stats.gapsClosed, 1);
+  const h = hubs(net);
+  assert.equal(h.length, 1);
+  assert.ok(Math.hypot(h[0].x - 150, h[0].y) < 1e-6);
+});
+
+test('đầu hở vuông góc 40 m: hướng không chĩa về trục → không nối', () => {
+  const net = cleanNetwork([
+    { tim: 0, pts: [[0, 0], [300, 0]], logioi: 20 },
+    { tim: 1, pts: [[190, 40], [340, 40]], logioi: 20 },
+  ]);
+  assert.equal(net.stats.gapsClosed, 0);
+  assert.equal(hubs(net).length, 0);
+});
+
+test('đầu hở sát mép vùng dựng: đầu nhánh ở y = 305 trong vùng [-10…310] → không nối dù có tim cách 50 m', () => {
+  const lines = [
+    { tim: 0, pts: [[150, 100], [150, 305]], logioi: 20 },
+    { tim: 1, pts: [[100, 355], [200, 355]], logioi: 20 },
+  ];
+  const areaRing = [[-10, -10], [310, -10], [310, 310], [-10, 310]];
+  assert.equal(cleanNetwork(lines, { areaRing }).stats.gapsClosed, 0);
+  // đối chứng: bỏ areaRing thì nối
+  assert.equal(cleanNetwork(lines).stats.gapsClosed, 1);
+});
+
+test('logioi giữ theo tim; tim bị gộp để lại max(logioi) trên tim còn giữ', () => {
+  const keep = cleanNetwork([
+    { tim: 0, pts: [[0, 0], [200, 0]], logioi: 20 },
+    { tim: 1, pts: [[0, 200], [200, 200]], logioi: 44 },
+  ]);
+  assert.deepEqual(keep.edges.map(e => [e.tim, e.logioi]).sort(), [[0, 20], [1, 44]]);
+
+  const merged = cleanNetwork([
+    { tim: 0, pts: [[0, 0], [100, 0], [100, 100]], logioi: 20 },
+    { tim: 1, pts: [[60, 3], [97, 3], [97, 100]], logioi: 44 },
+  ]);
+  assert.equal(merged.stats.merged, 1);
+  assert.ok(merged.edges.length >= 1 && merged.edges.every(e => e.tim === 0 && e.logioi === 44));
+});
+
+test('quy ước: id n0../e0.., pts đầu/cuối trùng toạ độ nút, logioi thiếu → null', () => {
+  const net = cleanNetwork([
+    { tim: 5, pts: [[0, 0], [300, 0]], logioi: null },
+    { tim: 6, pts: [[150, -100], [150, 100]] },
+  ]);
+  assert.ok(net.nodes.has('n0'));
+  assert.deepEqual(net.edges.map(e => e.id), net.edges.map((_, i) => 'e' + i));
+  for (const e of net.edges) {
+    const a = net.nodes.get(e.a), b = net.nodes.get(e.b);
+    assert.deepEqual(e.pts[0], [a.x, a.y]);
+    assert.deepEqual(e.pts.at(-1), [b.x, b.y]);
+    assert.equal(e.logioi, null);
+  }
+  assert.equal(hubs(net).length, 1);
+});
