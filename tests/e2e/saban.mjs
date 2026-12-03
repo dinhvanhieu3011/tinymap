@@ -28,6 +28,9 @@ async function startServer(dataRoot) {
 }
 const stopServer = s => new Promise(r => { s.closeAllConnections?.(); s.close(() => r()); });
 
+// Trang được phép lỗi tải tài nguyên NGOÀI máy chủ thử (ô ảnh vệ tinh khi mất mạng / bị từ chối).
+const allowExternalErrors = new WeakSet();
+
 // Mở trang mới; ghi lỗi trang/console (trừ lỗi HTTP mong đợi khi kiểm khung báo lỗi).
 async function openPage(browser, url, { allowHttpErrors = false } = {}) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
@@ -36,6 +39,7 @@ async function openPage(browser, url, { allowHttpErrors = false } = {}) {
   page.on('console', m => {
     if (m.type() !== 'error') return;
     if (allowHttpErrors && /Failed to load resource/.test(m.text())) return;
+    if (allowExternalErrors.has(page) && /Failed to load resource/.test(m.text()) && !/127\.0\.0\.1/.test(m.location()?.url || '127.0.0.1')) return;
     fail('console.error: ' + m.text());
   });
   // chặn mạng ngoài (phông chữ Google)
@@ -266,6 +270,47 @@ try {
         await settle(page);
       }
       await page.screenshot({ path: path.join(OUT, 'saban-songkhoai-ht01.png'), timeout: 180_000 });
+
+      // ===== mạng đường (spec §8 "Nhìn tận mắt"): 4 cảnh × nền Sơ đồ / Vệ tinh =====
+      {
+        const rn = await page.evaluate(() => window.saban.built?.model?.roadnet ?? null);
+        check(!!rn && rn.junctions >= 10, `mạng đường: ${rn ? `${rn.junctions} ngã giao, ${rn.lanes} lòng (${rn.built} đã xây), ${Math.round(rn.ms)} ms` : 'không có số liệu roadnet'} (mong ≥ 10 ngã giao)`);
+        const views = [
+          ['saban-duong-nga4-tay', -2470, 460, 260],   // ngã giao trục chính × ĐT 338 / tim 1–6 phía Tây
+          ['saban-duong-truc-hao', -700, -360, 220],   // trục chính: hào giữa, hai đường gom
+          ['saban-duong-cua-12-14', -1130, 300, 200],  // khúc cua tim 12/14
+          ['saban-duong-nga3-15-17', -560, -110, 200], // ngã 3 tim 15/16/17/18
+        ];
+        const shoot = async suffix => {
+          for (const [name, x, y, d] of views) {
+            await lookDown(page, x, y, d);
+            await settle(page);
+            await page.waitForTimeout(300);
+            await settle(page);
+            await page.screenshot({ path: path.join(OUT, `${name}-${suffix}.png`), timeout: 180_000 });
+          }
+        };
+        await shoot('sodo');
+        // Vệ tinh: ảnh Esri cần mạng — cho ô ảnh đi qua (route đăng ký sau chạy trước); mất mạng thì trang tự về nền Sơ đồ
+        // (onNenError, không phải lỗi) và ảnh vẫn chụp, chỉ ghi chú.
+        await page.route(/server\.arcgisonline\.com|arcgis/, route => route.continue().catch(() => {}));
+        allowExternalErrors.add(page);
+        await page.evaluate(() => window.saban.setNen('ve-tinh'));
+        await page.waitForFunction(() => { const s = window.saban.imagery?.stats; return window.saban.nen !== 've-tinh' || (s && s.requested > 0 && s.queued === 0 && s.inflight === 0); }, null, { timeout: 120_000 })
+          .catch(() => console.log('  (ghi chú) ô ảnh vệ tinh chưa tải xong sau 120 s'));
+        const img = await page.evaluate(() => ({ nen: window.saban.nen, ...window.saban.imagery?.stats }));
+        console.log(`  nền vệ tinh: ${img.nen}, ô ảnh tải ${img.loaded ?? 0}/${img.requested ?? 0}, lỗi ${img.failed ?? 0}${img.nen !== 've-tinh' ? ' (mất mạng? ảnh -ve-tinh là nền Sơ đồ)' : ''}`);
+        const shootSat = async () => {
+          for (const [name, x, y, d] of views) {
+            await lookDown(page, x, y, d);
+            await settle(page);
+            await page.waitForFunction(() => { const s = window.saban.imagery?.stats; return window.saban.nen !== 've-tinh' || (s && s.queued === 0 && s.inflight === 0); }, null, { timeout: 60_000 }).catch(() => {});
+            await settle(page);
+            await page.screenshot({ path: path.join(OUT, `${name}-ve-tinh.png`), timeout: 180_000 });
+          }
+        };
+        await shootSat();
+      }
       await page.close();
     } finally {
       await stopServer(server);

@@ -194,5 +194,30 @@ trong `engine.modelMs`.
 ## 9. Để người dựng tự quyết
 - Thuật toán cụ thể cắt mặt cắt/đa giác (dùng `polygon-clipping` đã có trong `src/saban/flat.js` hay raster).
 - Ngưỡng số (8 m, 12 m, 60 m, 35°, 20°…) được chỉnh nếu kiểm trên Sông Khoai cho kết quả xấu — ghi lại giá trị cuối.
+
+### 9.1 Ngưỡng cuối (kiểm trên Sông Khoai, 2026-12-03 — `node scripts/saban/kiem-duong.mjs --du-an songkhoai`)
+
+| Bước | Ngưỡng | Giá trị cuối | Khác kế hoạch |
+|---|---|---|---|
+| §6.1.1 gộp tim song song | khoảng cách / chiều dài | 8 m / 20 m | — |
+| §6.1.2 gộp nút | max(nodeMin, 0,6 × lộ giới lớn nhất) | **kẹp trong [12 m, 25 m]** (`nodeMax` 25) | Mới: 0,6 × 103 = 62 m nuốt 3 ngã giao thật cách nhau 45–60 m ở nút Tây (tim 1/2, ĐT 338, tim 3/6) và kéo lệch cạnh 900 m tới 46–58 m khỏi tim thô → lòng đường xuống kênh. 25 m = khoảng cách tối thiểu giữa hai ngã giao (§8). |
+| §6.1.3 nối đầu hở | ≤ 60 m, lệch hướng ≤ 35°, bỏ đầu cách mép vùng ≤ 30 m | giữ nguyên | **Thêm**: không tim nào trong nón 35° mà có nút bậc ≥ 3 cách ≤ 30 m, lệch hướng ≤ 60° → nối thẳng vào nút (`hubGap`/`hubAngle`; tim 1 dừng 26 m trước ngã tim 5/13, lệch 46°). |
+| §6.2 mặt cắt | bước 20 m, gom ±1,5 m, ≥ 60 % mẫu, lòng 3–40 m | giữ nguyên | **Thêm**: tim đo cả tim không ra lòng nào từ mép → đo cửa sổ 100 m, tách tim tại chỗ đổi số lòng (đoạn ≥ 300 m), đo từng đoạn (`sectionRuns`; tim 12: 430 m đường đôi ±10 + 500 m một lòng 12 m, trước là một lòng mặc định 26,4 m). `offsetLine` bỏ đoạn tim < 5 cm khi lấy hướng (đỉnh trùng 0,1 mm ở tim 13 bẻ đường lệch 20 m, lòng chéo qua kênh 200 m). |
+| §6.5 hiện trạng | song song ≤ 20°, ≤ rộng/2 + 6 m, ≥ 50 % | giữ nguyên | — |
+| §6.3 mặt giao lộ × hào | (kế hoạch Task 6: hào chặn mặt giao lộ như nước) | **dải đắp: phần hào dưới mỗi nhánh cắt ngang (bề rộng lòng ± 3 m, dài 80 m từ nút) không chặn mặt giao lộ, lô sông trong dải đó cũng không; hào còn lại vẫn chặn; hào vẽ trừ mặt giao lộ** (`FILL_PAD` 3 m, `FILL_LEN` 80 m) | Đúng §5.2 "cắt bỏ trong mặt giao lộ". Trước: mặt giao lộ trục chính vỡ 2–3 mảnh hai bờ, lòng nhánh qua hào bị `autoBridges` dựng thành cầu cao 6,5 m (thấy trên ảnh e2e). Ảnh vệ tinh: hào bị đường ngang ngắt (đắp), không có cầu. Bỏ chặn cả hào (thử trước) thì nút Tây thành một bãi nhựa ~13 000 m² nuốt hào — nên chỉ đắp dưới nhánh. Mặt giao lộ trục chính nay 1 400–2 700 m². |
+| §6.2 vỉa hè / dải phân cách | trừ lô, nước, dải của tim | **trừ thêm hào (dải `nuoc`) của mọi tim** | Mới: vỉa hè tim nhánh lộ giới 60 m vắt qua hào trục chính thành dải xám như cầu (6 800 m² ở 6 ngã giao) — thấy trên ảnh e2e. |
+| `hienTrang` Sông Khoai | | `dai` tim 0 nước [−26, 26]; `duong` rỗng | Không cần sửa tay thêm. |
+
+Kết quả kiểm (trước → sau Task 9): ngã giao 10 → 12 (gần nhất 44,5 m, đạt ≥ 25); đầu cụt đáng nối 1 → 0; lòng đường trên nước
+2,80 % → 0,13 % (ngưỡng 1 %, đo bằng lấy mẫu lưới 1 m trên dải `width` đã cắt lùi; nước = lô Songsuoi/Honuoc ∪ `nuoc` ∪ hào);
+trục chính 19/19 mặt cắt (hào ±0/13/25 là nước, đường gom ±32 đã xây); vỉa hè/dải phân cách trên hào 6 800 → 0 m²; tim 8/13/15/18: 96/91/100/90 % mặt cắt có đúng 2 lòng ở
+6…13 m và tim là nước/dải giữa (ngưỡng ≥ 90 %; chỗ trượt là đoạn kênh bị cống/cầu ngang cắt hoặc lô số hoá lệch); 430–550 ms.
+
+Ngưỡng của script kiểm (`scripts/saban/kiem-duong-lib.mjs NGUONG`): nút ≥ 25 m; đầu cụt: lòng cạnh khác ≤ 60 m trong nón ±35°
+theo hướng kéo dài, bỏ đầu cách mép vùng ≤ 30 m; nước < 1 %; hào: 20 mặt cắt, bỏ 40 m quanh mặt giao lộ, điểm 0/±13/±25 trong
+`waters`, đường gom đã xây |lệch| ∈ [27, 37] cả hai bên; kênh: mặt cắt mỗi 40 m, bỏ 30 m hai đầu và 40 m quanh mặt giao lộ,
+2 lòng |lệch| ∈ [6, 13] mỗi bên một, tim là nước **hoặc lô dải giữa** (tim 13 s ≈ 400–600 m dải giữa là lô cây xanh CXCD-028,
+không phải kênh), không lòng nào phủ tim, đạt ≥ 90 % mặt cắt; vỉa hè/dải phân cách trên hào < 20 m² (lấy mẫu lưới 1 m);
+`stats.ms` < 1000 (đo khi máy rảnh: chạy song song e2e SwiftShader có lần lên ~1,2 s).
 - Màu cụ thể cho đường chưa xây, vỉa hè, dải phân cách — gần bảng màu hiện có, kiểm ở cả nền Sơ đồ và Vệ tinh.
 - `src/saban/flat.js` (`planFlats`, hiện không ai dùng): dùng lại phần tiện ích hoặc bỏ.

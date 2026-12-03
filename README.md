@@ -175,6 +175,52 @@ một GLB MỚI cho từng lô:
 - `--xoa`: chỉ gỡ chỗ đặt nhãn demo (kèm `--don-thu-vien` thì dọn cả mẫu do script tạo).
 - Kiểm thử trên bản chép dữ liệu thật: `node tests/e2e/demo-fill.mjs` (không có `data/` thì bỏ qua) → `tests/out/demo3-*.png`.
 
+### Đường giao thông sa bàn
+
+Đường dựng theo **hình quy hoạch** + **hiện trạng** (`src/saban/roadnet*.js`, `buildRoadNet`; thiết kế:
+`docs/superpowers/specs/2026-12-03-saban-duong-giao-thong-design.md`):
+
+- **Nguồn**: tim đường `nen.duong` (mạng xe, ngã giao, lộ giới `logioi`), mép lòng đường `nen.longDuong` (bề rộng và vị trí
+  từng lòng đường, đường đôi có dải phân cách), mặt nước `nen.nuoc` + lô sông/hồ (không trải nhựa lên nước), đường OSM hiện
+  trạng `nen.osmDuong` (đoạn nào đã xây). Tim chồng nhau được gộp, nút sát nhau (< 12–25 m) gộp một, đầu hở chĩa vào đường
+  gần (≤ 60 m) được nối; tim đổi mặt cắt giữa chừng (vd. đường đôi thành một lòng) được đo theo từng đoạn.
+- **Đã xây / chưa xây** (theo từng đoạn giữa hai nút): có way OSM chạy song song trên ≥ 50 % đoạn → **đã xây**: nhựa đậm, vạch
+  kẻ, có xe, đèn đêm. Không có → **chưa xây**: nhựa nhạt, không vạch, không xe. Đường OSM ngoài hành lang tim (ĐT 338…) vẽ như
+  đường thường; đường làng ngoài ranh khu bị bỏ.
+- **Trục chính Sông Khoai**: dải giữa tim (lộ giới 103 m) là **hào/sông đào**, không phải đường — vẽ nước ±26 m; xe chạy trên
+  hai đường gom một chiều ở ±27…±37 m. Đường 42–45 m (tim 8, 13, 15, 18) có kênh giữa, hai lòng đường hai bên.
+
+**Tải đường OSM** (một lần, mở trang không gọi mạng; chỉ gửi khung bao tới Overpass). **Trên Windows dừng máy chủ trước** (lệnh
+ghi đè `nen.json` / `du-an.json`):
+
+```bash
+node scripts/saban/osm-duong.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json
+```
+
+**Sửa tay hiện trạng** — `hienTrang` trong cấu hình (`scripts/saban/songkhoai.json`), lệnh trên chép sang `du-an.json`:
+
+```json
+"hienTrang": {
+  "dai":   [{ "tim": 0, "loai": "nuoc", "lech": [-26, 26], "ghiChu": "hào giữa trục chính" }],
+  "duong": [{ "tim": 5, "lech": [-5, 5], "trangThai": "chua-xay" }]
+}
+```
+
+- `tim` = **chỉ số feature trong `nen.duong`** (thứ tự lúc nhập). **Nhập lại lô/tim thì phải kiểm lại các chỉ số này.**
+- `lech` = độ lệch (m) so với tim, dương = bên trái theo chiều vẽ tim. `dai.loai`: `nuoc` (vẽ nước, bỏ lòng đường trong dải)
+  hoặc `co` (bờ cỏ). `duong.trangThai`: `da-xay` | `chua-xay` | `bo` (không vẽ, không xe) cho các lòng đường có tâm trong
+  `lech` (thiếu `lech` = mọi lòng của tim); thắng kết quả tự nhận từ OSM.
+
+**Kiểm mạng đường** (chỉ đọc; thoát mã 1 nếu trượt):
+
+```bash
+node scripts/saban/kiem-duong.mjs --du-an songkhoai [--chi-tiet]
+```
+
+In bảng: ngã giao không cách nhau < 25 m; không đầu cụt chĩa vào đường khác < 60 m; lòng đường trên nước < 1 %; trục chính có hào
+và đường gom đã xây hai bên, không vỉa hè vắt qua hào; tim 8/13/15/18 có 2 lòng hai bên kênh; thời gian dựng < 1 s. Ảnh e2e:
+`tests/out/saban-duong-*-{sodo,ve-tinh}.png` (`node tests/e2e/saban.mjs`).
+
 ## Sa bàn số KCN Sông Khoai (bản demo trong app OSM)
 
 Mở trang là tự dựng cụm GĐ1 phía tây KCN Sông Khoai (Quảng Yên, Quảng Ninh). Nút **KCN Sông Khoai** ở thanh trên dựng lại. Thêm `?noauto` vào địa chỉ để mở trang trống.
