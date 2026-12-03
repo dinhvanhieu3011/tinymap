@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import polygonClipping from 'polygon-clipping';
 import { buildRoadNet } from '../src/saban/roadnet.js';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import { mpArea } from '../src/saban/flat.js';
@@ -28,6 +29,18 @@ function midOf(pts) {
   while (i < pts.length - 1 && cum[i] < h) i++;
   const t = (h - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
   return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+}
+/** Điểm nằm hẳn trong vòng (không tính sát mép trong `eps` m). */
+function strictlyInside(P, ring, eps = 1e-3) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((P[0] - a[0]) * dx + (P[1] - a[1]) * dy) / l2));
+    if (Math.hypot(P[0] - a[0] - dx * t, P[1] - a[1] - dy * t) <= eps) return false;
+    if ((a[1] > P[1]) !== (b[1] > P[1]) && P[0] < (dx * (P[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
 }
 const areaOf = items => items.reduce((s, w) => s + mpArea([w.rings.map(r => r.concat([r[0]]))]), 0);
 
@@ -232,6 +245,66 @@ test('mặt phụ: vỉa hè paved #cfccc4, dải phân cách theo bề rộng, 
   for (const p of [...net.paved, ...net.greens]) {
     assert.ok(Array.isArray(p.rings) && p.rings[0].length >= 3);
     if (net.greens.includes(p)) assert.equal(p.kind, 'lawn');
+  }
+  // không đỉnh nào của mặt phụ nằm hẳn trong một vòng ngã giao (trên mép thì được)
+  const rings = net.junctions.flatMap(j => j.rings);
+  assert.ok(rings.length >= 1);
+  let checked = 0;
+  for (const p of [...net.paved, ...net.greens]) for (const r of p.rings) for (const v of r) {
+    checked++;
+    for (const jr of rings) assert.ok(!strictlyInside(v, jr), `đỉnh ${v} của mặt phụ nằm trong ngã giao`);
+  }
+  assert.ok(checked > 0);
+});
+
+test('OSM way thiếu properties.id → mã ổn định osm<i>', () => {
+  const t = trucChinh();
+  t.nen.osmDuong.features.push(line([[300, 200], [300, 550]], { highway: 'tertiary', name: 'không mã' }));
+  const a = buildRoadNet(t), b = buildRoadNet(t);
+  assert.equal(a.osmRoads.length, 1);
+  assert.equal(a.osmRoads[0].id, 'osm1');
+  assert.equal(b.osmRoads[0].id, 'osm1');
+});
+
+// Nhánh tim 1 vẽ lên Bắc từ (0,30), lòng đường ở x ≈ −5 (bên TRÁI chiều vẽ tim thô → lech thô +5); đầu (0,30) hở 30 m
+// tới tim 0 → cleanNetwork thêm cạnh (0,30)→(0,0) đi xuống Nam (ngược chiều tim thô). hienTrang đo theo tim THÔ.
+function nhanhNguoc(hienTrang) {
+  const nen = {
+    duong: fc([line([[-300, 0], [300, 0]], { logioi: 20 }), line([[0, 30], [0, 300]])]),
+    longDuong: [line([[-9, 30], [-9, 310]]), line([[-1, 30], [-1, 310]])],
+    nuoc: fc([]),
+  };
+  const net = buildRoadNet({ nen, lots: [], hienTrang, proj, areaRing: box(-500, -300, 500, 600), warn: quiet });
+  assert.equal(net.stats.gapsClosed, 1);
+  const branch = net.roads.filter(r => !r.connector && Math.abs(r.pts[0][0] - r.pts.at(-1)[0]) < 1);
+  const main = branch.filter(r => midOf(r.pts)[1] > 30), gap = branch.filter(r => midOf(r.pts)[1] < 30);
+  return { net, branch, main, gap };
+}
+
+test('hienTrang.duong trên cạnh vẽ ngược tim thô: khoảng lech theo tim thô, cùng trạng thái cả hai cạnh', () => {
+  // [-10,0] theo tim thô không chứa lòng (+5) → không cạnh nào bị đổi
+  let r = nhanhNguoc({ duong: [{ tim: 1, lech: [-10, 0], trangThai: 'chua-xay' }] });
+  assert.equal(r.main.length, 1); assert.equal(r.gap.length, 1);
+  assert.equal(r.main[0].built, true); assert.equal(r.gap[0].built, true);
+  // [0,10] chứa lòng → cả hai cạnh chưa xây
+  r = nhanhNguoc({ duong: [{ tim: 1, lech: [0, 10], trangThai: 'chua-xay' }] });
+  assert.equal(r.main[0].built, false); assert.equal(r.gap[0].built, false);
+  // 'bo' [-10,0] → cả hai còn; 'bo' [0,10] → cả hai mất
+  r = nhanhNguoc({ duong: [{ tim: 1, lech: [-10, 0], trangThai: 'bo' }] });
+  assert.equal(r.main.length, 1); assert.equal(r.gap.length, 1);
+  r = nhanhNguoc({ duong: [{ tim: 1, lech: [0, 10], trangThai: 'bo' }] });
+  assert.equal(r.branch.length, 0, JSON.stringify(r.branch.map(x => x.id)));
+});
+
+test('hienTrang.dai co trên cạnh vẽ ngược tim thô: dải cắt vỉa hè cùng một phía (Tây) trên cả hai cạnh', () => {
+  // dai co lech [9,14] theo tim thô (lên Bắc) = phía Tây x ∈ [−14, −9]
+  const { net } = nhanhNguoc({ dai: [{ tim: 1, loai: 'co', lech: [9, 14] }] });
+  const side = net.paved.filter(p => p.color === '#cfccc4').map(p => p.rings.map(r => r.concat([r[0]])));
+  const areaIn = (x0, y0, x1, y1) => (side.length ? mpArea(polygonClipping.intersection(side, [[rectRing(x0, y0, x1, y1)]])) : 0);
+  // cạnh nối (y 22…29, ngoài mặt giao lộ) và cạnh chính (y 40…290)
+  for (const [y0, y1] of [[22, 29], [40, 290]]) {
+    assert.ok(areaIn(-13.5, y0, -9.5, y1) < 0.5, `vỉa hè còn trong dải cỏ phía Tây, y ${y0}…${y1}: ${areaIn(-13.5, y0, -9.5, y1)}`);
+    assert.ok(areaIn(9.5, y0, 13.5, y1) > 0.8 * 4 * (y1 - y0), `vỉa hè phía Đông bị cắt, y ${y0}…${y1}: ${areaIn(9.5, y0, 13.5, y1)}`);
   }
 });
 

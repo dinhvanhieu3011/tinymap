@@ -218,28 +218,40 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
   const rawLanes = new Map(raws.map(r => [r.id, measureLanes(r, ctx)]));
   const rawsByTim = new Map();
   for (const r of raws) { if (!rawsByTim.has(r.tim)) rawsByTim.set(r.tim, []); rawsByTim.get(r.tim).push(r); }
-  const allLanes = new Map();
+  // Hai hệ quy chiếu: `allLanes` theo chiều vẽ cạnh sạch (hình học, ngã giao, đường xuất ra); `rawFrame` = bản sao cạnh
+  // theo chiều vẽ TIM THÔ (pts đảo nếu cạnh ngược) với lòng giữ `lech` thô, CÙNG THỨ TỰ chỉ số với `allLanes` — dùng
+  // cho mọi thứ đọc `hienTrang` (`duong[].lech`, `dai[].lech` đo theo chiều vẽ tim thô): `markBuilt`, `corridorPieces`.
+  const allLanes = new Map(), rawFrame = new Map();
   for (const e of edges) {
     const m = rawMatch(e, rawsByTim.get(e.tim) || []);
     const src = m ? rawLanes.get(m.raw.id) : [];
     const s = m && !m.same ? -1 : 1;
-    allLanes.set(e.id, src.map(l => ({ ...l, edge: e.id, lech: s * l.lech || 0 })).sort((a, b) => a.lech - b.lech));
+    const L = src.map(l => ({ ...l, edge: e.id, lech: s * l.lech || 0 })).sort((a, b) => a.lech - b.lech);
+    allLanes.set(e.id, L);
+    rawFrame.set(e.id, {
+      edge: s < 0 ? { ...e, pts: e.pts.slice().reverse() } : e,
+      lanes: L.map(l => ({ ...l, lech: s * l.lech || 0 })),
+    });
   }
+  const rawEdges = edges.map(e => rawFrame.get(e.id).edge);
+  const rawLanesByEdge = new Map(edges.map(e => [e.id, rawFrame.get(e.id).lanes]));
 
   // ---- (3) hiện trạng
   let osmLines = null;
   if (nen.osmDuong) {
     osmLines = [];
-    for (const f of featuresOf(nen.osmDuong)) {
+    featuresOf(nen.osmDuong).forEach((f, fi) => {
       const p = (f && f.properties) || {};
+      const id = p.id != null ? p.id : `osm${fi}`; // thiếu id → mã ổn định theo chỉ số feature
       lineParts(f && f.geometry).forEach(cs => {
         const coords = (cs || []).filter(c => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]));
         const pts = coords.map(P);
-        if (pts.length >= 2) osmLines.push({ id: p.id, highway: p.highway, oneway: p.oneway, pts, src: f, coords });
+        if (pts.length >= 2) osmLines.push({ id, highway: p.highway, oneway: p.oneway, pts, src: f, coords });
       });
-    }
+    });
   }
-  const status = markBuilt(edges, allLanes, osmLines, hienTrang);
+  // theo hệ tim thô (khoảng lech của hienTrang.duong); khoá `${edge.id}:${li}` cùng chỉ số với allLanes
+  const status = markBuilt(rawEdges, rawLanesByEdge, osmLines, hienTrang);
 
   // lòng đường còn dùng (bỏ 'bo'); chỉ số lòng = chỉ số trong danh sách này
   const okEdge = e => Array.isArray(e.pts) && e.pts.length >= 2 && lenOf(e.pts) > MIN_LEN;
@@ -335,13 +347,15 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
     if (res === mp) stats.skipped++;
     return res;
   };
-  for (const e of edges) {
-    const L = allLanes.get(e.id) || [];
-    if (!L.length || !okEdge(e)) continue;
+  for (const e0 of edges) {
+    if (!(allLanes.get(e0.id) || []).length || !okEdge(e0)) continue;
+    // hệ tim thô: dải hienTrang.dai (lech theo chiều vẽ tim thô) cắt đúng phía trên cạnh vẽ ngược; mảnh ra là toạ độ thế giới
+    const { edge: e, lanes: RL } = rawFrame.get(e0.id);
+    const L = RL.slice().sort((a, b) => a.lech - b.lech);
     let cp;
     try { cp = corridorPieces(e, L, ctx); } catch { stats.skipped++; continue; }
     for (const it of itemsOf(minusJ(cp.sidewalks), { color: SIDEWALK })) result.paved.push(it);
-    // dải phân cách: xếp từng mảnh theo khoảng giữa hai lòng kề nhau chứa nó
+    // dải phân cách: xếp từng mảnh theo khoảng giữa hai lòng kề nhau chứa nó (cùng hệ tim thô với L và e.pts)
     const gaps = [];
     for (let i = 0; i + 1 < L.length; i++) {
       const lo = L[i].lech + L[i].rong / 2, hi = L[i + 1].lech - L[i + 1].rong / 2;
