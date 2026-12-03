@@ -25,6 +25,8 @@ import { createGlbCache } from './glb.js';
 import { createPlacementLayer } from './placement.js';
 import { isMeaningfulChange, shouldWrite, nextDuplicate, validBbox, isClick, PAGE_MIN_INSTANCES } from './placement-logic.js';
 import { PROVIDERS, resolveProvider } from '../scene/basemap.js';
+import { createImagery } from './imagery.js';
+import { calibrateExposure } from './exposure.js';
 import { bboxOf } from '../geo.js';
 import { mountLibrary } from './library.js';
 import { placedCounts } from './assets.js';
@@ -143,15 +145,16 @@ function stopPlacing() {
 }
 
 // ---------------- nền: Vệ tinh | Sơ đồ ----------------
-// ?nen=so-do|ve-tinh (ưu tiên) > sessionStorage > mặc định 'so-do' (nền kiểu bản vẽ quy hoạch; vệ tinh là tuỳ chọn). Ảnh vệ tinh do TRÌNH DUYỆT
-// tải từ Esri; không tải được (mất mạng / bị chặn / CORS) → báo một lần, về "Sơ đồ", không ném lỗi.
+// ?nen=so-do|ve-tinh (ưu tiên) > sessionStorage > mặc định 've-tinh': ẢNH VỆ TINH THẬT là mặt đất (chủ dự án: "nền đất và công trình
+// tách biệt, theo hình ảnh thực tế"); 'so-do' = nền sáng kiểu bản vẽ quy hoạch. Ảnh do TRÌNH DUYỆT tải từ Esri (imagery.js, nhiều
+// tầng, z18 quanh điểm nhìn); không tải được (mất mạng / bị chặn / CORS) → báo một lần, về "Sơ đồ", không ném lỗi.
 const NEN_KEY = 'saban.nen';
 const NEN_Q = new URLSearchParams(location.search).get('nen');
 const validNen = v => (v === 've-tinh' || v === 'so-do' ? v : null);
 function initialNen() {
   const q = validNen(NEN_Q);
   if (q) return q;
-  try { return validNen(sessionStorage.getItem(NEN_KEY)) || 'so-do'; } catch { return 'so-do'; }
+  try { return validNen(sessionStorage.getItem(NEN_KEY)) || 've-tinh'; } catch { return 've-tinh'; }
 }
 let nen = initialNen();
 let nenWarned = false;
@@ -167,14 +170,14 @@ async function applyNen() {
   if (!stage || !built) return;
   const tok = ++nenToken;
   built.setNen(nen);
-  if (nen !== 've-tinh') { stage.basemap.clear(); attr.hidden = true; return; }
+  if (nen !== 've-tinh') { saban.imagery?.clear(); attr.hidden = true; return; }
   let provider;
   try { provider = await resolveProvider('esri'); } catch { provider = { id: 'esri', ...PROVIDERS.esri }; }
   if (tok !== nenToken || !built) return;
   attr.textContent = provider.attribution;
   attr.hidden = false;
   try {
-    await stage.basemap.show(provider, built.proj, bboxOf(built.areaRing), built.R);
+    saban.imagery.show(provider, built.proj, bboxOf(built.areaRing));
   } catch (e) {
     console.warn('[saban] ảnh vệ tinh', e);
     onNenError();
@@ -620,8 +623,9 @@ async function load() {
       tip.className = 'saban-tip';
       tip.hidden = true;
       host.appendChild(tip);
-      saban.stage = new World(host, { labelsEl: host, tipEl: tip, onFrame: () => built?.updateLabels() });
-      saban.stage.basemap.onError = () => onNenError(); // ≥ 4 ô ảnh lỗi
+      saban.stage = new World(host, { labelsEl: host, tipEl: tip, onFrame: () => { built?.updateLabels(); saban.imagery?.update(); } });
+      saban.imagery = createImagery(saban.stage);
+      saban.imagery.onError = () => onNenError(); // 4 ô ảnh đầu đều lỗi
     }
     if (!pickBound) { bindPicking(saban.stage); pickBound = true; }
     const id = await resolveProjectId();
@@ -648,6 +652,7 @@ async function load() {
     built = buildSaban(saban.stage, canh, { surveyed: surveyedFor(canh) });
     saban.timing = { buildMs: Math.round(performance.now() - tB) };
     saban.stage.setTime(noonToday(canh.duAn.goc.lat, canh.duAn.goc.lon));
+    saban.exposure = calibrateExposure(saban.stage); // mặt ngang trong nắng = đúng albedo: ảnh/mái không cháy trắng
     applyNen();
     mountParts(saban.stage);
     const tPl = performance.now();

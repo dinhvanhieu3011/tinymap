@@ -224,9 +224,21 @@ function construct(world, canh, res, opts) {
   }
   home();
 
-  // ---------- nền: 'so-do' (mặc định, không ảnh) | 've-tinh' (ảnh Esri dưới cảnh, main.js nạp) — cảnh giữ nguyên, đặc ----------
+  // ---------- nền: 've-tinh' (mặc định: ảnh Esri LÀ mặt đất — main.js nạp) | 'so-do' (nền sáng kiểu bản vẽ, không ảnh) ----------
+  // Vệ tinh: ẩn khối nền sáng (mặt + hông) và mọi mảng phẳng của bộ dựng (cỏ, sân, bãi đỗ ước tính, mặt đất khảo sát) — chúng phủ
+  // lên ảnh thật; giữ đường + mặt nước (theo SHP), nhà, cây, đèn, rào. Viền lô mảnh, trắng mờ (đọc được trên ảnh).
   let nenMode = 'so-do';
-  const setNen = mode => (nenMode = mode === 've-tinh' ? 've-tinh' : 'so-do');
+  const flatOnes = () => world.model.children.filter(o => o.name === 'Nền' || o.name === 'Mảng xanh');
+  const setNen = mode => {
+    nenMode = mode === 've-tinh' ? 've-tinh' : 'so-do';
+    const sat = nenMode === 've-tinh';
+    for (const o of flatOnes()) o.visible = !sat;
+    edgeMat.color.set(sat ? '#ffffff' : EDGE_COLOR);
+    edgeMat.transparent = sat;
+    edgeMat.opacity = sat ? 0.45 : 1;
+    edgeMat.needsUpdate = true;
+    return nenMode;
+  };
 
   function dispose() {
     highlight(null);

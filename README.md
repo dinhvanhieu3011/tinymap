@@ -125,7 +125,15 @@ cột đèn, xe chạy, xe đỗ, dựng dần theo ô (`src/saban/engine-model.
 - lô **có mô hình GLB đặt sẵn** (chỗ đặt mẫu `cong-trinh`) → bộ dựng chỉ trải nền (không sinh xưởng ước tính, bỏ nhà khảo sát);
 - lô còn lại → xưởng ước tính của `planLandUse` (như trang OSM).
 - Lô vẫn chọn được (bấm, danh sách), có viền mảnh + lô chọn viền cam; nhãn mã lô; thẻ lô tính mật độ gồm cả nhà của bộ dựng.
-- **Nền: Sơ đồ** (mặc định) = cảnh như trang Phú Hà không ảnh; **Vệ tinh** = cùng cảnh + ảnh Esri quanh khu (Basemap của bộ dựng).
+- **Nền: Vệ tinh** (mặc định từ đợt 4) = ẢNH VỆ TINH THẬT (Esri World Imagery) là mặt đất cả khu và vùng quanh: đục hoàn toàn,
+  nhiều tầng (`src/saban/imagery.js`, kế hoạch ô thuần `imagery-plan.js`: z13/z15 tĩnh quanh khu, z16–z18 quanh điểm nhìn —
+  z18 là mức cao nhất Esri có ở Sông Khoai, z19 là ô giữ chỗ). Bộ dựng KHÔNG vẽ khối nền sáng, cỏ, sân ước tính trên ảnh; vẫn vẽ
+  đường + mặt nước (SHP), nhà, cây, đèn; viền lô trắng mờ. **Sơ đồ** (`?nen=so-do`) = cảnh như trang Phú Hà không ảnh.
+- **Màu mái khảo sát lấy từ ảnh**: `node scripts/saban/mau-mai-tu-anh.mjs` (ô z18 đệm ở `tools/cache/esri/`, giải mã JPEG bằng
+  Chromium của Playwright) ghi `mau_mai` = trung vị điểm ảnh trong mái (đáy co 1,5 m), giữ `mau_mai_cu`, ghi `nguon_mau`.
+  `--debug "<tên>"` vẽ đáy lên ảnh để kiểm phép chiếu.
+- **Phơi sáng** (`src/saban/exposure.js`): đo bức xạ mặt ngang dưới đèn hiện tại, tone map tuyến tính sao cho mặt ngang trong nắng
+  = đúng albedo — ảnh vệ tinh và mái lấy màu từ ảnh hiện đúng màu gốc, mái trắng không cháy, mái dốc khuất nắng tối hơn.
 - Chỗ đặt đơn đã nạp được **gộp lệnh vẽ** theo vật liệu (4 giỏ, `placement.js`): 85 mẫu khớp lô ≈ 300 lệnh vẽ thay vì ~3 000.
 
 ```bash
@@ -146,7 +154,8 @@ một GLB MỚI cho từng lô:
 - **Sân dựng lại theo lô**: `ground` = lô co 0,5 m; `paving` = sân quanh lõi (6 m) trong lô co 3 m + đường vào từ cổng; `fence`
   dọc ranh lô (cách 0,3 m) chừa cổng 14 m ở chỗ cổng của mẫu; cây mẫu ngoài lô / đè nhà / đè sân bỏ, thêm cây dọc rào (3 m vào
   trong) theo khoảng cách cây của mẫu. Vật sân khác (cột cờ, cột đèn, bãi sỏi) giữ nếu trong lô. Trạm bơm trên hồ: chỉ bỏ nền +
-  mặt hồ của mẫu (hồ thật do sa bàn vẽ).
+  mặt hồ của mẫu (hồ thật do sa bàn vẽ). Nền và sân dựng lại dùng vật liệu RIÊNG (`khop_lo_co` #6f9a4f, `khop_lo_san_be_tong`
+  #9a9a96, không vân) — vật liệu của mẫu (lõi) không đổi; mái trắng của mẫu nổi rõ trên sân xám và ảnh vệ tinh.
 - Hướng + tỉ lệ nướng vào nút gốc; gốc GLB = tâm lô ⇒ chỗ đặt `xoay 0`, `tiLe 1`. Extras gốc: `khop_lo { lo, mau_goc, xoay,
   tiLe, bo: { nha, tuong, khac, cay }, cay_moi, nguon: 'khop-lo-tu-dong' }`.
 - Thử một lô: `node scripts/saban/fit-template.mjs --mau models/factory_template_M.glb --canh canh.json --lo CN-M-05 --ra out.glb`.

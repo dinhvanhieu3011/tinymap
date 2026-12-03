@@ -1,10 +1,11 @@
 // Kiểm thử trang demo (đợt 3) trên DỮ LIỆU THẬT (bản chép của data/; không có data/ → bỏ qua, thoát 0).
 //   node tests/e2e/demo-fill.mjs
 // Chép data/ sang thư mục tạm, chạy máy chủ riêng (cổng 0), chạy scripts/saban/auto-fill.mjs --don-thu-vien qua HTTP (mẫu GLB khớp
-// lô), mở /saban.html?du-an=songkhoai (nền Sơ đồ, chặn mạng ngoài) rồi &nen=ve-tinh (cố gắng — ảnh Esri cần Internet).
+// lô), mở /saban.html?du-an=songkhoai&nen=so-do (nền Sơ đồ, CHẶN mạng ngoài — không cần Internet). Nền Vệ tinh (mặc định từ đợt 4,
+// cần Internet) kiểm ở tests/e2e/demo4.mjs.
 // Ảnh ra tests/out/: demo3-tong.png (toàn cảnh), demo3-xl11.png (CN-XL-11: nhiều nhà khảo sát), demo3-glb.png (lô CN không khảo
-// sát với mẫu xưởng khớp lô), demo3-duong.png (nút giao: vạch, cây, đèn), demo3-ve-tinh.png. So với tests/out/phuha-2.png.
-// Thoát ≠ 0 nếu kiểm hỏng, có pageerror hoặc console.error (trừ lỗi tải ô ảnh Esri khi bị chặn).
+// sát với mẫu xưởng khớp lô), demo3-duong.png (nút giao: vạch, cây, đèn). So với tests/out/phuha-2.png.
+// Thoát ≠ 0 nếu kiểm hỏng, có pageerror hoặc console.error.
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -115,9 +116,9 @@ try {
   }, [x, y, d, tilt, az]);
   const lotView = (page, ma) => page.evaluate(ma => { const s = window.saban, l = s.canh.lo.find(x => x.ma === ma), ll = s.built.localLots.find(x => x.id === l.id); return { id: l.id, c: ll.center, size: ll.size }; }, ma);
 
-  console.log('== nền Sơ đồ (mặc định) ==');
+  console.log('== nền Sơ đồ ==');
   {
-    const { page, tReady, tStable } = await openPage('', { offline: true });
+    const { page, tReady, tStable } = await openPage('&nen=so-do', { offline: true });
     await page.evaluate(() => window.saban.built.home());
     await settle(page);
     const st = await page.evaluate(() => {
@@ -126,7 +127,7 @@ try {
     });
     Object.assign(report, { tReady, tStable, calls: st.calls, tris: st.tris, timing: st.timing, engine: st.engine, shown: st.n });
     console.log(`  /canh→sẵn sàng ${tReady} ms, mọi mẫu nạp + khung ổn định ${tStable} ms; dựng cảnh ${st.timing.buildMs} ms; lệnh vẽ ${st.calls}, tam giác ${st.tris}; bộ dựng: ${JSON.stringify(st.engine)}`);
-    check(st.nen === 'so-do', 'mặc định (không ?nen) → nền Sơ đồ');
+    check(st.nen === 'so-do', '?nen=so-do → nền Sơ đồ');
     check(st.calls < 1500, `lệnh vẽ ở toàn cảnh < 1500: ${st.calls}`);
     check(st.stats.errors === 0, `không mẫu nào lỗi (${st.stats.errors})`);
     check(st.note && /khảo sát/.test(st.noteText), `dòng ghi chú demo: "${st.noteText}"`);
@@ -175,25 +176,6 @@ try {
     await shot(page, 'demo3-duong.png');
     const near = await page.evaluate(() => { const s = window.saban.stage; return { trees: s.treeCount, lamps: s.lampCount }; });
     check(near.trees > 5000 && near.lamps > 300, `cây/đèn của bộ dựng: ${near.trees} cây, ${near.lamps} đèn`);
-    await page.close();
-  }
-
-  // ===== 3. nền Vệ tinh (tuỳ chọn; cần Internet) =====
-  console.log('== nền Vệ tinh ==');
-  {
-    const { page, blocked } = await openPage('&nen=ve-tinh', { offline: false });
-    await page.waitForFunction(() => window.saban.stage.basemap.group.children.length >= 20 || window.saban.nen === 'so-do', null, { timeout: 60_000 }).catch(() => {});
-    await page.waitForTimeout(4000);
-    const st = await page.evaluate(() => ({ nen: window.saban.nen, tiles: window.saban.stage.basemap.group.children.length, attr: document.getElementById('nen-attr').textContent, attrShown: !document.getElementById('nen-attr').hidden, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }));
-    report.veTinh = { ...st, blocked: blocked.length };
-    if (st.nen === 've-tinh' && st.tiles > 0) check(st.attrShown && /Esri/.test(st.attr), `vệ tinh: ${st.tiles} ô ảnh, dòng nguồn "${st.attr}"`);
-    else {
-      console.log(`  (ảnh Esri không tải được: nen=${st.nen}, ${st.tiles} ô, ${blocked.length} yêu cầu lỗi; băng báo: "${st.toast}")`);
-      check(st.nen === 'so-do' && /vệ tinh/.test(st.toast), 'không tải được ảnh → báo một lần, về Sơ đồ');
-    }
-    await page.evaluate(() => window.saban.built.home());
-    await settle(page);
-    await shot(page, 'demo3-ve-tinh.png');
     await page.close();
   }
 } finally {
