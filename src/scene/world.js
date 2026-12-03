@@ -90,9 +90,14 @@ export class World extends Stage {
     if (barriers) add(new THREE.Mesh(barriers, new THREE.MeshStandardMaterial({ color: 0xcbc2b0, roughness: 0.9 })), { cast: true, name: 'Tường rào' });
 
     // cột đèn: đường xe (có cao độ, gồm cả cầu) + lối đi bộ mặt đất
-    const lamps = data.fixedLamps ? data.fixedLamps : placeLamps({ network: roads.network, paths: osm.roads.filter(rd => rd.path && !(rd.layer > 0)), areaRing, seed, max: Math.round(Math.min(14000, 4000 * scale)) }).concat(data.extraLamps || []);
+    // siteOk(x, y) (tuỳ chọn, trang sa bàn): bỏ cây/đèn sinh tự động ngoài khu thật (vùng dựng areaRing rộng hơn ranh)
+    const site = typeof data.siteOk === 'function' ? o => data.siteOk(o.x, o.y) : null;
+    let lamps = data.fixedLamps ? data.fixedLamps : placeLamps({ network: roads.network, paths: osm.roads.filter(rd => rd.path && !(rd.layer > 0)), areaRing, seed, max: Math.round(Math.min(14000, 4000 * scale)) }).concat(data.extraLamps || []);
+    if (site) lamps = lamps.filter(site);
     this.lampCount = lamps.length;
-    const trees = placeTrees({ osm, buildings, areaRing, seed, density: data.treeDensity ?? 0.7, yardOk: data.yardOk, max: Math.round(Math.min(60000, 24000 * scale)) });
+    let trees = placeTrees({ osm, buildings, areaRing, seed, density: data.treeDensity ?? 0.7, yardOk: data.yardOk, max: Math.round(Math.min(60000, 24000 * scale)) });
+    if (site) trees = trees.filter(site);
+    this.treePositions = trees; // kiểm thử (e2e): vị trí cây đã đặt
     this.treeCount = trees.length;
 
     this.traffic = new Traffic(roads.network, areaRing, seed, data.trafficProfile || 'city');

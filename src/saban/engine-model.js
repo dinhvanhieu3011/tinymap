@@ -9,6 +9,7 @@ import { planLandUse, surveyedToLocal, classifyText } from '../landuse.js';
 import { parseOSM } from '../osm.js';
 import { cleanRing, ensureCCW, ringArea, ringCentroid, pointInPolygon, hashSeed } from '../geo.js';
 import { makeEllipsoidProjection } from './proj.js';
+import { makeSiteMask, polygonsXY } from './site-mask.js';
 
 /** phanLop (QHCT) → loại đất của landuse.js. */
 export const CAT_OF = {
@@ -58,7 +59,9 @@ function grow(ring, d) {
  * @param canh   gói /canh ({ duAn, nen, lo, congTrinh, thuVien })
  * @param opts   { surveyed: GeoJSON features (công trình khảo sát, WGS84) | null, skipLots: Set<ma lô> (đã có GLB),
  *                 density (0..1, mặc định 0.7), seed }
- * → { proj, areaRing, osm, buildings, solar, parked, edgeLamps, yardOk, groundColor, plan, surveyedUsed, skipLots }
+ * → { proj, areaRing, osm, buildings, solar, parked, edgeLamps, yardOk, siteOk, groundColor, plan, surveyedUsed, skipLots }
+ * siteOk(x, y): vật sinh tự động (cây, đèn) chỉ được nằm trong ranh (+5 m) và trong lô hoặc dải ven đường 15 m (site-mask.js) —
+ * vùng dựng areaRing rộng hơn khu (làng, ruộng, ao ngoài ranh ở góc tây-bắc), bộ dựng OSM trồng cây dọc mọi bờ nước/đường trong đó.
  */
 export function buildEngineModel(canh, opts = {}) {
   const { duAn, nen = {}, lo: lots = [] } = canh;
@@ -118,9 +121,14 @@ export function buildEngineModel(canh, opts = {}) {
     roads: plan.roads,
     junctions: plan.junctions,
   };
+  const siteOk = makeSiteMask({
+    ranh: polygonsXY(nen.ranh, proj),
+    lots: parcels.flatMap(p => polygonsXY({ type: 'Polygon', coordinates: p.rings }, proj)),
+    roads: plan.roads,
+  });
   return {
     proj, areaRing, osm, buildings: plan.buildings, solar: plan.solar, parked: plan.parked, edgeLamps: plan.edgeLamps,
-    yardOk: plan.yardOk, groundColor: GROUND, plan, seed, surveyedUsed, skipLots: skip,
+    yardOk: plan.yardOk, siteOk, groundColor: GROUND, plan, seed, surveyedUsed, skipLots: skip,
   };
 }
 

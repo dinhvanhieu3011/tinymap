@@ -73,7 +73,7 @@ function construct(world, canh, res, opts) {
   const built = world.setModel({
     areaRing, osm: M.osm, buildings: M.buildings, pois: [], seed: M.seed,
     treeDensity: opts.treeDensity ?? 0.75, lampsOn: true, keepView: true, trafficProfile: 'industrial',
-    groundColor: M.groundColor, yardOk: M.yardOk, solar: M.solar, parked: M.parked, extraLamps: M.edgeLamps, proj,
+    groundColor: M.groundColor, yardOk: M.yardOk, siteOk: M.siteOk, solar: M.solar, parked: M.parked, extraLamps: M.edgeLamps, proj,
   });
   world.setTrafficOverlay(false);
   const engine = { ...built, buildings: M.buildings.length, survey: M.buildings.filter(b => b.source === 'survey').length, skipLots: skipLots.size, modelMs: Math.round(tModel), setModelMs: Math.round(performance.now() - t0 - tModel) };
