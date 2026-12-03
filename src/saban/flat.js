@@ -83,8 +83,8 @@ export function unionAll(pieces, batch = 64) {
   return acc;
 }
 
-/** Phép hai ngôi an toàn: hỏng → nới b rất nhẹ rồi thử lại. */
-function safeOp(op, a, b) {
+/** Phép hai ngôi an toàn ('union' | 'intersection' | 'difference' | 'xor'): hỏng → nới b rất nhẹ rồi thử lại. */
+export function safeOp(op, a, b) {
   for (const e of [0, 0.002, 0.005]) {
     try { return polygonClipping[op](a, e ? b.map(p => nudge(p, e)) : b); } catch { /* nới */ }
   }
