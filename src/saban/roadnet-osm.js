@@ -104,10 +104,12 @@ function covered(grid, s, r) {
  * @param {Edge[]} edges
  * @param {Map<string, Lane[]>} lanesByEdge
  * @param {OsmLine[]|null|undefined} osmLines null/undefined (chưa tải OSM) → mọi lòng 'da-xay'
- * @param {{ duong?: { tim:number, lech?:[number,number], trangThai:string }[] }|null|undefined} hienTrang
+ * @param {{ duong?: { tim:number|string, lech?:[number,number], trangThai:string }[] }|null|undefined} hienTrang
+ *   `tim` dạng chuỗi số ("0", sửa tay) được nhận như số; không ra số → bỏ mục, gọi `warn`
+ * @param {(msg:string) => void} [warn]
  * @returns {Map<string, 'da-xay'|'chua-xay'|'bo'>} khoá `${edge.id}:${chỉ số lòng}`
  */
-export function markBuilt(edges, lanesByEdge, osmLines, hienTrang) {
+export function markBuilt(edges, lanesByEdge, osmLines, hienTrang, warn = () => {}) {
   const out = new Map();
   const grid = Array.isArray(osmLines) ? segGrid(osmLines.filter(w => w && isRoad(w.highway))) : null;
   for (const e of edges) {
@@ -125,13 +127,15 @@ export function markBuilt(edges, lanesByEdge, osmLines, hienTrang) {
   const list = hienTrang && Array.isArray(hienTrang.duong) ? hienTrang.duong : [];
   for (const d of list) {
     if (!d || !TRANG_THAI.has(d.trangThai)) continue;
+    const tim = Number(d.tim);
+    if (d.tim == null || d.tim === '' || !Number.isFinite(tim)) { warn(`hienTrang.duong: tim không hợp lệ (${d.tim}) — bỏ qua`); continue; }
     let lo = -Infinity, hi = Infinity;
     if (d.lech != null) {
       if (!Array.isArray(d.lech) || d.lech.length < 2 || !Number.isFinite(d.lech[0]) || !Number.isFinite(d.lech[1])) continue;
       lo = Math.min(d.lech[0], d.lech[1]); hi = Math.max(d.lech[0], d.lech[1]);
     }
     for (const e of edges) {
-      if (e.tim !== d.tim) continue;
+      if (e.tim !== tim) continue;
       (lanesByEdge.get(e.id) || []).forEach((lane, li) => {
         if (lane.lech >= lo - 1e-6 && lane.lech <= hi + 1e-6) out.set(`${e.id}:${li}`, d.trangThai);
       });

@@ -17,6 +17,8 @@ const MEDIAN_LAWN = 3;        // dải phân cách rộng từ chừng này (m) 
 const MIN_LEN = 1e-3;         // cạnh ngắn hơn coi như dài 0 (như roadnet-junction)
 const FILL_PAD = 3;           // dải đắp qua hào: nới ngoài mép lòng đường nhánh (m)
 const FILL_LEN = 80;          // dải đắp qua hào: dài từ nút ra (m) — ≥ nửa lộ giới trục chính + PAD ngã giao
+const CONN_MIN = 0.6;         // đoạn nối ngắn hơn (m) bỏ, đầu lòng mang mã ngã giao (traffic.js bỏ cạnh ≤ 0,5 m)
+const SHORT_LANE = 1;         // lòng còn lại sau cắt lùi ngắn hơn (m) không vẽ / không vào mạng xe (trimPolyline < 1)
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const kindOf = w => (w >= 24 ? 'primary' : w >= 14 ? 'secondary' : w >= 9 ? 'tertiary' : 'residential');
@@ -282,7 +284,7 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
     });
   }
   // theo hệ tim thô (khoảng lech của hienTrang.duong); khoá `${edge.id}:${li}` cùng chỉ số với allLanes
-  const status = markBuilt(rawEdges, rawLanesByEdge, osmLines, hienTrang);
+  const status = markBuilt(rawEdges, rawLanesByEdge, osmLines, hienTrang, warn);
 
   // lòng đường còn dùng (bỏ 'bo'); chỉ số lòng = chỉ số trong danh sách này
   const okEdge = e => Array.isArray(e.pts) && e.pts.length >= 2 && lenOf(e.pts) > MIN_LEN;
@@ -307,14 +309,19 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
   const daiTims = new Set((dai || []).filter(d => d.kind === 'nuoc').map(d => d.tim));
   const fillBands = [];
   if (dp.nuoc && dp.nuoc.length) {
-    const deg = new Map();
-    for (const e of edges) if (lanesOf(e).length) for (const k of [e.a, e.b]) deg.set(k, (deg.get(k) || 0) + 1);
+    const deg = new Map(), cross = new Map(); // cross: số nhánh không phải tim có hào tại nút
+    for (const e of edges) if (lanesOf(e).length) for (const k of [e.a, e.b]) {
+      deg.set(k, (deg.get(k) || 0) + 1);
+      if (!daiTims.has(e.tim)) cross.set(k, (cross.get(k) || 0) + 1);
+    }
     for (const e of edges) {
       const L = lanesOf(e);
       if (!L.length || daiTims.has(e.tim)) continue;
       const lo = Math.min(...L.map(l => l.lech - l.rong / 2)) - FILL_PAD, hi = Math.max(...L.map(l => l.lech + l.rong / 2)) + FILL_PAD;
       for (const end of ['a', 'b']) {
-        if ((deg.get(e[end]) || 0) < 3) continue;
+        // chỉ đắp khi đường thật sự đi qua hào (≥ 2 nhánh ngang tại nút); nhánh dừng ở đường gom một bờ (tim 15, tim 17 —
+        // ngã ba chữ T) không đắp: không thì mặt giao lộ thò một lưỡi nhựa từ bờ ra giữa hào
+        if ((deg.get(e[end]) || 0) < 3 || (cross.get(e[end]) || 0) < 2) continue;
         const head = headPts(end === 'a' ? e.pts : e.pts.slice().reverse(), FILL_LEN);
         if (head.length < 2) continue;
         const s = end === 'a' ? 1 : -1; // lech theo chiều vẽ cạnh; head đi từ nút ra
@@ -376,6 +383,32 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
     // bậc 1: đầu cụt → null (không đặt)
   }
 
+  // ---- đoạn nối xe qua ngã giao: từ chỗ cắt lùi của lòng, đi trong mặt giao lộ tới tâm nút (không vẽ). Tính trước lòng
+  // đường để đổi mã đầu lòng: mạng xe (traffic.js buildGraph) bỏ đoạn dài ≤ 0,5 m → đoạn nối ngắn như thế bỏ đi và đầu lòng
+  // mang thẳng mã ngã giao.
+  const alias = new Map(); // `${edge.id}:${li}:${a|b}` → mã nút thay thế
+  const conns = [];
+  for (const j of junctions) {
+    for (const cn of connectors(j, edges, lanesByEdge, J.cut)) {
+      const hubId = cn.nodes[cn.nodes.length - 1];
+      // vòng mặt giao lộ tách rời (hào chia đôi, không nhánh đắp qua) gom về điểm riêng `${j.id}#k` → ghi vào j.hubs
+      if (hubId !== j.id) { j.hubs = j.hubs || []; if (!j.hubs.includes(hubId)) j.hubs.push(hubId); }
+      if (lenOf(cn.pts) < CONN_MIN) { alias.set(cn.nodes[0], hubId); continue; }
+      conns.push({ j, cn });
+    }
+  }
+  // lòng bị cắt lùi gần hết (mạng xe dùng lòng đã cắt lùi; builders bỏ lòng còn < 1 m) → hai đầu chung một mã nút
+  for (const e of edges) {
+    const c = J.cut.get(e.id) || { start: 0, end: 0 };
+    lanesOf(e).forEach((l, li) => {
+      if (lenOf(offsetLine(e.pts, l.lech)) - (c.start || 0) - (c.end || 0) >= SHORT_LANE) return;
+      const ka = `${e.id}:${li}:a`, kb = `${e.id}:${li}:b`;
+      const ia = alias.get(ka) ?? endIds.get(ka) ?? null, ib = alias.get(kb) ?? endIds.get(kb) ?? null;
+      if (ia != null) alias.set(kb, ia); else if (ib != null) alias.set(ka, ib);
+    });
+  }
+  const idOf = key => alias.get(key) ?? endIds.get(key) ?? null;
+
   // ---- lòng đường → roads
   const laneRoad = new Map(); // `${edge.id}:${li}` → road
   for (const e of edges) {
@@ -386,33 +419,34 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
     L.forEach((l, li) => {
       let pts = offsetLine(e.pts, l.lech);
       let nds = pts.map(() => null);
-      nds[0] = endIds.get(`${e.id}:${li}:a`) ?? null;
-      nds[nds.length - 1] = endIds.get(`${e.id}:${li}:b`) ?? null;
+      nds[0] = idOf(`${e.id}:${li}:a`);
+      nds[nds.length - 1] = idOf(`${e.id}:${li}:b`);
       let trimStart = c.start || 0, trimEnd = c.end || 0;
       const oneway = dual && Math.abs(l.lech) > l.rong / 2;
       // đi bên phải: lòng bên trái chiều vẽ (lech > 0) chạy ngược chiều vẽ
       if (oneway && l.lech > 0) { pts = pts.reverse(); nds = nds.reverse(); [trimStart, trimEnd] = [trimEnd, trimStart]; }
       const built = l.status === 'da-xay';
+      // noBridge: lòng đường đã đo né nước — chỗ còn chạm nước (đắp qua hào, cống qua kênh) không phải cầu (autoBridges bỏ qua)
+      // netTrim: mạng xe chạy trên lòng ĐÃ cắt lùi, nối với đoạn nối tại chỗ cắt (buildRoads)
       const road = {
         id: `${e.id}:${li}`, kind: kindOf(l.rong), pts, width: l.rong, layer: 0, bridge: false, nodes: nds, oneway,
-        drivable: built, path: false, name: '', planned: true, built, trimStart, trimEnd,
+        drivable: built, path: false, name: '', planned: true, built, trimStart, trimEnd, noBridge: true, netTrim: true,
       };
       laneRoad.set(road.id, road);
       result.roads.push(road);
       if (built) stats.built++; else stats.unbuilt++;
     });
   }
-  // đoạn nối xe qua ngã giao (không vẽ)
-  for (const j of junctions) {
-    for (const cn of connectors(j, edges, lanesByEdge)) {
-      const lr = laneRoad.get(`${cn.laneRef.edge}:${cn.laneRef.laneIndex}`);
-      const built = lr ? lr.built : true;
-      result.roads.push({
-        id: `${cn.nodes[0]}>${j.id}`, kind: kindOf(cn.width), pts: cn.pts, width: cn.width, layer: 0, bridge: false,
-        nodes: cn.nodes, oneway: false, drivable: built, path: false, name: '', planned: true, built,
-        trimStart: 0, trimEnd: 0, connector: true, laneRef: cn.laneRef,
-      });
-    }
+  for (const { j, cn } of conns) {
+    const lr = laneRoad.get(`${cn.laneRef.edge}:${cn.laneRef.laneIndex}`);
+    const built = lr ? lr.built : true;
+    const nodes = cn.nodes.slice();
+    nodes[0] = idOf(cn.nodes[0]) ?? cn.nodes[0];
+    result.roads.push({
+      id: `${cn.nodes[0]}>${j.id}`, kind: kindOf(cn.width), pts: cn.pts, width: cn.width, layer: 0, bridge: false,
+      nodes, oneway: false, drivable: built, path: false, name: '', planned: true, built,
+      trimStart: 0, trimEnd: 0, connector: true, laneRef: cn.laneRef, junction: j.id,
+    });
   }
   result.junctions = junctions;
 
@@ -480,7 +514,11 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
         const p = (w.src && w.src.properties) || {};
         const tags = {};
         for (const k of ['highway', 'name', 'oneway', 'lanes', 'width']) if (p[k] != null) tags[k] = typeof p[k] === 'string' ? p[k] : String(p[k]);
-        return { type: 'way', id: w.id, tags, geometry: w.coords.map(([lon, lat]) => ({ lat, lon })) };
+        // mã nút theo toạ độ lon/lat (7 chữ số): way chung đỉnh → chung mã → mạng xe nối nhau (parseOSM đọc `nodes`)
+        return {
+          type: 'way', id: w.id, tags, geometry: w.coords.map(([lon, lat]) => ({ lat, lon })),
+          nodes: w.coords.map(c => `${c[0].toFixed(7)},${c[1].toFixed(7)}`),
+        };
       });
       let ring = areaRing && areaRing.length >= 3 ? areaRing : null;
       if (!ring) {

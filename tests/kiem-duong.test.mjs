@@ -8,7 +8,7 @@ import { buildRoadNet } from '../src/saban/roadnet.js';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import { makeIndex } from '../src/saban/roadnet-section.js';
 import {
-  NGUONG, kiemNutGan, kiemDauCut, kiemLongTrenNuoc, kiemHao, kiemKenh, kiemThoiGian, kiemDuong, inBang, timPts, kiemLatTrenHao,
+  NGUONG, kiemNutGan, kiemDauCut, kiemMangXe, kiemLongTrenNuoc, kiemHao, kiemKenh, kiemThoiGian, kiemDuong, inBang, timPts, kiemLatTrenHao,
 } from '../scripts/saban/kiem-duong-lib.mjs';
 import { kiemDuAn } from '../scripts/saban/kiem-duong.mjs';
 
@@ -135,4 +135,18 @@ test('kiemLatTrenHao: vỉa hè 10 × 10 m trên hào → 100 m², trượt; ngo
   assert.ok(Math.abs(Number(a.giaTri.split(' ')[0]) - 100) <= 2, a.giaTri);
   assert.equal(a.dat, false);
   assert.equal(kiemLatTrenHao({ paved: [sq(40, 30)], greens: [] }, hao).dat, true);
+});
+
+test('kiemMangXe: đoạn nối dài 0 bị mạng xe bỏ → đứt dù chung mã nút → trượt; dữ liệu tổng hợp → đạt', () => {
+  const ring = rr(-500, -500, 500, 500).slice(0, 4);
+  const mk = (id, pts, nodes, extra = {}) => ({ id, kind: 'primary', pts, nodes, width: 10, layer: 0, drivable: true, built: true, planned: true, ...extra });
+  const a = mk('A', [[-100, 0], [0, 0]], [null, 'A:b']), b = mk('B', [[0, 0], [100, 0]], ['B:a', null]);
+  const good = { roads: [a, b, mk('A:b>J', [[0, 0], [0, 5]], ['A:b', 'J'], { connector: true }), mk('B:a>J', [[0, 5], [0, 0]], ['J', 'B:a'], { connector: true })], junctions: [] };
+  assert.equal(kiemMangXe(good, ring).dat, true);
+  const bad = { roads: [a, b, mk('A:b>J', [[0, 0], [0, 0.1]], ['A:b', 'J'], { connector: true }), mk('B:a>J', [[0, 0.1], [0, 0]], ['J', 'B:a'], { connector: true })], junctions: [] };
+  const k = kiemMangXe(bad, ring);
+  assert.equal(k.dat, false, k.giaTri);
+  assert.equal(k.thanhPhan, 2);
+  assert.equal(k.lyTuong, 1);
+  assert.equal(kiemMangXe(buildRoadNet(duLieu()), areaRing).dat, true);
 });

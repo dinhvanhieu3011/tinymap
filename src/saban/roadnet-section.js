@@ -210,7 +210,7 @@ function isMedian(C, Lf, Rt, lg) {
  */
 export function measureLanes(edge, ctx = {}) {
   const lg = Number.isFinite(edge.logioi) && edge.logioi > 0 ? edge.logioi : null;
-  const daiAll = (ctx.dai || []).filter(d => d && d.tim === edge.tim && Array.isArray(d.lech) && d.lech.length === 2
+  const daiAll = (ctx.dai || []).filter(d => d && Number(d.tim) === edge.tim && Array.isArray(d.lech) && d.lech.length === 2
     && Number.isFinite(d.lech[0]) && Number.isFinite(d.lech[1]));
   const dai = daiAll.map(d => [Math.min(d.lech[0], d.lech[1]), Math.max(d.lech[0], d.lech[1])]);
   // lòng mặc định giữa tim — trừ khi tim nằm trong hào (dai nước) thì không có lòng nào
@@ -425,7 +425,7 @@ export function corridorPieces(edge, lanes, ctx = {}) {
 
   const blockPieces = [...polysNear(ctx.lotIndex, bb), ...polysNear(ctx.waterIndex, bb)];
   for (const d of ctx.dai || []) {
-    if (!d || d.tim !== edge.tim || !Array.isArray(d.lech)) continue;
+    if (!d || Number(d.tim) !== edge.tim || !Array.isArray(d.lech)) continue;
     blockPieces.push(...bandPieces(pts, Math.min(...d.lech), Math.max(...d.lech)));
   }
   const block = blockPieces.length ? guard(() => unionAll(blockPieces), []) : [];
@@ -467,11 +467,14 @@ export function daiPolys(edges, hienTrang, warn = () => {}) {
     if (!Array.isArray(d.lech) || d.lech.length !== 2 || !d.lech.every(Number.isFinite) || d.lech[0] === d.lech[1]) {
       warn(`hienTrang.dai tim ${d.tim}: lech không hợp lệ — bỏ qua`); continue;
     }
-    const es = (edges || []).filter(e => e.tim === d.tim && e.pts && e.pts.length >= 2);
+    // tim sửa tay có thể là chuỗi ("0") → số; không ra số → bỏ
+    const tim = Number(d.tim);
+    if (d.tim == null || d.tim === '' || !Number.isFinite(tim)) { warn(`hienTrang.dai: tim không hợp lệ (${d.tim}) — bỏ qua`); continue; }
+    const es = (edges || []).filter(e => e.tim === tim && e.pts && e.pts.length >= 2);
     if (!es.length) { warn(`hienTrang.dai: không có tim ${d.tim} — bỏ qua`); continue; }
     const lo = Math.min(d.lech[0], d.lech[1]), hi = Math.max(d.lech[0], d.lech[1]);
     for (const e of es) pieces[kind].push(...bandPieces(e.pts, lo, hi));
-    out.dai.push({ kind, tim: d.tim, lech: [lo, hi] });
+    out.dai.push({ kind, tim, lech: [lo, hi] });
   }
   for (const k of ['nuoc', 'co']) if (pieces[k].length) out[k] = guard(() => unionAll(pieces[k]), []);
   return out;

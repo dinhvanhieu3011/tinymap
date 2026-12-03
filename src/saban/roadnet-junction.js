@@ -1,6 +1,7 @@
 // Ngã giao (spec §6.3) — module THUẦN (không THREE/DOM/fs), toạ độ mét cục bộ (x Đông, y Bắc).
 //
-// Mỗi nút bậc ≥ 3 (đếm cạnh có ≥ 1 lòng đường và dài > 0; cạnh vòng a === b tính hai lần) → mặt giao lộ:
+// Mỗi nút bậc ≥ 3 (đếm cạnh có ≥ 1 lòng đường và dài > 0; cạnh vòng a === b tính hai lần) — hoặc bậc 2 mà hai nhánh có
+// số lòng khác nhau (chỗ đổi mặt cắt, khúc quay đầu quanh mũi kênh) → mặt giao lộ:
 //   mặt = [ (đĩa r ∩ nửa mặt phẳng phía nút tại chỗ cắt lùi của từng nhánh ∩ bao lồi đầu lòng đường nới HULL_MARGIN)
 //           ∪ (khúc lòng đường bị cắt lùi) ] − (lô ∪ nước) − (mặt giao lộ đã dựng trước đó)
 //   rings = mọi thành phần liên thông của mặt chứa tâm nút hoặc đầu một lòng đường (kênh/hào chia đôi nút → nhiều vòng);
@@ -11,7 +12,8 @@
 // Cắt lùi một nhánh = khoảng dọc tim nhỏ nhất mà mọi lòng đường của nhánh đã ra khỏi mọi lòng đường của nhánh khác
 // (lấy mẫu 1 m rồi chia đôi; khoảng cách mặt cắt lòng đường tới đường lệch `offsetLine` của lòng kia > rong/2),
 // tối thiểu 3 m, tối đa r; cạnh ngắn: tổng cắt hai đầu không vượt chiều dài cạnh.
-// Đoạn nối xe (`connectors`): mỗi lòng đường của nhánh → đoạn thẳng từ đầu lòng phía nút tới tâm nút (không vẽ).
+// Đoạn nối xe (`connectors`): mỗi lòng đường của nhánh → đường gấp khúc từ chỗ cắt lùi của lòng tới tâm nút, đi TRONG
+// mặt giao lộ (không vẽ) — không chạy chéo qua hào/nước ở ngã giao xiên.
 import { unionAll, safeOp, polyOf } from './flat.js';
 import { offsetLine } from './roadnet-section.js';
 import { pointInPolygon, pointInRing, ringArea, cleanRing } from '../geo.js';
@@ -209,7 +211,10 @@ export function buildJunctions(nodes, edges, lanesByEdge, ctx = {}) {
     const node = nodes.get(id);
     if (!node) continue;
     const withLanes = list.filter(b => lanesOf(b.edge).length);
-    if (withLanes.length < 3) continue;
+    // bậc ≥ 3, hoặc bậc 2 mà số lòng hai nhánh khác nhau (đường đôi → một lòng, hai lòng ven kênh → một lòng): tổng đầu
+    // lòng ≥ 3 không ghép cặp 1–1 được → cũng là mặt giao lộ (không thì đầu lòng chỉ chạm nhau bằng nắp tròn)
+    const counts = withLanes.map(b => lanesOf(b.edge).length);
+    if (withLanes.length < 3 && !(withLanes.length === 2 && counts[0] !== counts[1])) continue;
     // bán kính chỉ theo nhánh có lòng đường (cạnh 0 lòng — hào — không phình r)
     let lg = 0;
     for (const { edge } of withLanes) lg = Math.max(lg, Number.isFinite(edge.logioi) && edge.logioi > 0 ? edge.logioi : DEF_LOGIOI);
@@ -254,7 +259,9 @@ export function buildJunctions(nodes, edges, lanesByEdge, ctx = {}) {
       b.cut = Math.min(sMax, Math.max(MIN_CUT, c));
       if (b.cut >= r - 1e-6) stats.saturated++;
     });
-    plans.push({ node, r, branches });
+    // bậc 2 đổi số lòng: mặt giao lộ chỉ nằm giữa các đầu lòng (bao lồi), không né lô (mũi dải giữa / lô cây xanh nhọn
+    // giữa hai lòng của đường đôi chạm nút → không thì mặt vỡ đôi và lòng đơn chồng lên mũi lô thành "củ hành"); vẫn né nước
+    plans.push({ node, r, branches, mini: withLanes.length === 2 });
   }
 
   // ---- pha 2: kẹp theo chiều dài cạnh (tổng hai đầu ≤ L)
@@ -275,14 +282,13 @@ export function buildJunctions(nodes, edges, lanesByEdge, ctx = {}) {
   }
 
   // ---- pha 3: đa giác mặt giao lộ
-  const obs = [...(ctx.lotPolys || []), ...(ctx.waterPolys || [])]
-    .filter(p => Array.isArray(p) && p[0] && p[0].length >= 3)
-    .map(p => ({ poly: polyOf(p), bb: bboxOf(p[0]) }));
+  const toObs = list => (list || []).filter(p => Array.isArray(p) && p[0] && p[0].length >= 3).map(p => ({ poly: polyOf(p), bb: bboxOf(p[0]) }));
+  const waterObs = toObs(ctx.waterPolys), obs = [...toObs(ctx.lotPolys), ...waterObs];
   const junctions = [];
-  for (const { node, r, branches } of plans) {
+  for (const { node, r, branches, mini } of plans) {
     for (const b of branches) { const c = cut.get(b.edge.id); b.cut = b.end === 'a' ? c.start : c.end; }
     let rings = null;
-    try { rings = junctionRings(node, r, branches, obs, junctions, stats); } catch { stats.failedOps++; rings = null; }
+    try { rings = junctionRings(node, r, branches, mini ? waterObs : obs, junctions, stats); } catch { stats.failedOps++; rings = null; }
     if (!rings) {
       stats.dropped++;
       for (const b of branches) { const c = cut.get(b.edge.id); if (b.end === 'a') c.start = 0; else c.end = 0; }
@@ -425,33 +431,184 @@ function junctionRings(node, r, branches, obs, done, stats) {
   return out.map(o => o.outer);
 }
 
+const ROUTE_STEP = 1;   // bước lấy mẫu khi chấm đường nối (m)
+const RING_JOIN = 3;    // hai vòng mặt giao lộ cách nhau ≤ chừng này (m) coi là liền (xe đi qua khe)
+const ROUTE_TOL = 0.35; // điểm cách mép mặt giao lộ ≤ chừng này (m) coi là nằm trong (chỗ cắt lùi nằm đúng trên mép)
+
+/** Khoảng cách nhỏ nhất giữa hai vòng (đỉnh → cạnh, hai chiều; 0 nếu đỉnh này nằm trong vòng kia). */
+function ringGap(A, B) {
+  let d = Infinity;
+  for (const [P, Q] of [[A, B], [B, A]]) for (const p of P) {
+    if (pointInRing(p[0], p[1], Q)) return 0;
+    for (let i = 0; i < Q.length; i++) d = Math.min(d, ptSegDist(p, Q[i], Q[(i + 1) % Q.length]));
+  }
+  return d;
+}
+
+/** Điểm trên biên vòng gần P nhất. */
+function nearestOnRing(P, ring) {
+  let best = null, bd = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy;
+    const t = L2 > 0 ? Math.max(0, Math.min(1, ((P[0] - a[0]) * vx + (P[1] - a[1]) * vy) / L2)) : 0;
+    const q = [a[0] + vx * t, a[1] + vy * t], d = dist(P, q);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best || [P[0], P[1]];
+}
+const lenOf = pts => { let s = 0; for (let i = 1; i < pts.length; i++) s += dist(pts[i - 1], pts[i]); return s; };
+function dedupePts(pts) {
+  const out = [];
+  for (const p of pts) if (!out.length || dist(out[out.length - 1], p) > 1e-6) out.push([p[0], p[1]]);
+  if (out.length === 1) out.push([out[0][0], out[0][1]]);
+  return out;
+}
+
+/** Giao điểm đoạn AB với đoạn CD → { t (dọc AB), u (dọc CD) } hoặc null (song song / không cắt). */
+function segX(A, B, Cp, D) {
+  const r = [B[0] - A[0], B[1] - A[1]], s = [D[0] - Cp[0], D[1] - Cp[1]], den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((Cp[0] - A[0]) * s[1] - (Cp[1] - A[1]) * s[0]) / den, u = ((Cp[0] - A[0]) * r[1] - (Cp[1] - A[1]) * r[0]) / den;
+  return t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9 ? { t, u } : null;
+}
+
+/** Tỉ lệ chiều dài đường gấp khúc nằm trong (hoặc sát mép ≤ ROUTE_TOL) một vòng của mặt giao lộ. */
+function insideShare(route, rings) {
+  if (!rings.length) return 0;
+  const ok = p => rings.some(r => pointInRing(p[0], p[1], r) || r.some((a, i) => ptSegDist(p, a, r[(i + 1) % r.length]) <= ROUTE_TOL));
+  let tot = 0, ins = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1], b = route[i], L = dist(a, b);
+    if (L < 1e-9) continue;
+    const n = Math.max(1, Math.ceil(L / ROUTE_STEP));
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, w = (k === 0 || k === n ? 0.5 : 1) * (L / n);
+      tot += w;
+      if (ok([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])) ins += w;
+    }
+  }
+  return tot > 0 ? ins / tot : ok(route[0]) ? 1 : 0;
+}
+
 /**
- * Đoạn nối xe qua nút: mỗi lòng đường của mỗi nhánh → đoạn thẳng từ đầu lòng phía nút (điểm cuối
- * `offsetLine(edge.pts, lane.lech)` gần nút) tới tâm nút. Mạng xe dùng `pts` đầy đủ của lòng đường (không cắt lùi).
- * Mã nút đầu lòng = `'<edgeId>:<laneIndex>:<a|b>'` (Task 6 đặt cùng mã cho đầu lòng đường để hai đoạn nối nhau).
+ * Đoạn nối xe qua nút: mỗi lòng đường của mỗi nhánh → đường gấp khúc từ chỗ cắt lùi của lòng (điểm cách nút `cut` m dọc
+ * `offsetLine(edge.pts, lane.lech)`; thiếu `cut` → 0 = đầu lòng phía nút) tới tâm nút, chọn trong các đường thử:
+ *   thẳng tới tâm; dọc lòng về mặt cắt ngang nút rồi thẳng tới tâm; dọc lòng (kéo dài qua nút) tới chỗ gặp TRỤC một nhánh
+ *   khác rồi theo trục đó về tâm — đường nằm trọn trong `junction.rings` (lấy mẫu 1 m, dung sai mép 0,35 m) và ngắn nhất;
+ *   không đường nào nằm trọn thì đường có tỉ lệ trong mặt giao lộ cao nhất. Ngã giao xiên qua hào: lòng đường gom → theo
+ *   lòng tới trục nhánh cắt ngang → theo trục nhánh (dải đắp) về tâm, không chéo qua nước.
+ * Mạng xe dùng lòng đường ĐÃ cắt lùi (cờ `netTrim`, builders.js) nối với đầu đoạn nối tại chỗ cắt.
+ * Mã nút: `nodes[0]` = `'<edgeId>:<laneIndex>:<a|b>'`, `nodes[nodes.length - 1]` = `junction.id` (vòng tách rời không chứa
+ * tâm nút: `'<junction.id>#<k>'`), giữa null. Không có `rings` → đoạn thẳng chỗ cắt → tâm như cũ.
  * @param {Junction} junction @param {Edge[]} edges @param {Map<string, Lane[]>} lanesByEdge
+ * @param {Map<string, { start:number, end:number }>} [cut] cắt lùi (`buildJunctions().cut`)
  * @returns {Connector[]}
  */
-export function connectors(junction, edges, lanesByEdge) {
-  const out = [];
+export function connectors(junction, edges, lanesByEdge, cut = null) {
+  const C = [junction.x, junction.y];
+  const rings = (junction.rings && junction.rings.length ? junction.rings : junction.ring ? [junction.ring] : [])
+    .filter(r => Array.isArray(r) && r.length >= 3);
+  const reach = Number.isFinite(junction.r) && junction.r > 0 ? junction.r : 30;
+  // nhánh tại nút: trục từ nút ra (khúc đầu dài ≤ 1,5 r)
+  const branches = [];
   for (const e of edges) {
     if (!okPts(e)) continue;
     const lanes = validLanes(lanesByEdge, e); // cùng bộ lọc với buildJunctions; laneIndex = chỉ số gốc
     if (!lanes.length) continue;
     for (const end of ['a', 'b']) {
       if (e[end] !== junction.id) continue;
-      lanes.forEach(({ lane, i: laneIndex }) => {
-        const line = offsetLine(e.pts, lane.lech);
-        const p = end === 'a' ? line[0] : line[line.length - 1];
-        out.push({
-          pts: [[p[0], p[1]], [junction.x, junction.y]],
-          nodes: [`${e.id}:${laneIndex}:${end}`, junction.id],
-          width: lane.rong,
-          oneway: false, drivable: true, connector: true,
-          laneRef: { edge: e.id, laneIndex },
-        });
-      });
+      const ax = end === 'a' ? e.pts : e.pts.slice().reverse(), cum = cumOf(ax);
+      branches.push({ e, end, lanes, axis: headOf(ax, cum, Math.min(cum.at(-1), 1.5 * reach)) });
     }
+  }
+  // mỗi lòng: chỗ cắt → … → đầu lòng phía nút, và vòng mặt giao lộ chứa chỗ cắt
+  const heads = [];
+  for (const b of branches) {
+    const c = cut && cut.get(b.e.id);
+    const s = c ? (b.end === 'a' ? c.start : c.end) || 0 : 0;
+    b.lanes.forEach(({ lane, i: laneIndex }) => {
+      const line = offsetLine(b.e.pts, lane.lech);
+      const ln = b.end === 'a' ? line : line.slice().reverse(); // từ nút ra
+      const cum = cumOf(ln);
+      const head = headOf(ln, cum, Math.min(Math.max(0, s), cum.at(-1))).reverse();
+      // điểm thử: lùi 0,25 m từ chỗ cắt vào phía nút
+      const q = at(ln, cum, Math.max(0, Math.min(s, cum.at(-1)) - 0.25)).P;
+      let ri = rings.findIndex(r => pointInRing(q[0], q[1], r));
+      if (ri < 0) {
+        let bd = Infinity;
+        rings.forEach((r, k) => { const d = Math.min(...r.map((a, i) => ptSegDist(q, a, r[(i + 1) % r.length]))); if (d < bd) { bd = d; ri = k; } });
+      }
+      heads.push({ b, lane, laneIndex, ln, head, ri });
+    });
+  }
+  // cụm vòng: hai vòng cách nhau ≤ RING_JOIN m (khe nhỏ do lô/nước vụn giữa dải đắp và đường gom) coi là liền
+  const cl = rings.map((_, k) => k);
+  const root = k => { while (cl[k] !== k) k = cl[k] = cl[cl[k]]; return k; };
+  for (let i = 0; i < rings.length; i++) for (let k = i + 1; k < rings.length; k++) {
+    if (root(i) !== root(k) && ringGap(rings[i], rings[k]) <= RING_JOIN) cl[root(i)] = root(k);
+  }
+  // điểm gom mỗi cụm: cụm chứa tâm nút → tâm nút (mã junction.id); cụm tách rời (hào/kênh chia đôi mặt giao lộ, không
+  // nhánh nào đắp qua) → trung bình các chỗ cắt trong cụm (mã `${junction.id}#k`) — xe không vượt nước giữa hai cụm
+  const hub = new Map(); // gốc cụm → { H, id }
+  const inCl = c => rings.map((r, k) => k).filter(k => root(k) === c);
+  for (const c of new Set(rings.map((_, k) => root(k)))) {
+    const ks = inCl(c);
+    if (ks.some(k => pointInRing(C[0], C[1], rings[k]))) { hub.set(c, { H: C, id: junction.id }); continue; }
+    const mine = heads.filter(h => h.ri >= 0 && root(h.ri) === c);
+    if (!mine.length) continue;
+    const ps = mine.map(h => h.head[0]);
+    let H = [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length];
+    if (!ks.some(k => pointInRing(H[0], H[1], rings[k]))) H = ps[0];
+    hub.set(c, { H, id: `${junction.id}#${c}` });
+  }
+  // không cụm nào chứa tâm (tâm rơi vào nước, vd. mũi kênh): cụm có nhiều đầu lòng nhất gom về điểm của cụm đó gần tâm
+  // nhất (mã junction.id)
+  if (rings.length && ![...hub.values()].some(h => h.id === junction.id)) {
+    let best = root(0), n = -1;
+    for (const c of hub.keys()) { const m = heads.filter(h => h.ri >= 0 && root(h.ri) === c).length; if (m > n) { n = m; best = c; } }
+    let H = null, bd = Infinity;
+    for (const k of inCl(best)) { const q = nearestOnRing(C, rings[k]), d = dist(q, C); if (d < bd) { bd = d; H = q; } }
+    hub.set(best, { H, id: junction.id });
+  }
+  const out = [];
+  for (const { b, lane, laneIndex, ln, head, ri } of heads) {
+    const { H, id: hubId } = (ri >= 0 && hub.get(root(ri))) || { H: C, id: junction.id };
+    const own = ri >= 0 ? inCl(root(ri)).map(k => rings[k]) : rings;
+    const P = head[0], P0 = head[head.length - 1];
+    const cands = [[P, H], [...head, H]];
+    // lòng kéo dài qua nút (thẳng theo hướng đoạn đầu) gặp trục nhánh khác → theo trục đó về tâm
+    const k1 = ln.findIndex(q => dist(q, ln[0]) > 1e-6);
+    if (k1 > 0 && hubId === junction.id) {
+      const d = [(ln[0][0] - ln[k1][0]) / dist(ln[0], ln[k1]), (ln[0][1] - ln[k1][1]) / dist(ln[0], ln[k1])];
+      const path = [...head, [P0[0] + d[0] * reach, P0[1] + d[1] * reach]];
+      for (const o of branches) {
+        if (o === b) continue;
+        let best = null, acc = 0;
+        for (let i = 1; i < path.length && !best; i++) {
+          const A = path[i - 1], B = path[i], L = dist(A, B);
+          for (let k = 1; k < o.axis.length; k++) {
+            const x = segX(A, B, o.axis[k - 1], o.axis[k]);
+            if (x && (!best || acc + x.t * L < best.s)) best = { s: acc + x.t * L, i, k, Q: [A[0] + (B[0] - A[0]) * x.t, A[1] + (B[1] - A[1]) * x.t] };
+          }
+          acc += L;
+        }
+        if (!best) continue;
+        cands.push([...path.slice(0, best.i), best.Q, ...o.axis.slice(0, best.k).reverse(), H]);
+      }
+    }
+    let pick = null;
+    for (const cand of cands) {
+      const r = dedupePts(cand), L = lenOf(r), f = Math.round(insideShare(r, own) * 1e6) / 1e6;
+      if (!pick || f > pick.f || (f === pick.f && L < pick.L - 1e-9)) pick = { r, f, L };
+    }
+    const pts = rings.length ? pick.r : dedupePts([P, C]);
+    out.push({
+      pts,
+      nodes: pts.map((_, k) => (k === 0 ? `${b.e.id}:${laneIndex}:${b.end}` : k === pts.length - 1 ? hubId : null)),
+      width: lane.rong,
+      oneway: false, drivable: true, connector: true,
+      laneRef: { edge: b.e.id, laneIndex },
+    });
   }
   return out;
 }

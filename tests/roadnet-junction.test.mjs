@@ -424,3 +424,72 @@ test('cạnh ngắn giữa hai ngã giao → tổng cắt lùi hai đầu không
   assert.ok(c.start > 0 && c.end > 0);
   assert.ok(c.start + c.end <= 20 + 1e-9, `${c.start} + ${c.end}`);
 });
+
+// ---------------------------------------------------------------- vòng sửa cuối (rà soát toàn nhánh)
+test('bậc 2 đổi số lòng (2 lòng → 1 lòng) → mặt giao lộ; bậc 2 cùng số lòng → không', () => {
+  const nodes = nodeMap([['n0', 0, 0], ['n1', -200, 0], ['n2', 200, 0]]);
+  const edges = [
+    { id: 'e0', tim: 0, a: 'n1', b: 'n0', pts: [[-200, 0], [0, 0]], logioi: 30 },
+    { id: 'e1', tim: 1, a: 'n0', b: 'n2', pts: [[0, 0], [200, 0]], logioi: 16 },
+  ];
+  const lanes = new Map([['e0', [{ edge: 'e0', lech: -9, rong: 8 }, { edge: 'e0', lech: 9, rong: 8 }]], ['e1', [{ edge: 'e1', lech: 0, rong: 10 }]]]);
+  // dải giữa đường đôi là lô nhọn chạm nút — mặt giao lộ bậc 2 không né lô (không vỡ đôi)
+  const res = buildJunctions(nodes, edges, lanes, { lotPolys: [rect(-200, -5, -1, 5)], waterPolys: [] });
+  assert.equal(res.junctions.length, 1);
+  const j = res.junctions[0];
+  assert.equal(j.rings.length, 1);
+  assert.ok(res.cut.get('e0').end >= 3 && res.cut.get('e1').start >= 3);
+  const cs = connectors(j, edges, lanes, res.cut);
+  assert.equal(cs.length, 3);
+  for (const c of cs) {
+    assert.equal(c.nodes.at(-1), 'n0');
+    for (const p of c.pts) assert.ok(coveredBy(p, j.rings, 0.05), `đỉnh ${p} ngoài mặt giao lộ`);
+  }
+  const same = new Map([['e0', [{ edge: 'e0', lech: 0, rong: 8 }]], ['e1', [{ edge: 'e1', lech: 0, rong: 10 }]]]);
+  assert.equal(buildJunctions(nodes, edges, same, {}).junctions.length, 0);
+});
+
+test('connectors có cut: bắt đầu ở chỗ cắt lùi của lòng, đi trong mặt giao lộ; mã nút đầu/cuối, giữa null', () => {
+  const { nodes, edges, lanes, lots } = ngaTu();
+  const res = buildJunctions(nodes, edges, lanes, { lotPolys: lots, waterPolys: [] });
+  const j = res.junctions[0];
+  for (const c of connectors(j, edges, lanes, res.cut)) {
+    const e = edges.find(x => x.id === c.laneRef.edge), end = e.a === j.id ? 'a' : 'b';
+    const s = end === 'a' ? res.cut.get(e.id).start : res.cut.get(e.id).end;
+    const P = end === 'a' ? e.pts[0] : e.pts.at(-1), Q = end === 'a' ? e.pts[1] : e.pts.at(-2);
+    const L = Math.hypot(Q[0] - P[0], Q[1] - P[1]);
+    near(c.pts[0][0], P[0] + (Q[0] - P[0]) / L * s, 0.01); near(c.pts[0][1], P[1] + (Q[1] - P[1]) / L * s, 0.01);
+    assert.equal(c.nodes.length, c.pts.length);
+    assert.equal(c.nodes[0], `${e.id}:${c.laneRef.laneIndex}:${end}`);
+    assert.equal(c.nodes.at(-1), j.id);
+    for (const p of c.pts) assert.ok(coveredBy(p, j.rings, 0.05));
+  }
+});
+
+test('connectors: hào chia đôi mặt giao lộ (không nhánh nào đắp) → vòng không chứa tâm gom về `id#k`, không vượt nước', () => {
+  const nodes = nodeMap([['n0', 0, 0], ['n1', 300, 0], ['n2', -300, 0], ['n3', 0, 300], ['n4', 0, -300]]);
+  const edges = [
+    { id: 'e0', tim: 0, a: 'n0', b: 'n1', pts: [[0, 0], [300, 0]], logioi: 103 },
+    { id: 'e1', tim: 0, a: 'n2', b: 'n0', pts: [[-300, 0], [0, 0]], logioi: 103 },
+    { id: 'e2', tim: 1, a: 'n0', b: 'n3', pts: [[0, 0], [0, 300]], logioi: 16 },
+    { id: 'e3', tim: 2, a: 'n4', b: 'n0', pts: [[0, -300], [0, 0]], logioi: 16 },
+  ];
+  const two = id => [{ edge: id, lech: -32, rong: 10.5 }, { edge: id, lech: 32, rong: 10.5 }];
+  const lanes = new Map([['e0', two('e0')], ['e1', two('e1')], ['e2', [{ edge: 'e2', lech: 0, rong: 10 }]], ['e3', [{ edge: 'e3', lech: 0, rong: 10 }]]]);
+  const water = [rect(-400, -26, 400, 26)];
+  const res = buildJunctions(nodes, edges, lanes, { lotPolys: [], waterPolys: water });
+  const j = res.junctions[0];
+  assert.equal(j.rings.length, 2);
+  const cs = connectors(j, edges, lanes, res.cut);
+  const hubs = new Set(cs.map(c => c.nodes.at(-1)));
+  assert.equal(hubs.size, 2, [...hubs].join());
+  assert.ok(hubs.has('n0'));
+  // tâm nút nằm trong hào → điểm gom là điểm mép vòng gần tâm (trên bờ hào, |y| = 26); không điểm nào lọt hẳn vào hào
+  const wet = p => Math.abs(p[1]) < 26 - 1e-6 && Math.abs(p[0]) < 400;
+  for (const c of cs) {
+    for (let i = 1; i < c.pts.length; i++) for (let k = 0; k <= 10; k++) {
+      const t = k / 10, m = [c.pts[i - 1][0] + (c.pts[i][0] - c.pts[i - 1][0]) * t, c.pts[i - 1][1] + (c.pts[i][1] - c.pts[i - 1][1]) * t];
+      assert.ok(!wet(m), `${c.nodes[0]} vượt hào tại ${m}`);
+    }
+  }
+});

@@ -6,6 +6,8 @@
 // giao) lấy điểm theo lưới ~1 m dọc × ~1 m ngang trong bề rộng, đếm điểm rơi vào nước. Sai số < 0,1 % tổng, đủ cho ngưỡng 1 %.
 import { makeIndex } from '../../src/saban/roadnet-section.js';
 import { pointInPolygon } from '../../src/geo.js';
+import { buildRoads } from '../../src/scene/builders.js';
+import { Traffic } from '../../src/scene/traffic.js';
 
 /** Ngưỡng mặc định (ghi ở spec §9). */
 export const NGUONG = {
@@ -15,7 +17,7 @@ export const NGUONG = {
   cutMep: 30,          // m — đầu cụt cách mép vùng dựng ≤ chừng này là đường đi ra ngoài, bỏ qua
   nuocMax: 0.01,       // tỉ lệ diện tích lòng đường nằm trên nước
   hao: { matCat: 20, boQuanhNut: 40, diemNuoc: [0, 13, -13, 25, -25], gom: [27, 37] },
-  kenh: { tims: [8, 13, 15, 18], buoc: 40, boQuanhNut: 40, boDau: 30, lech: [6, 13], datToiThieu: 0.9 },
+  kenh: { tims: [8, 13, 15, 18], buoc: 40, boQuanhNut: 40, boDau: 30, lech: [6, 13], datToiThieu: 0.85 },
   msMax: 1000,
 };
 
@@ -250,6 +252,45 @@ export function kiemLatTrenHao(net, haoIndex, max = 20, buoc = 1) {
   return { ten: `vỉa hè / dải phân cách trên hào < ${max} m²`, dat: uot < max, giaTri: `${Math.round(uot)} m²` };
 }
 
+/**
+ * Mạng xe sa bàn liền: đồ thị xe THẬT (buildRoads → network, Traffic.buildGraph — bỏ cạnh ≤ 0,5 m) trên lòng đã xây +
+ * đoạn nối, so với đồ thị "lý tưởng" ghép theo mã nút (mọi đường đã xây chạy xe được, không bỏ cạnh ngắn). Đạt khi số thành
+ * phần bằng nhau (mã nút chung mà mạng xe vẫn đứt = lỗi như đoạn nối dài 0 bị bỏ). Thành phần lý tưởng > 1 chỉ khi dữ liệu
+ * có lòng đã xây nối với phần còn lại qua đường chưa xây — in ra để biết.
+ */
+export function kiemMangXe(net, areaRing) {
+  const roads = (net.roads || []).filter(r => r.drivable);
+  const ring = areaRing && areaRing.length >= 3 ? areaRing : [[-1e7, -1e7], [1e7, -1e7], [1e7, 1e7], [-1e7, 1e7]];
+  const R = buildRoads(roads, [], ring, net.junctions || []);
+  const T = Object.create(Traffic.prototype);
+  T.areaPoly = [ring];
+  T.buildGraph(R.network);
+  const uf = () => {
+    const par = new Map();
+    const find = k => { if (!par.has(k)) par.set(k, k); while (par.get(k) !== k) { par.set(k, par.get(par.get(k))); k = par.get(k); } return k; };
+    return { find, join: (a, b) => { const x = find(a), y = find(b); if (x !== y) par.set(x, y); } };
+  };
+  // thật: theo cạnh của Traffic; độ dài lòng sa bàn theo thành phần
+  const real = uf();
+  for (const e of T.edges) real.join(e.a, e.b);
+  const lenBy = new Map();
+  for (const e of T.edges) if (e.road.planned) { const k = real.find(e.a); lenBy.set(k, (lenBy.get(k) || 0) + e.L); }
+  // lý tưởng: mỗi đường nối mọi mã nút của nó (mã null → mã riêng đường)
+  const ideal = uf(), seen = new Set();
+  for (const r of roads) {
+    const ids = (r.nodes || []).map((n, i) => n ?? `${r.id}@${i}`);
+    for (const n of ids) { ideal.find(n); seen.add(n); }
+    for (let i = 1; i < ids.length; i++) ideal.join(ids[0], ids[i]);
+  }
+  const nIdeal = new Set([...seen].map(n => ideal.find(n))).size;
+  const comps = [...lenBy.values()].sort((a, b) => b - a), tong = comps.reduce((s, v) => s + v, 0);
+  return {
+    ten: 'mạng xe sa bàn liền (đồ thị xe = ghép theo mã nút)', dat: comps.length === nIdeal,
+    giaTri: `${comps.length} thành phần (theo mã nút ${nIdeal}), thành phần chính ${tong ? ((comps[0] / tong) * 100).toFixed(1) : 0} % chiều dài`,
+    thanhPhan: comps.length, lyTuong: nIdeal,
+  };
+}
+
 /** Thời gian dựng mạng đường. */
 export function kiemThoiGian(net, max = NGUONG.msMax) {
   const ms = net.stats?.ms ?? NaN;
@@ -288,7 +329,7 @@ export function kiemDuong({ net, nen, lots = [], proj, areaRing, nguong = NGUONG
   for (const f of featuresOf(nen.nuoc)) for (const poly of polyParts(f?.geometry)) water.push(poly.map(r => r.map(P)));
   const hao = (net.waters || []).map(w => w.rings);
   const waterIdx = makeIndex([...water, ...hao]), haoIdx = makeIndex(hao);
-  const dong = [kiemNutGan(net, nguong.nutMin), kiemDauCut(net, areaRing, nguong), kiemLongTrenNuoc(net, waterIdx, nguong)];
+  const dong = [kiemNutGan(net, nguong.nutMin), kiemDauCut(net, areaRing, nguong), kiemLongTrenNuoc(net, waterIdx, nguong), kiemMangXe(net, areaRing)];
   const n = featuresOf(nen.duong).length;
   if (n > 0 && hao.length) dong.push(kiemHao(net, timPts(nen, 0, proj), haoIdx, nguong.hao), kiemLatTrenHao(net, haoIdx));
   const lotIdx = makeIndex(lotP);

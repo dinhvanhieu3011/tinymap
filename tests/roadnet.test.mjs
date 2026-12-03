@@ -6,6 +6,9 @@ import polygonClipping from 'polygon-clipping';
 import { buildRoadNet } from '../src/saban/roadnet.js';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import { mpArea } from '../src/saban/flat.js';
+import { buildRoads } from '../src/scene/builders.js';
+import { Traffic } from '../src/scene/traffic.js';
+import { pointInPolygon } from '../src/geo.js';
 
 const near = (a, b, eps, msg = '') => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} ≠ ${b} (±${eps})`);
 const fx = name => JSON.parse(readFileSync(new URL(`./fixtures/saban/du-an/mau/${name}`, import.meta.url), 'utf8'));
@@ -125,7 +128,9 @@ test('(a) đường đôi: oneway, chiều đi theo luật bên phải, cắt l�
     assert.match(end, /:[ab]$/, r.id);
     const c = conns.find(c => c.nodes[0] === end);
     assert.ok(c, `không connector cho ${end}`);
-    assert.equal(c.nodes[1], j.id);
+    // hào chia đôi mặt giao lộ: vòng phía Nam (không nhánh nào đắp qua) gom về `${j.id}#k`, không chạy qua hào về tâm
+    assert.equal(c.junction, j.id);
+    assert.ok(c.nodes.at(-1) === j.id || c.nodes.at(-1).startsWith(`${j.id}#`), c.nodes.at(-1));
     assert.equal(c.built, r.built);
     assert.equal(c.drivable, r.built);
   }
@@ -350,10 +355,13 @@ test('tim đổi mặt cắt giữa chừng: 400 m đường đôi (dải giữa
   for (const r of west) { near(Math.abs(midOf(r.pts)[1]), 8, 0.6, r.id); near(r.width, 10, 0.6, r.id); assert.equal(r.oneway, true); }
   assert.equal(east.length, 1, 'đoạn Đông: một lòng');
   near(midOf(east[0].pts)[1], 0, 0.6); near(east[0].width, 12, 0.6); assert.equal(east[0].oneway, false);
-  // hai đoạn nối nhau (mạng xe liền): đầu lòng Đông ở chỗ đổi mặt cắt có mã nút
+  // chỗ đổi mặt cắt (2 lòng → 1 lòng) là một mặt giao lộ nhỏ; lòng Đông và hai lòng Tây nối qua đoạn nối về cùng ngã giao
+  assert.equal(net.junctions.length, 1);
+  const j = net.junctions[0];
+  const toJ = id => id === j.id || net.roads.some(c => c.connector && c.nodes[0] === id && c.junction === j.id);
   const eEnd = east[0].pts[0][0] < east[0].pts.at(-1)[0] ? east[0].nodes[0] : east[0].nodes.at(-1);
-  assert.notEqual(eEnd, null);
-  assert.ok(west.some(r => r.nodes[0] === eEnd || r.nodes.at(-1) === eEnd), 'lòng Tây chung mã nút với lòng Đông');
+  assert.ok(toJ(eEnd), `lòng Đông ${eEnd} không nối ngã giao`);
+  for (const r of west) assert.ok(toJ(r.nodes[0]) || toJ(r.nodes.at(-1)), `lòng Tây ${r.id} không nối ngã giao`);
 });
 
 test('vỉa hè / dải phân cách của tim nhánh không phủ lên hào của tim khác (trục chính)', () => {
@@ -410,4 +418,160 @@ test('ba nhánh xiên cắt trục có hào cách nhau 45 m: mặt giao lộ ch�
   }
   // mỗi nhánh có mặt giao lộ phủ qua hào (đắp), không vắt cầu
   for (const x of [-45, 0, 45]) assert.ok(net.junctions.some(j => j.rings.some(r => strictlyInside([x + 0.6 * 15, 15], r))), `nhánh x=${x} không có mặt giao lộ qua hào`);
+});
+
+// ---------------------------------------------------------------- vòng sửa cuối (rà soát toàn nhánh)
+/** Số thành phần liên thông của đồ thị xe THẬT (buildRoads → network → Traffic.buildGraph, bỏ cạnh ≤ 0,5 m). */
+function trafficComponents(net, areaRing) {
+  const R = buildRoads(net.roads.filter(r => r.drivable), [], areaRing, net.junctions);
+  const T = Object.create(Traffic.prototype);
+  T.areaPoly = [areaRing];
+  T.buildGraph(R.network);
+  const par = new Map();
+  const find = k => { if (!par.has(k)) par.set(k, k); while (par.get(k) !== k) k = par.get(k); return k; };
+  for (const e of T.edges) { const a = find(e.a), b = find(e.b); if (a !== b) par.set(a, b); }
+  return { n: new Set(T.edges.map(e => find(e.a))).size, edges: T.edges.length };
+}
+/** Điểm nằm trong hoặc sát (≤ tol m) một vòng. */
+function onPlate(p, rings, tol = 0.05) {
+  return rings.some(r => pointInPolygon(p[0], p[1], [r]) || r.some((a, i) => {
+    const b = r[(i + 1) % r.length], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+    return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) <= tol;
+  }));
+}
+const plLen = pts => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+
+test('C1: ngã ba các lòng đơn giữa tim (không mép) → đồ thị xe Traffic một thành phần, không đoạn nối dài ≤ 0,5 m', () => {
+  const nen = {
+    duong: fc([line([[-300, 0], [300, 0]], { logioi: 20 }), line([[0, 0], [0, 300]], { logioi: 16 })]),
+    longDuong: [], nuoc: fc([]),
+  };
+  const areaRing = box(-500, -300, 500, 500);
+  const net = buildRoadNet({ nen, lots: [], hienTrang: null, proj, areaRing, warn: quiet });
+  assert.equal(net.junctions.length, 1);
+  assert.equal(net.roads.filter(r => !r.connector).length, 3);
+  for (const c of net.roads.filter(r => r.connector)) assert.ok(plLen(c.pts) > 0.5, `đoạn nối ${c.id} dài ${plLen(c.pts)}`);
+  const t = trafficComponents(net, areaRing);
+  assert.equal(t.n, 1, `${t.n} thành phần`);
+});
+
+test('I3: đường gom hai bên hào gặp nhánh xiên 45° — đoạn nối nằm trong mặt giao lộ, không chạy chéo qua hào; xe một thành phần', () => {
+  const d = trucChinh({ osm: false });
+  d.nen.duong.features[1] = line([[-300, -300], [300, 300]], { logioi: 20 });
+  d.nen.longDuong = d.nen.longDuong.slice(0, 12);
+  d.lots = d.lots.slice(0, 2);
+  d.areaRing = box(-700, -500, 700, 500);
+  const net = buildRoadNet(d);
+  assert.equal(net.junctions.length, 1);
+  const j = net.junctions[0];
+  const cs = net.roads.filter(r => r.connector);
+  assert.ok(cs.length >= 6, `${cs.length} đoạn nối`);
+  const moat = net.waters.map(w => w.rings);
+  let wet = 0;
+  for (const c of cs) {
+    assert.equal(c.junction, j.id);
+    assert.ok(c.pts.length >= 2 && c.nodes.length === c.pts.length);
+    assert.match(c.nodes[0], /:[ab]$/);
+    for (const p of c.pts) assert.ok(onPlate(p, j.rings), `đỉnh ${p} của ${c.id} ngoài mặt giao lộ`);
+    for (let i = 1; i < c.pts.length; i++) {
+      const a = c.pts[i - 1], b = c.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(L);
+      assert.ok(L > 0, 'đoạn dài 0 trong đoạn nối');
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        if (moat.some(m => pointInPolygon(q[0], q[1], m)) && !onPlate(q, j.rings, 0.35)) wet += L / n;
+      }
+    }
+  }
+  assert.ok(wet < 1, `đoạn nối chạy trên hào ngoài mặt giao lộ ${wet.toFixed(1)} m`);
+  assert.equal(trafficComponents(net, d.areaRing).n, 1);
+});
+
+test('I5: hai cạnh nối nhau, 2 lòng (hai bên kênh) gặp 1 lòng → một ngã giao có rings; xe một thành phần', () => {
+  // tim 0 Tây: hai lòng ±9 hai bên kênh |y| ≤ 4 (mép ±4, ±14); tim 1 Đông: một lòng giữa tim (không mép)
+  const nen = {
+    duong: fc([line([[-400, 0], [0, 0]], { logioi: 30 }), line([[0, 0], [400, 0]], { logioi: 16 })]),
+    longDuong: [4, 14, -4, -14].map(y => line([[-410, y], [-2, y]])), nuoc: fc([]),
+  };
+  const lots = [lot(-410, -4, -30, 4, 'DAT_KHAC_Songsuoi_HT')];
+  const areaRing = box(-600, -300, 600, 300);
+  const net = buildRoadNet({ nen, lots, hienTrang: null, proj, areaRing, warn: quiet });
+  const lanes = net.roads.filter(r => !r.connector);
+  assert.equal(lanes.filter(r => midOf(r.pts)[0] < 0).length, 2, JSON.stringify(lanes.map(r => [r.id, midOf(r.pts)])));
+  assert.equal(lanes.filter(r => midOf(r.pts)[0] > 0).length, 1);
+  assert.equal(net.junctions.length, 1);
+  const j = net.junctions[0];
+  assert.ok(j.rings.length >= 1 && j.rings[0].length >= 3);
+  for (const c of net.roads.filter(r => r.connector)) for (const p of c.pts) assert.ok(onPlate(p, j.rings), `đỉnh ${p} ngoài mặt giao lộ`);
+  assert.equal(trafficComponents(net, areaRing).n, 1);
+});
+
+test('I5: hai cạnh cùng số lòng (1+1, 2+2) nối nhau → không ngã giao (ghép cặp đầu lòng như cũ)', () => {
+  const ring = box(-600, -300, 600, 300);
+  const one = buildRoadNet({
+    nen: { duong: fc([line([[-400, 0], [0, 0]]), line([[0, 0], [400, 50]])]), longDuong: [], nuoc: fc([]) },
+    lots: [], hienTrang: null, proj, areaRing: ring, warn: quiet,
+  });
+  assert.equal(one.junctions.length, 0);
+  assert.equal(one.roads.filter(r => r.connector).length, 0);
+  assert.equal(trafficComponents(one, ring).n, 1);
+  const curbs = [2, 12, -2, -12].map(y => line([[-10, y], [410, y]]));
+  const two = buildRoadNet({ nen: { duong: fc([line([[0, 0], [200, 0]]), line([[400, 0], [200, 0]])]), longDuong: curbs, nuoc: fc([]) }, lots: [], hienTrang: null, proj, areaRing: box(-300, -300, 700, 300), warn: quiet });
+  assert.equal(two.junctions.length, 0);
+});
+
+test('I2: lòng đường sa bàn mang noBridge (đắp / cống, không tự thành cầu); đoạn nối không', () => {
+  const net = buildRoadNet(trucChinh());
+  for (const r of net.roads) assert.equal(r.noBridge === true, !r.connector, r.id);
+});
+
+test('M1: way OSM ngoài hành lang chung đỉnh → chung mã nút (chuỗi lon,lat)', () => {
+  const t = trucChinh();
+  t.nen.osmDuong.features.push(
+    line([[300, 200], [300, 400]], { id: 21, highway: 'tertiary' }),
+    line([[300, 400], [450, 500]], { id: 22, highway: 'tertiary' }),
+  );
+  const net = buildRoadNet(t);
+  const a = net.osmRoads.find(r => r.id === 21), b = net.osmRoads.find(r => r.id === 22);
+  assert.ok(a && b);
+  assert.equal(typeof a.nodes.at(-1), 'string');
+  assert.equal(a.nodes.at(-1), b.nodes[0]);
+  assert.notEqual(a.nodes[0], b.nodes.at(-1));
+  assert.equal(a.nodes.length, a.pts.length);
+});
+
+test('M2: hienTrang sửa tay với tim dạng chuỗi ("0") như tim số', () => {
+  const num = buildRoadNet(trucChinh());
+  const t = trucChinh();
+  t.hienTrang = { dai: [{ tim: '0', loai: 'nuoc', lech: [-26, 26] }], duong: [] };
+  const str = buildRoadNet(t);
+  num.stats.ms = str.stats.ms = 0;
+  assert.deepEqual(str, num);
+  const t2 = trucChinh();
+  t2.hienTrang.duong = [{ tim: '0', lech: [-40, -20], trangThai: 'bo' }];
+  const axis = buildRoadNet(t2).roads.filter(r => !r.connector && Math.abs(r.pts[0][1] - r.pts.at(-1)[1]) < 1);
+  assert.ok(axis.length >= 1);
+  for (const r of axis) assert.ok(midOf(r.pts)[1] > 0, r.id);
+  // tim không ra số → cảnh báo, bỏ mục
+  const msgs = [];
+  const t3 = trucChinh();
+  t3.warn = m => msgs.push(m);
+  t3.hienTrang.duong = [{ tim: 'abc', trangThai: 'bo' }];
+  assert.ok(buildRoadNet(t3).roads.length > 0);
+  assert.equal(msgs.length, 1, msgs.join('|'));
+});
+
+test('ngã ba chữ T: nhánh dừng ở đường gom một bờ hào → mặt giao lộ không thò ra hào (không đắp)', () => {
+  // như tim 15/17 Sông Khoai: nhánh Bắc tới trục (nút ở tim 0) nhưng không đi tiếp sang bờ Nam
+  const net = buildRoadNet(trucChinh({ osm: false }));
+  assert.equal(net.junctions.length, 1);
+  const j = net.junctions[0];
+  // không điểm nào của mặt giao lộ nằm hẳn trong hào |y| < 26 (lấy mẫu lưới 1 m)
+  for (let x = -60; x <= 60; x++) for (let y = -25.5; y <= 25.5; y++) {
+    assert.ok(!j.rings.some(r => strictlyInside([x, y], r)), `mặt giao lộ vào hào tại ${x},${y}`);
+  }
+  // xe vẫn liền: phía Bắc một cụm (đường gom Bắc + nhánh)
+  const north = net.roads.filter(c => c.connector && c.pts[0][1] > 0);
+  assert.ok(north.length >= 3);
+  assert.equal(new Set(north.map(c => c.nodes.at(-1))).size, 1);
 });
