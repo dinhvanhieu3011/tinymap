@@ -44,5 +44,6 @@
     "DAT_KHAC_Songsuoi_HT": "#5c8b95",
     "DAT_KHAC_Honuoc_HT": "#5c8b95"
   },
-  "loXayDung": ["DAT_SX_Congnghiep_HT", "DAT_Dichvu_HT", "DAT_HTKT_Hatangkhac_HT"]
+  "loXayDung": ["DAT_SX_Congnghiep_HT", "DAT_Dichvu_HT", "DAT_HTKT_Hatangkhac_HT"],
+  "hienTrang": { "dai": [{ "tim": 0, "loai": "nuoc", "lech": [-26, 26], "ghiChu": "hào giữa trục chính" }], "duong": [] }
 }

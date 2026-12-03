@@ -228,6 +228,14 @@ test('buildProject: 4 file đúng hình dạng fixture mẫu', () => {
   assert.deepEqual(stats, { lo: 2, coMa: 1, tuSinhMa: 1, duongCoBeRong: 1, nuoc: 1 });
 });
 
+test('buildProject: cfg.hienTrang được chép vào du-an.json', () => {
+  const hienTrang = { dai: [{ tim: 0, loai: 'nuoc', lech: [-26, 26], ghiChu: 'hào' }], duong: [{ tim: 0, trangThai: 'bo' }] };
+  const out = buildProject({ id: 'thu', layers: layersMau(), cfg: { ...CFG, hienTrang }, now: '2026-12-01', loai: 'shp' });
+  assert.deepEqual(out['du-an.json'].hienTrang, hienTrang);
+  const khong = buildProject({ id: 'thu', layers: layersMau(), cfg: CFG, now: '2026-12-01', loai: 'shp' });
+  assert.ok(!('hienTrang' in khong['du-an.json']));
+});
+
 test('buildProject: nguồn shp ghi tên file thật, không có tên bảng PG; postgis giữ bang', () => {
   const L = layersMau();
   for (const f of L.lo) delete f.properties.gid; // shapefile không có cột gid

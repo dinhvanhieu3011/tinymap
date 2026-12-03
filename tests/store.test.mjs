@@ -158,6 +158,18 @@ test('du-an.json thiếu goc số → CORRUPT nêu du-an.json', async () => {
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
+test('nen.osmDuong: FeatureCollection đọc được; không phải GeoJSON → CORRUPT', async () => {
+  const dir = await tmpCopy();
+  try {
+    const f = path.join(dir, 'du-an/mau/nen.json');
+    const nen = JSON.parse(await fs.readFile(f, 'utf8'));
+    await fs.writeFile(f, JSON.stringify({ ...nen, osmDuong: { type: 'FeatureCollection', features: [] } }));
+    assert.equal((await createStore(dir).readCanh('mau')).nen.osmDuong.type, 'FeatureCollection');
+    await fs.writeFile(f, JSON.stringify({ ...nen, osmDuong: 5 }));
+    await assert.rejects(createStore(dir).readCanh('mau'), (e) => e.code === 'CORRUPT' && e.file === 'nen.json');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
 test('nen.json sai cấu trúc → CORRUPT nêu nen.json; ranh hình học trần / mảng rỗng vẫn nhận', async () => {
   const dir = await tmpCopy();
   try {

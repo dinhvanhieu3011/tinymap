@@ -2,6 +2,7 @@
 // Nhập lớp quy hoạch → data/du-an/<id>/ (spec 5.3).
 //   PGURL=postgres://… node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json
 //   node scripts/saban/import.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json --shp <thư mục>
+// Thêm --osm để tải luôn đường OSM hiện trạng sau khi ghi dự án (cần mạng; mặc định KHÔNG gọi mạng).
 // Thêm --ghi-de để thay dự án đã có (thư mục cũ đổi tên thành <id>.bak-<YYYYMMDD-HHmmss>). --ghi-de GIỮ công trình đặt sẵn
 // (cong-trinh.json + nhat-ky.jsonl chép nguyên byte sang bản mới); thêm --bo-cong-trinh để bỏ chúng (chỉ còn trong .bak).
 import fs from 'node:fs/promises';
@@ -10,6 +11,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createStore } from '../../server/store.mjs';
+import { taiOsmDuong } from './osm-duong.mjs';
 import { ID_RE, REQUIRED, buildProject, loadFromPg, loadFromShp, redact } from './lib.mjs';
 
 class Loi extends Error {}
@@ -69,12 +71,12 @@ export async function chay(argv, env = process.env, out = console, deps = {}) {
       args: argv,
       options: {
         'du-an': { type: 'string' }, 'cau-hinh': { type: 'string' }, shp: { type: 'string' }, 'ghi-de': { type: 'boolean', default: false },
-        'bo-cong-trinh': { type: 'boolean', default: false },
+        'bo-cong-trinh': { type: 'boolean', default: false }, osm: { type: 'boolean', default: false },
       },
       strict: true,
     }));
   } catch (e) {
-    throw new Loi(`${e.message}\ncách dùng: node scripts/saban/import.mjs --du-an <id> --cau-hinh <file> [--shp <thư mục>] [--ghi-de [--bo-cong-trinh]]`);
+    throw new Loi(`${e.message}\ncách dùng: node scripts/saban/import.mjs --du-an <id> --cau-hinh <file> [--shp <thư mục>] [--ghi-de [--bo-cong-trinh]] [--osm]`);
   }
   if (v['bo-cong-trinh'] && !v['ghi-de']) throw new Loi('--bo-cong-trinh chỉ dùng kèm --ghi-de');
   const id = v['du-an'];
@@ -149,6 +151,10 @@ export async function chay(argv, env = process.env, out = console, deps = {}) {
   out.log(`  ${stats.lo} lô (${stats.coMa} có mã, ${stats.tuSinhMa} tự sinh mã)`);
   out.log(`  ${stats.duongCoBeRong} đường có bề rộng`);
   out.log(`  ${stats.nuoc} mặt nước`);
+  if (v.osm) {
+    const { soDuong } = await (deps.taiOsmDuong ?? taiOsmDuong)({ duAnDir: dir, cfg });
+    out.log(`  Đã lưu ${soDuong} đường OSM`);
+  }
 }
 
 /** Có phải file đang chạy trực tiếp (node import.mjs)? So realpath hai phía (junction/symlink), không phân biệt hoa/thường trên Windows. */

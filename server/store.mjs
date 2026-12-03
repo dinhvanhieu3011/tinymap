@@ -53,7 +53,7 @@ function checkDuAn(d) {
  */
 function checkNen(n) {
   if (!isObj(n)) throw corrupt('nen.json', 'không phải object');
-  for (const k of ['ranh', 'duong', 'longDuong', 'nuoc']) {
+  for (const k of ['ranh', 'duong', 'longDuong', 'nuoc', 'osmDuong']) {
     const v = n[k];
     if (v == null || Array.isArray(v)) continue;
     if (!isObj(v) || typeof v.type !== 'string') throw corrupt('nen.json', `${k} phải là mảng hoặc GeoJSON`);

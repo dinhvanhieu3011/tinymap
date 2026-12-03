@@ -239,11 +239,52 @@ export function buildProject({ id, ten, layers, cfg, now, loai = 'shp', tep = {}
       mauLoaiDat: cfg.mauLoaiDat || {},
       loXayDung: cfg.loXayDung || [],
       nguon: shp ? { loai, tep: { ...tep }, ngayNhap: now } : { loai, bang: cfg.bang, ngayNhap: now },
+      ...(cfg.hienTrang ? { hienTrang: cfg.hienTrang } : {}),
     },
     'nen.json': { ranh, duong: fc(duong), longDuong: L.longDuong, nuoc: fc(L.nuoc) },
     'lo-goc.json': lo,
     'lo.json': { rev: 1, lo },
   };
+}
+
+// ---------------- đường OSM hiện trạng (spec §5.1) ----------------
+const OSM_KEEP = ['highway', 'name', 'oneway', 'lanes', 'width', 'construction'];
+
+/** Câu Overpass QL lấy mọi way["highway"] trong khung [s, w, n, e]. */
+export function osmQuery([s, w, n, e]) {
+  return `[out:json][timeout:90];way["highway"](${s},${w},${n},${e});out tags geom;`;
+}
+
+/** Phản hồi Overpass (`out tags geom`) → Feature LineString; properties chỉ giữ id + OSM_KEEP. */
+export function osmToFeatures(json) {
+  const out = [];
+  for (const el of json?.elements ?? []) {
+    if (el?.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) continue;
+    const properties = { id: el.id };
+    for (const k of OSM_KEEP) if (el.tags?.[k] != null) properties[k] = el.tags[k];
+    out.push({
+      type: 'Feature',
+      properties,
+      geometry: { type: 'LineString', coordinates: el.geometry.map(p => [p.lon, p.lat]) },
+    });
+  }
+  return out;
+}
+
+/** Khung [s, w, n, e] (độ) chứa mọi lô + ranh, nới padM mét mỗi phía. lo: mảng { geom }. */
+export function bboxDuAn(nen, lo, padM = 300) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const visit = (c) => {
+    if (typeof c[0] === 'number') {
+      x0 = Math.min(x0, c[0]); x1 = Math.max(x1, c[0]); y0 = Math.min(y0, c[1]); y1 = Math.max(y1, c[1]);
+    } else c.forEach(visit);
+  };
+  for (const l of lo || []) for (const ring of polygonsOf(l.geom)) visit(ring);
+  for (const ring of polygonsOf(nen?.ranh)) visit(ring);
+  if (!Number.isFinite(x0)) throw new Error('không có lô/ranh để tính khung bao');
+  const pj = makeEllipsoidProjection((y0 + y1) / 2, (x0 + x1) / 2);
+  const dLat = padM / pj.ky, dLon = padM / pj.kx;
+  return [y0 - dLat, x0 - dLon, y1 + dLat, x1 + dLon];
 }
 
 // ---------------- đọc PostGIS ----------------
