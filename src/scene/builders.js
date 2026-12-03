@@ -469,7 +469,8 @@ export function autoBridges(roads, waterAreas = [], waterLines = []) {
   };
   const out = [];
   for (const r of roads) {
-    if (r.layer || r.pts.length < 2) { out.push(r); continue; }
+    // đoạn nối ẩn qua ngã giao (sa bàn) không tách cầu: giữ một đoạn, tầng 0
+    if (r.connector === true || r.layer || r.pts.length < 2) { out.push(r); continue; }
     const cum = [0];
     for (let i = 1; i < r.pts.length; i++) cum.push(cum[i - 1] + Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]));
     const L = cum[cum.length - 1];
@@ -589,6 +590,7 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
   // tầng của đường tại mỗi node -> để biết đầu cầu nối đất hay nối cầu
   const nodeLayers = new Map();
   for (const r of [...roads, ...rails]) {
+    if (r.connector === true) continue; // đoạn nối ẩn không quyết định dốc cầu
     for (const nd of [r.nodes[0], r.nodes[r.nodes.length - 1]]) {
       if (nd == null) continue;
       if (!nodeLayers.has(nd)) nodeLayers.set(nd, []);
@@ -671,6 +673,8 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
     const yJ = 0.05 + 12.5 * 0.0035;
     // mọi nhánh vào giao lộ đều chưa xây -> mặt nhạt, không quầng sáng
     const unbuilt = ends.length > 0 && ends.every(e => e.built === false);
+    // đèn tín hiệu: chỉ đếm/đặt ở nhánh đã xây (trang OSM: built undefined = đã xây)
+    const builtEnds = ends.filter(e => e.built !== false);
     const rings = j.rings && j.rings.length ? j.rings : j.ring ? [j.ring] : null;
     if (rings) {
       // sa bàn: mặt giao lộ là đa giác dựng sẵn (mỗi vòng một mặt), màu nhánh hạng cao nhất
@@ -678,8 +682,8 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
       for (const e of ends) if (e.built !== false && e.rank > best) { best = e.rank; hex = e.hex; }
       if (unbuilt) hex = PALETTE.road.planned;
       for (const ring of rings) junctionPlate(surf, ring, yJ, hex);
-      if (ends.length >= 3) for (const e of ends) {
-        if (e.hw < 5 || e.built === false) continue;
+      if (builtEnds.length >= 3) for (const e of builtEnds) {
+        if (e.hw < 5) continue;
         const L = Math.hypot(e.q[0] - e.p[0], e.q[1] - e.p[1]) || 1, u = [(e.q[0] - e.p[0]) / L, (e.q[1] - e.p[1]) / L];
         jSignals.push({ x: e.p[0] + u[1] * (e.hw + 1), y: e.p[1] - u[0] * (e.hw + 1), yaw: Math.atan2(u[1], u[0]) });
       }
@@ -700,8 +704,8 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
       surf.pos.push(cx, yJ, -cy); surf.road.push(0, 0, 1, 1 | 16); pushColor(surf.col, hex);
       for (const p of hull) { surf.pos.push(p[0], yJ, -p[1]); surf.road.push(0, 0, 1, 1 | 16); pushColor(surf.col, hex); }
       for (let k = 0; k < hull.length; k++) surf.idx.push(base, base + 1 + k, base + 1 + ((k + 1) % hull.length));
-      if (ends.length >= 3) for (const e of ends) {
-        if (e.hw < 5 || e.built === false) continue;
+      if (builtEnds.length >= 3) for (const e of builtEnds) {
+        if (e.hw < 5) continue;
         const L = Math.hypot(e.q[0] - e.p[0], e.q[1] - e.p[1]) || 1, u = [(e.q[0] - e.p[0]) / L, (e.q[1] - e.p[1]) / L];
         jSignals.push({ x: e.p[0] + u[1] * (e.hw + 1), y: e.p[1] - u[0] * (e.hw + 1), yaw: Math.atan2(u[1], u[0]) });
       }

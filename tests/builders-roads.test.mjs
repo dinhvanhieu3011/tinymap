@@ -235,11 +235,76 @@ test('ring suy biến (điểm trùng liên tiếp, < 3 điểm) → bỏ qua, k
 });
 
 // ---------- autoBridges ----------
-test('autoBridges giữ built/connector khi tách đường qua nước', () => {
-  const r = road('w', 'primary', 12, [[-100, 0], [100, 0]], ['a', 'b'], { built: false, connector: true });
+// (vòng sửa 1: connector không còn bị tách — test này giờ chỉ kiểm `built` qua `...r`)
+test('autoBridges giữ built khi tách đường qua nước', () => {
+  const r = road('w', 'primary', 12, [[-100, 0], [100, 0]], ['a', 'b'], { built: false });
   const water = [{ rings: [[[-20, -50], [20, -50], [20, 50], [-20, 50]]] }];
   const out = autoBridges([r], water, []);
   assert.ok(out.length >= 2, 'phải tách thành nhiều đoạn');
   assert.ok(out.some(p => p.bridge));
-  for (const p of out) { assert.equal(p.built, false); assert.equal(p.connector, true); }
+  for (const p of out) assert.equal(p.built, false);
+});
+
+test('autoBridges: connector qua nước giữ nguyên một đoạn, layer 0', () => {
+  const r = road('cw', 'primary', 12, [[-100, 0], [100, 0]], ['a', 'b'], { connector: true, built: true });
+  const water = [{ rings: [[[-20, -50], [20, -50], [20, 50], [-20, 50]]] }];
+  const out = autoBridges([r], water, []);
+  assert.equal(out.length, 1);
+  assert.equal(out[0], r);
+  assert.ok(!out[0].layer);
+  assert.ok(!out[0].bridge);
+});
+
+// ---------- vòng sửa 1 ----------
+test('connector tầng 1 chạm node đầu cầu thật → cao độ đầu cầu không đổi (vẫn có dốc)', () => {
+  const mk = () => [
+    road('B', 'primary', 12, [[0, 0], [150, 0]], ['N', 'M'], { layer: 1, bridge: true }),
+    road('G', 'primary', 12, [[-100, 0], [0, 0]], ['g', 'N']),
+  ];
+  const base = buildRoads(mk(), [], AREA, []);
+  const con = road('C', 'primary', 12, [[0, 0], [0, 20]], ['N', 'k'], { connector: true, layer: 1, bridge: true });
+  const out = buildRoads([...mk(), con], [], AREA, []);
+  const yB = o => o.network.find(r => r.id === 'B').ys;
+  assert.equal(yB(out)[0], yB(base)[0]);
+  assert.deepEqual(yB(out), yB(base));
+  assert.ok(yB(base)[0] < 1, 'đầu cầu nối đất phải ở mặt đất');
+});
+
+test('đèn tín hiệu chỉ đếm nhánh đã xây: 1 đã xây + 2 chưa xây → không đèn; 3 đã xây → như cũ', () => {
+  const a = fixtureJunction();
+  a.roads[1].built = false; a.roads[2].built = false;
+  assert.equal(buildRoads(a.roads, [], AREA, [a.junctions[0]]).signals.length, 0);
+  const b = fixtureJunction();
+  for (const r of b.roads) r.built = true;
+  const sb = buildRoads(b.roads, [], AREA, [b.junctions[0]]).signals;
+  assert.equal(sb.map(s => `${s.x.toFixed(3)},${s.y.toFixed(3)},${s.yaw.toFixed(3)}`).join(';'), SNAP_JUNCTION.signals);
+  // nhánh ring cũng vậy
+  const c = fixtureJunction();
+  c.roads[1].built = false; c.roads[2].built = false;
+  assert.equal(buildRoads(c.roads, [], AREA, [{ ...c.junctions[0], ring: sq20(0, 0) }]).signals.length, 0);
+});
+
+test('giao lộ không ring, nhánh lẫn đã xây/chưa xây → màu nhánh đã xây hạng cao nhất, có quầng', () => {
+  const { roads, junctions } = fixtureJunction();
+  roads[0].built = false; // primary chưa xây → màu theo secondary (r2)
+  const out = buildRoads(roads, [], AREA, [junctions[0]]);
+  const pv = plateVerts(out.surface);
+  assert.ok(pv.length >= 4);
+  for (const i of pv) assert.equal(hexOf(out.surface, i), PALETTE.road.secondary);
+  // quầng đĩa giao lộ còn (không phải mọi nhánh chưa xây): có đỉnh quầng quanh tâm J
+  const g = out.glow.attributes.position.array;
+  let near0 = 0;
+  for (let i = 0; i < g.length / 3; i++) if (Math.hypot(g[i * 3], g[i * 3 + 2]) <= 17 + 1e-6 && Math.abs(g[i * 3 + 1] - (yJ + 0.03)) < 1e-4) near0++;
+  assert.equal(near0, 16);
+});
+
+test('cầu built:false → giữ hông + trụ, không network, không quầng, màu planned trên mặt', () => {
+  const r = road('bb', 'primary', 12, [[0, 0], [150, 0]], [null, null], { layer: 1, bridge: true, built: false, drivable: false });
+  const out = buildRoads([r], [], AREA, []);
+  assert.ok(out.sides && out.sides.attributes.position.count > 0, 'thiếu hông cầu');
+  assert.ok(out.piers.length > 0, 'thiếu trụ cầu');
+  assert.equal(out.network.length, 0);
+  assert.equal(out.glow, null);
+  assert.equal(out.traffic, null);
+  assert.equal(hexOf(out.surface, 0), PALETTE.road.planned);
 });
