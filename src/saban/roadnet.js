@@ -278,8 +278,29 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
   const lanesOf = e => lanesByEdge.get(e.id) || [];
 
   // ---- (4) ngã giao: mặt giao lộ không phủ lô, nước, hào
-  const moat = (dp.nuoc || []).map(poly => poly.map(r => r.map(p => [p[0], p[1]])));
-  const J = buildJunctions(nodes, edges, lanesByEdge, { lotPolys, waterPolys: [...waterPolys, ...moat] });
+  // Hào (dải hiện trạng `nuoc`) KHÔNG chặn mặt giao lộ mà bị cắt bỏ trong đó (spec §5.2 "Cắt bỏ trong mặt giao lộ"): đường
+  // ngang qua trục chính đi trên một mặt giao lộ liền (ảnh vệ tinh: hào bị đường ngang ngắt), không thành cầu vắt hào.
+  // Dải hào cũng vẽ ĐÈ lô sông bên dưới (§5.2) → trong dải, lô/nước không chặn mặt giao lộ: vật cản có đỉnh nằm trong hào
+  // được trừ phần hào (trục chính Sông Khoai: lô K-* ±18…26 nằm trong hào ±26).
+  let jLots = lotPolys, jWater = waterPolys;
+  if (dp.nuoc && dp.nuoc.length) {
+    const moatIdx = makeIndex(dp.nuoc);
+    const touches = ring => {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length], n = Math.max(1, Math.ceil(dist(a, b) / 5));
+        for (let k = 0; k < n; k++) if (moatIdx.hit(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n)) return true;
+      }
+      return false;
+    };
+    const freeOf = list => list.flatMap(rings => {
+      if (!touches(rings[0])) return [rings];
+      let res;
+      try { res = safeOp('difference', [rings.map(closed)], dp.nuoc); } catch { return [rings]; }
+      return res.map(poly => poly.map(r => r.slice(0, -1)));
+    });
+    jLots = freeOf(lotPolys); jWater = freeOf(waterPolys);
+  }
+  const J = buildJunctions(nodes, edges, lanesByEdge, { lotPolys: jLots, waterPolys: jWater });
   const junctions = J.junctions;
   stats.junctions = junctions.length;
   stats.skipped += J.stats.skipped || 0;
@@ -400,7 +421,7 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
       for (const it of itemsOf([poly], lawn ? { kind: 'lawn' } : { color: MEDIAN_PAVED })) (lawn ? result.greens : result.paved).push(it);
     }
   }
-  for (const it of itemsOf(dp.nuoc)) result.waters.push(it);
+  for (const it of itemsOf(minusJ(dp.nuoc || []))) result.waters.push(it);
   for (const it of itemsOf(minusJ(dp.co || []), { kind: 'lawn' })) result.greens.push(it);
 
   // ---- (6) đường OSM ngoài hành lang các tim

@@ -368,3 +368,24 @@ test('vỉa hè / dải phân cách của tim nhánh không phủ lên hào củ
   for (const it of [...net.paved, ...net.greens]) wet += mpArea(polygonClipping.intersection([it.rings.map(cl)], ...moat));
   assert.ok(wet < 1, `mặt lát / cỏ trên hào ${wet.toFixed(1)} m²`);
 });
+
+test('đường ngang cắt qua hào: mặt giao lộ một mảnh phủ qua hào, hào bị cắt trong mặt giao lộ, lòng đường không vắt qua hào', () => {
+  const d = trucChinh();
+  // nhánh tim 1 kéo qua trục xuống phía Nam (ngã tư), mép ±4 cả hai phía
+  d.nen.duong.features[1] = line([[0, -400], [0, 400]], { logioi: 20 });
+  d.nen.longDuong.push(line([[-4, -410], [-4, -37.5]]), line([[4, -410], [4, -37.5]]));
+  d.lots[4] = lot(-520, -90, -14, -48); d.lots.push(lot(14, -90, 520, -48));
+  const net = buildRoadNet(d);
+  assert.equal(net.junctions.length, 1);
+  const j = net.junctions[0];
+  assert.equal(j.rings.length, 1, 'mặt giao lộ một mảnh');
+  assert.ok(strictlyInside([0, 0], j.ring) && strictlyInside([0, 20], j.ring) && strictlyInside([0, -20], j.ring), 'mặt giao lộ phủ tim nhánh qua hào');
+  const cl = r => r.concat([r[0]]);
+  const moatArea = net.waters.reduce((s, w) => s + mpArea(polygonClipping.intersection([w.rings.map(cl)], [cl(j.ring)])), 0);
+  assert.ok(moatArea < 1, `hào còn trong mặt giao lộ ${moatArea.toFixed(1)} m²`);
+  // phần lòng đường nhánh còn vẽ (sau cắt lùi) không nằm trong hào |y| < 26
+  for (const r of net.roads.filter(r => !r.connector && Math.abs(r.pts[0][0] - r.pts.at(-1)[0]) < 1)) {
+    const L = Math.abs(r.pts.at(-1)[1] - r.pts[0][1]), dir = Math.sign(r.pts.at(-1)[1] - r.pts[0][1]);
+    for (let s = r.trimStart; s <= L - r.trimEnd; s += 1) assert.ok(Math.abs(r.pts[0][1] + dir * s) >= 26 - 1e-6, `${r.id} vẽ trên hào tại s=${s}`);
+  }
+});
