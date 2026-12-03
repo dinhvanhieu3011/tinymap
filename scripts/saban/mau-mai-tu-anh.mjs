@@ -23,7 +23,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stats = { cached: 0, fetched: 0, failed: 0 };
 
 /** Ô (z, x, y) → Buffer JPEG (đệm đĩa trước, mạng sau). null nếu lỗi. */
-async function tileBytes(z, x, y) {
+export async function tileBytes(z, x, y) {
   const f = path.join(CACHE, String(z), String(x), `${y}.jpg`);
   if (existsSync(f)) { stats.cached++; return fs.readFile(f); }
   await sleep(150);
@@ -39,7 +39,7 @@ async function tileBytes(z, x, y) {
 }
 
 /** Bộ giải mã JPEG trong Chromium (headless). decode(buf) → { w, h, rgb: Uint8Array (RGB) }. */
-async function makeDecoder() {
+export async function makeDecoder() {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   await page.setContent('<html><body></body></html>');
@@ -77,11 +77,11 @@ async function makeDecoder() {
     }, { tiles, cols, rows, ring, pts, T: TILE });
     return Buffer.from(b64, 'base64');
   };
-  return { decode, debugPng, close: () => browser.close() };
+  return { decode, debugPng, page, close: () => browser.close() };
 }
 
 /** Ô giữ chỗ "Map data not yet available" (xám đều): độ lệch chuẩn độ chói rất nhỏ. */
-function isPlaceholder({ rgb }) {
+export function isPlaceholder({ rgb }) {
   let s = 0, s2 = 0; const n = rgb.length / 3;
   for (let i = 0; i < rgb.length; i += 3) { const l = (rgb[i] + rgb[i + 1] + rgb[i + 2]) / 3; s += l; s2 += l * l; }
   return Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) < 6;
