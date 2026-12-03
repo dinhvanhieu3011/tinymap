@@ -116,6 +116,15 @@ test('fitTemplateGlb: rào bám ranh lô (mọi đỉnh ≤ 0,5 m tới ranh), c
   // cổng phía đường (cạnh y' = 0 sau xoay)
   const gl = [r.site.gate[0] - 500, r.site.gate[1] - 300], back = [gl[0] * Math.cos(-t) - gl[1] * Math.sin(-t), gl[0] * Math.sin(-t) + gl[1] * Math.cos(-t)];
   assert.ok(back[1] < 1, `cổng ở cạnh phía đường (y' = ${back[1].toFixed(2)})`);
+  // nền/sân dựng lại dùng vật liệu riêng màu trung tính đậm vừa (cỏ #6f9a4f, bê tông #9a9a96), không vân — mái trắng nổi lên
+  const matOf = name => nodeByName(out, name).getMesh().listPrimitives()[0].getMaterial();
+  const toSrgb = c => Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+  const hexOf = m => '#' + m.getBaseColorFactor().slice(0, 3).map(c => toSrgb(c).toString(16).padStart(2, '0')).join('');
+  assert.equal(matOf('ground').getName(), 'khop_lo_co');
+  assert.equal(hexOf(matOf('ground')), '#6f9a4f');
+  assert.equal(matOf('ground').getBaseColorTexture(), null);
+  assert.equal(matOf('paving').getName(), 'khop_lo_san_be_tong');
+  assert.equal(hexOf(matOf('paving')), '#9a9a96');
 });
 
 test('fitPlacement: nhà phụ thừa (ra ngoài lô) bị bỏ, không thu nhỏ; chỉ thu nhỏ đều khi lõi chính không lọt', async () => {

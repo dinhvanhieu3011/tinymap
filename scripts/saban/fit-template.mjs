@@ -177,6 +177,12 @@ function fenceGeom(pts, M) {
 
 const findMat = (doc, names) => { for (const n of names) { const m = doc.getRoot().listMaterials().find(x => x.getName() === n); if (m) return m; } return null; };
 const ensureMat = (doc, names, rgba) => findMat(doc, names) ?? doc.createMaterial(names[0]).setBaseColorFactor(rgba).setRoughnessFactor(1).setMetallicFactor(0);
+const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+/** '#rrggbb' (sRGB) → baseColorFactor glTF (tuyến tính). */
+export const hexToFactor = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => srgbToLinear(v / 255)).concat(1); };
+/** Vật liệu nền/sân do bước khớp lô sinh ra (tên riêng — không đụng vật liệu của mẫu). */
+export const SITE_MAT = { co: { name: 'khop_lo_co', hex: '#6f9a4f' }, san: { name: 'khop_lo_san_be_tong', hex: '#9a9a96' } };
+const siteMat = (doc, { name, hex }) => findMat(doc, [name]) ?? doc.createMaterial(name).setBaseColorFactor(hexToFactor(hex)).setRoughnessFactor(1).setMetallicFactor(0);
 
 /**
  * Khớp mẫu (GLB) vào lô.
@@ -229,12 +235,15 @@ export async function fitTemplateGlb(buf, lot, roads, opts = {}) {
     siteNode.addChild(n);
     return n;
   };
+  // nền + sân dựng lại là của TA (không phải lõi của chủ dự án): vật liệu riêng, màu trung tính đậm vừa — cỏ #6f9a4f, bê tông xám
+  // #9a9a96 (không vân) — để mái trắng của mẫu tách khỏi sân và ảnh vệ tinh xung quanh (vật liệu 'grass'/'concrete_road' của mẫu
+  // gần trắng: mái và sân lẫn vào nhau)
   if (!opts.noGround) {
-    const grass = ensureMat(doc, ['grass', 'soil'], [0.42, 0.6, 0.3, 1]);
+    const grass = siteMat(doc, SITE_MAT.co);
     mk('ground', [[flatGeom([rel([site.ground])], 0.05, Minv, 10), grass, 'ground']]).setExtras({ nguon: 'khop-lo-tu-dong', ghiChu: 'nền = lô co 0,5 m' });
   }
   if (site.paving.length) {
-    const conc = ensureMat(doc, ['concrete_road', 'paver_grey', 'concrete'], [0.72, 0.71, 0.68, 1]);
+    const conc = siteMat(doc, SITE_MAT.san);
     const polys = site.paving.map(poly => rel(poly.map(r => r.slice(0, -1))));
     mk('paving', [[flatGeom(polys, 0.1, Minv, 6), conc, 'paving']])?.setExtras({ nguon: 'khop-lo-tu-dong', ghiChu: 'sân quanh lõi trong lô + đường vào từ cổng' });
   }
