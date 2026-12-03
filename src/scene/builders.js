@@ -17,7 +17,7 @@ export const PALETTE = {
   tileRoofs: ['#b8432f', '#c4563a', '#a53c2c', '#c76a3e'],
   towers: ['#6f93b8', '#7ea7ae', '#5f7f9f', '#a3b8c8', '#8aa3b8', '#4f6f8f'],
   worshipWall: '#e9d3a3', worshipRoof: '#a8452e',
-  road: { motorway: '#3b3e46', trunk: '#3d4048', primary: '#40434b', secondary: '#43464e', tertiary: '#474a51', residential: '#4c4f55', default: '#4f5257', service: '#5a5c60', path: '#d9cdb1', footway: '#d6cab0', pedestrian: '#d8d0c0', deck: '#55585f', rail: '#5e5a56' },
+  road: { motorway: '#3b3e46', trunk: '#3d4048', primary: '#40434b', secondary: '#43464e', tertiary: '#474a51', residential: '#4c4f55', default: '#4f5257', service: '#5a5c60', path: '#d9cdb1', footway: '#d6cab0', pedestrian: '#d8d0c0', deck: '#55585f', rail: '#5e5a56', planned: '#8d8f93' },
   water: '#4d92d4',
   green: { park: '#9fcf78', wood: '#6ea85a', pitch: '#7fc06a', cemetery: '#a6b98c', farm: '#c9cf8a', sand: '#eadcae', wetland: '#8fbf98', plaza: '#ddd4c2' },
   barrier: '#cbc2b0', pier: '#9b9a96',
@@ -562,6 +562,29 @@ function crosswalk(acc, p0, p1, hw, y) {
   acc.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
+/**
+ * Mặt giao lộ theo một vòng đa giác (vòng ngoài, mở, CCW; vòng lỗ khóa có hai cạnh cầu trùng nhau).
+ * Bỏ điểm trùng liên tiếp; tam giác hóa hỏng/không ra tam giác -> bỏ vòng này.
+ */
+function junctionPlate(acc, ring, y, hex) {
+  if (!Array.isArray(ring)) return;
+  const pts = [];
+  for (const p of ring) {
+    if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+    const q = pts[pts.length - 1];
+    if (q && Math.abs(q[0] - p[0]) < 1e-9 && Math.abs(q[1] - p[1]) < 1e-9) continue;
+    pts.push(p);
+  }
+  while (pts.length > 1 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-9 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop();
+  if (pts.length < 3) return;
+  let tris;
+  try { tris = THREE.ShapeUtils.triangulateShape(pts.map(p => new THREE.Vector2(p[0], p[1])), []); } catch { return; }
+  if (!tris || !tris.length) return;
+  const base = acc.pos.length / 3;
+  for (const p of pts) { acc.pos.push(p[0], y, -p[1]); acc.road.push(0, 0, 1, 1 | 16); pushColor(acc.col, hex); }
+  for (const t of tris) acc.idx.push(base + t[0], base + t[1], base + t[2]);
+}
+
 export function buildRoads(roads, rails, areaRing, junctions = []) {
   // tầng của đường tại mỗi node -> để biết đầu cầu nối đất hay nối cầu
   const nodeLayers = new Map();
@@ -587,31 +610,42 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
   const jEnds = new Map();
 
   for (const r0 of sorted) {
+    // đoạn nối ẩn (sa bàn): không vẽ gì, chỉ cho xe chạy qua — cao độ phẳng như mặt đường
+    if (r0.connector === true) {
+      if (r0.drivable) {
+        const yc = (r0.path ? 0.035 : 0.05 + (RANK[r0.kind] || 3) * 0.0035) + 0.02;
+        network.push({ ...r0, ys: r0.pts.map(() => yc) });
+      }
+      continue;
+    }
     const r = r0.layer > 0 ? densify(r0) : r0;
+    const built = r.built !== false; // undefined = đã xây (trang OSM)
     const { ys, H } = elevationProfile(r, 6.5, nodeLayers);
     const rank = RANK[r.kind] || 3;
     const baseY = r.path ? 0.035 : 0.05 + rank * 0.0035;
     const y = ys.map(v => v + baseY + (v > 0 ? 0.6 : 0));
     const hw = r.width / 2;
-    const hex = r.path ? (PALETTE.road[r.kind] || PALETTE.road.path) : (H > 0 ? PALETTE.road.deck : PALETTE.road[r.kind] || PALETTE.road.default);
+    const hex = !built ? PALETTE.road.planned : r.path ? (PALETTE.road[r.kind] || PALETTE.road.path) : (H > 0 ? PALETTE.road.deck : PALETTE.road[r.kind] || PALETTE.road.default);
     const flags = r.path ? 4 : 0;
-    // đường quy hoạch: cắt lùi trước giao lộ (mặt giao lộ vẽ riêng), thêm vạch qua đường
+    // đường quy hoạch: cắt lùi trước giao lộ (mặt giao lộ vẽ riêng), thêm vạch qua đường (trừ đường chưa xây)
     const tS = r.trimStart || 0, tE = r.trimEnd || 0;
     let sp = r.pts, sy = y;
     if (tS || tE) {
       sp = trimPolyline(r.pts, tS, tE);
       sy = sp ? sp.map(() => y[0]) : null;
-      if (sp && tS) crosswalk(surf, sp[0], sp[1], hw, y[0] + 0.012);
-      if (sp && tE) crosswalk(surf, sp[sp.length - 1], sp[sp.length - 2], hw, y[0] + 0.012);
+      if (built && sp && tS) crosswalk(surf, sp[0], sp[1], hw, y[0] + 0.012);
+      if (built && sp && tE) crosswalk(surf, sp[sp.length - 1], sp[sp.length - 2], hw, y[0] + 0.012);
     }
     if (sp) ribbon(surf, sp, sy, hw, hex, flags, { discs: !r.path || hw > 1.2, noEndDisc: [tS > 0, tE > 0] });
     // ghi lại mép đầu đường đi vào giao lộ để dựng mặt giao lộ khít
     if (sp) {
-      const note = (node, p, q) => { if (node == null) return; if (!jEnds.has(node)) jEnds.set(node, []); jEnds.get(node).push({ p, q, hw, hex, rank }); };
+      const note = (node, p, q) => { if (node == null) return; if (!jEnds.has(node)) jEnds.set(node, []); jEnds.get(node).push({ p, q, hw, hex, rank, built }); };
       if (tS) note(r.nodes[0], sp[0], sp[1]);
       if (tE) note(r.nodes[r.nodes.length - 1], sp[sp.length - 1], sp[sp.length - 2]);
     }
     if (H > 0) bridgeSides(sides, r.pts, y, hw, piers, areaRing);
+    // đường chưa xây: không quầng sáng, không lớp giao thông, không xe
+    if (!built) continue;
 
     if (r.drivable && hw >= 2.4 && r.kind !== 'service') {
       if (sp) ribbon(glow, sp, sy.map(v => v + 0.03), hw + 7, '#ffffff', 0, {});
@@ -635,7 +669,21 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
     if (seenJ.has(j.id)) continue; seenJ.add(j.id);
     const ends = jEnds.get(j.id) || [];
     const yJ = 0.05 + 12.5 * 0.0035;
-    if (ends.length >= 2) {
+    // mọi nhánh vào giao lộ đều chưa xây -> mặt nhạt, không quầng sáng
+    const unbuilt = ends.length > 0 && ends.every(e => e.built === false);
+    const rings = j.rings && j.rings.length ? j.rings : j.ring ? [j.ring] : null;
+    if (rings) {
+      // sa bàn: mặt giao lộ là đa giác dựng sẵn (mỗi vòng một mặt), màu nhánh hạng cao nhất
+      let hex = PALETTE.road.secondary, best = -1;
+      for (const e of ends) if (e.built !== false && e.rank > best) { best = e.rank; hex = e.hex; }
+      if (unbuilt) hex = PALETTE.road.planned;
+      for (const ring of rings) junctionPlate(surf, ring, yJ, hex);
+      if (ends.length >= 3) for (const e of ends) {
+        if (e.hw < 5 || e.built === false) continue;
+        const L = Math.hypot(e.q[0] - e.p[0], e.q[1] - e.p[1]) || 1, u = [(e.q[0] - e.p[0]) / L, (e.q[1] - e.p[1]) / L];
+        jSignals.push({ x: e.p[0] + u[1] * (e.hw + 1), y: e.p[1] - u[0] * (e.hw + 1), yaw: Math.atan2(u[1], u[0]) });
+      }
+    } else if (ends.length >= 2) {
       // đa giác bao các góc mép đường tại chỗ cắt lùi (+ tâm) -> mặt giao lộ khít với các đầu đường
       const pts = [[j.x, j.y]];
       let hex = ends[0].hex, best = -1;
@@ -643,7 +691,8 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
         const L = Math.hypot(e.q[0] - e.p[0], e.q[1] - e.p[1]) || 1;
         const nx = -(e.q[1] - e.p[1]) / L, ny = (e.q[0] - e.p[0]) / L;
         pts.push([e.p[0] + nx * e.hw, e.p[1] + ny * e.hw], [e.p[0] - nx * e.hw, e.p[1] - ny * e.hw]);
-        if (e.rank > best) { best = e.rank; hex = e.hex; }
+        // màu nhánh hạng cao nhất trong các nhánh đã xây (trang OSM: mọi nhánh built undefined = đã xây)
+        if (e.rank > best && (e.built !== false || unbuilt)) { best = e.rank; hex = e.hex; }
       }
       const hull = convexHull(pts);
       const cx = hull.reduce((s, p) => s + p[0], 0) / hull.length, cy = hull.reduce((s, p) => s + p[1], 0) / hull.length;
@@ -652,19 +701,19 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
       for (const p of hull) { surf.pos.push(p[0], yJ, -p[1]); surf.road.push(0, 0, 1, 1 | 16); pushColor(surf.col, hex); }
       for (let k = 0; k < hull.length; k++) surf.idx.push(base, base + 1 + k, base + 1 + ((k + 1) % hull.length));
       if (ends.length >= 3) for (const e of ends) {
-        if (e.hw < 5) continue;
+        if (e.hw < 5 || e.built === false) continue;
         const L = Math.hypot(e.q[0] - e.p[0], e.q[1] - e.p[1]) || 1, u = [(e.q[0] - e.p[0]) / L, (e.q[1] - e.p[1]) / L];
         jSignals.push({ x: e.p[0] + u[1] * (e.hw + 1), y: e.p[1] - u[0] * (e.hw + 1), yaw: Math.atan2(u[1], u[0]) });
       }
-    } else disc(surf, [j.x, j.y], yJ, j.r, PALETTE.road.secondary, 1 | 16, 0);
-    disc(glow, [j.x, j.y], 0.05 + 12.5 * 0.0035 + 0.03, j.r + 7, '#ffffff', 0, 0);
+    } else disc(surf, [j.x, j.y], yJ, j.r, unbuilt ? PALETTE.road.planned : PALETTE.road.secondary, 1 | 16, 0);
+    if (!unbuilt) disc(glow, [j.x, j.y], 0.05 + 12.5 * 0.0035 + 0.03, j.r + 7, '#ffffff', 0, 0);
   }
 
   // giao lộ đường OSM: vạch qua đường trên từng nhánh, đèn tín hiệu ở giao lộ đường lớn
   const signals = jSignals;
   const arms = new Map();
   for (const r of roads) {
-    if (r.planned || r.layer || r.path || !r.drivable || r.width < 5) continue;
+    if (r.planned || r.connector === true || r.built === false || r.layer || r.path || !r.drivable || r.width < 5) continue;
     r.nodes.forEach((nd, i) => {
       if (nd == null) return;
       if (!arms.has(nd)) arms.set(nd, []);
