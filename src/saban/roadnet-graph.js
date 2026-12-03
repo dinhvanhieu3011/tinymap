@@ -183,11 +183,19 @@ function splitLines(lines) {
 }
 
 // ---------------------------------------------------------------- (3) gộp nút
+/**
+ * Ngưỡng gộp nút theo lộ giới lớn nhất đi vào: max(nodeMin, 0,6 × lg) nhưng không quá nodeMax. Gộp kéo đầu cạnh về tâm
+ * cụm — trục 103 m cho ngưỡng 62 m sẽ nuốt ba đường song song cắt trục cách nhau 45 m (Sông Khoai: tim 1/2, ĐT 338, tim 3/6)
+ * và kéo lệch cả cạnh dài 900 m tới 46–58 m khỏi tim thô (lòng đường rơi xuống kênh). nodeMax = khoảng cách tối thiểu giữa
+ * hai ngã giao (spec §8, 25 m): nút gần hơn vẫn gộp, xa hơn là ngã giao riêng.
+ */
+const mergeThr = (o, lg) => Math.max(o.nodeMin, Math.min(o.nodeMax, 0.6 * (lg || 0)));
+
 function mergeNodes(g, o, stats) {
   const { nodes, edges } = g, n = nodes.length;
   const deg = new Array(n).fill(0), lg = new Array(n).fill(0);
   for (const e of edges) for (const k of [e.a, e.b]) { deg[k]++; lg[k] = Math.max(lg[k], e.logioi || 0); }
-  const thr = lg.map(v => Math.max(o.nodeMin, 0.6 * v));
+  const thr = lg.map(v => mergeThr(o, v));
   const parent = nodes.map((_, i) => i);
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
@@ -277,7 +285,25 @@ function closeGaps(g, o, stats) {
       }
       if (!best || pr.d < best.pr.d) best = { e, pr };
     }
-    if (!best) continue;
+    if (!best) {
+      // không tim nào trong nón hướng: đầu hở sát một nút bậc ≥ 3 (≤ hubGap, lệch hướng ≤ hubAngle) → nối thẳng vào nút đó.
+      // Tim quy hoạch hay dừng vài chục mét trước ngã giao mà nó thuộc về và uốn chéo vào (Sông Khoai: tim 1 dừng 26 m trước
+      // ngã tim 5/13, lệch 46°).
+      const cosHub = Math.cos((o.hubAngle * Math.PI) / 180);
+      let hb = null;
+      for (let h = 0; h < nodes.length; h++) {
+        if (h === k || degOf(h) < 3 || own.a === h || own.b === h) continue;
+        const d = dist(nodes[h], P);
+        if (d > o.hubGap || d < 1e-6) continue;
+        if (((nodes[h][0] - P[0]) * dir[0] + (nodes[h][1] - P[1]) * dir[1]) / d < cosHub) continue;
+        if (!hb || d < hb.d) hb = { h, d };
+      }
+      if (hb) {
+        edges.push({ tim: own.tim, logioi: own.logioi, a: k, b: hb.h, pts: [[P[0], P[1]], nodes[hb.h].slice()] });
+        stats.gapsClosed++;
+      }
+      continue;
+    }
     const { e, pr } = best;
     // điểm chiếu nằm trong ngưỡng gộp nút của một nút bậc ≥ 3 sẵn có → bám vào nút đó, không tạo nút giao sát bên
     let hub = null;
@@ -286,7 +312,7 @@ function closeGaps(g, o, stats) {
       let lg = 0;
       for (const x of edges) if (x.a === h || x.b === h) lg = Math.max(lg, x.logioi || 0);
       const d = dist(nodes[h], pr.q);
-      if (d < Math.max(o.nodeMin, 0.6 * lg) && (!hub || d < hub.d)) hub = { h, d };
+      if (d < mergeThr(o, lg) && (!hub || d < hub.d)) hub = { h, d };
     }
     let target;
     if (hub) target = hub.h;
@@ -309,11 +335,12 @@ function closeGaps(g, o, stats) {
 // ---------------------------------------------------------------- vào/ra
 /**
  * @param {{ tim:number, pts:number[][], logioi:number|null }[]} lines
- * @param {{ areaRing?:number[][], mergeDist?:number, mergeLen?:number, nodeMin?:number, gapMax?:number, gapAngle?:number, edgeMargin?:number }} [opts]
+ * @param {{ areaRing?:number[][], mergeDist?:number, mergeLen?:number, nodeMin?:number, nodeMax?:number, gapMax?:number,
+ *   gapAngle?:number, hubGap?:number, hubAngle?:number, edgeMargin?:number }} [opts]
  * @returns {{ nodes: Map<string, Node>, edges: Edge[], stats: { merged:number, nodesMerged:number, gapsClosed:number } }}
  */
 export function cleanNetwork(lines, opts = {}) {
-  const o = { areaRing: null, mergeDist: 8, mergeLen: 20, nodeMin: 12, gapMax: 60, gapAngle: 35, edgeMargin: 30, ...opts };
+  const o = { areaRing: null, mergeDist: 8, mergeLen: 20, nodeMin: 12, nodeMax: 25, gapMax: 60, gapAngle: 35, hubGap: 30, hubAngle: 60, edgeMargin: 30, ...opts };
   const stats = { merged: 0, nodesMerged: 0, gapsClosed: 0 };
   const merged = mergeParallel(lines, o, stats);
   let g = splitLines(merged);

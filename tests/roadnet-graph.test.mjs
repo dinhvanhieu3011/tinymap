@@ -130,3 +130,47 @@ test('vòng kín không biến mất: hình vuông 100 m giữ lại cạnh a ==
   const total = net.edges.reduce((s, e) => s + e.pts.reduce((l, p, i) => l + (i ? Math.hypot(p[0] - e.pts[i - 1][0], p[1] - e.pts[i - 1][1]) : 0), 0), 0);
   assert.ok(Math.abs(total - 400) < 1e-6, `tổng dài ${total}`);
 });
+
+test('gộp nút không quá nodeMax (25 m): ba tim song song cắt trục 103 m cách nhau 45 m → ba ngã giao, cạnh không bị kéo lệch', () => {
+  // trục lộ giới 103 (ngưỡng cũ 0,6 × 103 = 62 m nuốt cả ba nút và kéo đầu cạnh dài tới 45 m khỏi tim thô — Sông Khoai tim 1/2/3/6)
+  const lines = [
+    { tim: 0, pts: [[-400, 0], [400, 0]], logioi: 103 },
+    { tim: 1, pts: [[-45, -500], [-45, 500]], logioi: 60 },
+    { tim: 2, pts: [[0, -500], [0, 500]], logioi: null },
+    { tim: 3, pts: [[45, -500], [45, 500]], logioi: 7 },
+  ];
+  const net = cleanNetwork(lines);
+  const h = hubs(net);
+  assert.equal(h.length, 3, JSON.stringify(h));
+  for (const x of [-45, 0, 45]) assert.ok(h.some(n => Math.abs(n.x - x) < 1e-6 && Math.abs(n.y) < 1e-6), `nút tại x=${x}`);
+  // mọi điểm cạnh nằm trên tim thô của nó
+  for (const e of net.edges) {
+    const raw = lines[e.tim].pts;
+    for (const p of e.pts) {
+      const d = Math.abs(raw[0][0] === raw[1][0] ? p[0] - raw[0][0] : p[1] - raw[0][1]);
+      assert.ok(d < 1e-6, `cạnh ${e.id} tim ${e.tim} lệch ${d} m`);
+    }
+  }
+  // ngưỡng cũ (nodeMax rất lớn) → gộp làm một nút, cạnh bị kéo lệch: đối chứng cho thấy test bắt được lỗi
+  assert.equal(hubs(cleanNetwork(lines, { nodeMax: Infinity })).length, 1);
+});
+
+
+test('đầu hở chĩa chéo ≤ 60° tới nút bậc ≥ 3 cách ≤ 30 m (không tim nào trong nón 35°) → nối thẳng vào nút', () => {
+  // ngã ba mở về Tây tại (0,0); tim 2 từ Bắc xuống dừng ở (-20,20): điểm gần nhất trên mọi tim hoặc vuông góc (tim dọc
+  // x = 0) hoặc là chính nút (lệch 37° > 35°) → luật nón không nối; nút cách 28 m → nối vào nút (như tim 1 Sông Khoai)
+  const T = [
+    { tim: 0, pts: [[0, 0], [300, 0]], logioi: 20 },
+    { tim: 1, pts: [[0, -300], [0, 300]], logioi: 20 },
+  ];
+  const lines = [...T, { tim: 2, pts: [[-60, 300], [-20, 20]], logioi: 20 }];
+  const net = cleanNetwork(lines);
+  assert.equal(net.stats.gapsClosed, 1);
+  const hub = [...net.nodes.values()].find(n => Math.hypot(n.x, n.y) < 1e-6);
+  assert.equal(deg(net).get(hub.id), 4, 'nút (0,0) nhận thêm nhánh tim 2');
+  assert.equal(hubs(net).length, 1);
+  // tắt (hubGap 0) → đầu hở để nguyên
+  assert.equal(cleanNetwork(lines, { hubGap: 0 }).stats.gapsClosed, 0);
+  // nút xa hơn hubGap (42 m) → không nối
+  assert.equal(cleanNetwork([...T, { tim: 2, pts: [[-30, 300], [-30, 30]], logioi: 20 }]).stats.gapsClosed, 0);
+});
