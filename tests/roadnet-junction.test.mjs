@@ -213,6 +213,187 @@ test('lô nằm trọn trong nút (đảo) → lỗ nối vào vòng ngoài bằ
     assert.notEqual(pointInPolygon(x, y, [j.ring]), pointInPolygon(x, y, isl), `${x},${y}`);
 });
 
+// ---------------------------------------------------------------- sửa vòng 1
+const segD = (p, a, b) => {
+  const vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy;
+  const t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2)) : 0;
+  return Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
+};
+const ringD = (p, ring) => Math.min(...ring.map((a, i) => segD(p, a, ring[(i + 1) % ring.length])));
+const coveredBy = (p, rings, tol = 0.05) => rings.some(r => pointInPolygon(p[0], p[1], [r]) || ringD(p, r) <= tol);
+
+/** Điểm mặt cắt đầu lòng đường (chỗ cắt lùi) của mọi lòng mọi nhánh tại nút (nhánh thẳng, điểm đầu ở nút). */
+function laneHeadPts(nodeId, edges, lanes, cut) {
+  const out = [];
+  for (const e of edges) for (const end of ['a', 'b']) {
+    if (e[end] !== nodeId) continue;
+    const pts = end === 'a' ? e.pts : e.pts.slice().reverse();
+    const L = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]), d = [(pts[1][0] - pts[0][0]) / L, (pts[1][1] - pts[0][1]) / L], n = [-d[1], d[0]];
+    const s = end === 'a' ? cut.get(e.id).start : cut.get(e.id).end;
+    for (const l of lanes.get(e.id) || []) {
+      const o = end === 'a' ? l.lech : -l.lech;
+      for (const t of [-0.9, -0.5, 0, 0.5, 0.9]) {
+        const w = o + t * l.rong / 2;
+        out.push({ tag: `${e.id}:${end}:${l.lech}:${t}`, p: [pts[0][0] + d[0] * s + n[0] * w, pts[0][1] + d[1] * s + n[1] * w] });
+      }
+    }
+  }
+  return out;
+}
+function checkRings(j, { water = [], lots = [], heads = [] }, seed = 11) {
+  assert.equal(j.ring, j.rings[0]);
+  for (const r of j.rings) {
+    assert.ok(r.length >= 3 && ringArea(r) > 0, 'CCW ≥ 3 điểm');
+    const a = r[0], b = r[r.length - 1];
+    assert.ok(a[0] !== b[0] || a[1] !== b[1], 'vòng mở');
+  }
+  j.rings.forEach((r, i) => {
+    for (const [x, y] of samplesIn(r, 200, seed + i)) {
+      assert.ok(!inAny(x, y, water), `vòng ${i}: ${x},${y} trong nước`);
+      assert.ok(!inAny(x, y, lots), `vòng ${i}: ${x},${y} trong lô`);
+      j.rings.forEach((q, k) => { if (k !== i) assert.ok(!pointInPolygon(x, y, [q]) || ringD([x, y], q) < 1e-6, `vòng ${i} chồng vòng ${k} tại ${x},${y}`); });
+    }
+  });
+  for (const { tag, p } of heads) assert.ok(coveredBy(p, j.rings), `đầu lòng ${tag} (${p}) không giáp vòng nào`);
+}
+
+test('kênh 8 m chạy qua nút ngã tư → cả hai bên kênh đều có mặt giao lộ, đầu mọi lòng đường giáp một vòng', () => {
+  const nodes = nodeMap([['n0', 0, 0], ['n1', 200, 0], ['n2', 0, 200], ['n3', -200, 0], ['n4', 0, -200]]);
+  const edges = [
+    { id: 'e0', tim: 0, a: 'n0', b: 'n1', pts: [[0, 0], [200, 0]], logioi: 30 },
+    { id: 'e1', tim: 1, a: 'n0', b: 'n2', pts: [[0, 0], [0, 200]], logioi: 40 },
+    { id: 'e2', tim: 0, a: 'n3', b: 'n0', pts: [[-200, 0], [0, 0]], logioi: 30 },
+    { id: 'e3', tim: 1, a: 'n4', b: 'n0', pts: [[0, -200], [0, 0]], logioi: 40 },
+  ];
+  const two = id => [{ edge: id, lech: -11, rong: 10 }, { edge: id, lech: 11, rong: 10 }];
+  const lanes = new Map([['e0', [{ edge: 'e0', lech: 0, rong: 18 }]], ['e2', [{ edge: 'e2', lech: 0, rong: 18 }]], ['e1', two('e1')], ['e3', two('e3')]]);
+  const water = [rect(-4, -300, 4, 300)];
+  const res = buildJunctions(nodes, edges, lanes, { lotPolys: [], waterPolys: water });
+  assert.equal(res.junctions.length, 1);
+  const j = res.junctions[0];
+  assert.equal(j.rings.length, 2, `số vòng ${j.rings.length}`);
+  assert.ok(j.rings.some(r => pointInPolygon(10, 0, [r])), 'bên Đông');
+  assert.ok(j.rings.some(r => pointInPolygon(-10, 0, [r])), 'bên Tây');
+  checkRings(j, { water, heads: laneHeadPts('n0', edges, lanes, res.cut) });
+});
+
+test('hào giữa trục chính (lòng ±32, nước |y| ≤ 26), nhánh Bắc và Nam → hai vòng, đầu nhánh phụ cắt 37 m giáp vòng', () => {
+  const nodes = nodeMap([['n0', 0, 0], ['n1', 300, 0], ['n2', -300, 0], ['n3', 0, 300], ['n4', 0, -300]]);
+  const edges = [
+    { id: 'e0', tim: 0, a: 'n0', b: 'n1', pts: [[0, 0], [300, 0]], logioi: 103 },
+    { id: 'e1', tim: 0, a: 'n2', b: 'n0', pts: [[-300, 0], [0, 0]], logioi: 103 },
+    { id: 'e2', tim: 1, a: 'n0', b: 'n3', pts: [[0, 0], [0, 300]], logioi: 16 },
+    { id: 'e3', tim: 2, a: 'n4', b: 'n0', pts: [[0, -300], [0, 0]], logioi: 16 },
+  ];
+  const two = id => [{ edge: id, lech: -32, rong: 10.5 }, { edge: id, lech: 32, rong: 10.5 }];
+  const lanes = new Map([['e0', two('e0')], ['e1', two('e1')], ['e2', [{ edge: 'e2', lech: 0, rong: 10 }]], ['e3', [{ edge: 'e3', lech: 0, rong: 10 }]]]);
+  const water = [rect(-400, -26, 400, 26)];
+  const res = buildJunctions(nodes, edges, lanes, { lotPolys: [], waterPolys: water });
+  assert.equal(res.junctions.length, 1);
+  const j = res.junctions[0];
+  assert.equal(j.rings.length, 2, `số vòng ${j.rings.length}`);
+  assert.ok(j.rings.some(r => pointInPolygon(0, 32, [r])), 'phía Bắc');
+  assert.ok(j.rings.some(r => pointInPolygon(0, -32, [r])), 'phía Nam');
+  const sN = res.cut.get('e2').start, sS = res.cut.get('e3').end;
+  assert.ok(sN >= 37 && sS >= 37, `cắt nhánh phụ ${sN} ${sS}`);
+  checkRings(j, { water, heads: laneHeadPts('n0', edges, lanes, res.cut) });
+});
+
+test('ngã ba không lô → mặt giao lộ chỉ phủ đầu lòng đường, không phình nửa đĩa bên kia trục', () => {
+  const nodes = nodeMap([['n0', 0, 0], ['n1', 300, 0], ['n2', -300, 0], ['n3', 0, 300]]);
+  const edges = [
+    { id: 'e0', tim: 0, a: 'n0', b: 'n1', pts: [[0, 0], [300, 0]], logioi: 42 },
+    { id: 'e1', tim: 0, a: 'n2', b: 'n0', pts: [[-300, 0], [-150, 0], [0, 0]], logioi: 42 },
+    { id: 'e2', tim: 1, a: 'n0', b: 'n3', pts: [[0, 0], [0, 300]], logioi: 16 },
+  ];
+  const two = id => [{ edge: id, lech: -12.75, rong: 10.5 }, { edge: id, lech: 12.75, rong: 10.5 }];
+  const lanes = new Map([['e0', two('e0')], ['e1', two('e1')], ['e2', [{ edge: 'e2', lech: 0, rong: 10 }]]]);
+  const res = buildJunctions(nodes, edges, lanes, { lotPolys: [], waterPolys: [] });
+  const j = res.junctions[0];
+  assert.equal(j.rings.length, 1);
+  const cE = res.cut.get('e0').start, cW = res.cut.get('e1').end, cS = res.cut.get('e2').start;
+  // không điểm nào xa hơn lề nới (≤ 0,85 m) ngoài mép ngoài lòng trục (y = −18) hay ngoài các mặt cắt
+  for (const [x, y] of j.ring) {
+    assert.ok(y >= -18 - 0.85, `đỉnh ${x},${y} quá mép Nam trục`);
+    assert.ok(y <= cS + 1e-6 && x <= cE + 1e-6 && x >= -cW - 1e-6, `đỉnh ${x},${y} ngoài mặt cắt`);
+  }
+  // diện tích ≈ hợp dải lòng đường gần nút: hình chữ nhật (cW + cE) × 36 (trục) + phần nhánh phụ 18…cS, cộng lề
+  const core = (cW + cE) * 36 + Math.max(0, cS - 18) * 10;
+  const A = ringArea(j.ring);
+  assert.ok(A >= core - 1 && A <= core + 0.85 * 2 * (cW + cE + 36) + 1, `diện tích ${A} so với ${core}`);
+  assert.ok(A < 601.7 * 0.8, `diện tích ${A}`);
+  checkRings(j, { heads: laneHeadPts('n0', edges, lanes, res.cut) });
+});
+
+test('cạnh 0 lòng (hào, logioi 103) gắn vào nút không làm phình r', () => {
+  const { nodes, edges, lanes, lots } = ngaTu();
+  nodes.set('n5', { id: 'n5', x: 150, y: 150 });
+  const moat = { id: 'eh', tim: 9, a: 'n0', b: 'n5', pts: [[0, 0], [150, 150]], logioi: 103 };
+  const lanes2 = new Map(lanes); lanes2.set('eh', []);
+  const res = buildJunctions(nodes, [...edges, moat], lanes2, { lotPolys: lots, waterPolys: [] });
+  assert.equal(res.junctions.length, 1);
+  near(res.junctions[0].r, 25, 1e-9, 'r');
+  assert.deepEqual(res.cut.get('eh'), { start: 0, end: 0 });
+  for (const e of edges) { const c = res.cut.get(e.id); near(e.a === 'n0' ? c.start : c.end, 9, 0.01, e.id); }
+});
+
+test('cạnh dài 0 tại nút không tính bậc, không cắt mặt giao lộ, không đoạn nối', () => {
+  const { nodes, edges, lanes, lots } = ngaTu();
+  nodes.set('n5', { id: 'n5', x: 0, y: 0 });
+  const z = { id: 'ez', tim: 9, a: 'n0', b: 'n5', pts: [[0, 0], [0, 0]], logioi: 200 };
+  const lanes2 = new Map(lanes); lanes2.set('ez', [{ edge: 'ez', lech: 0, rong: 18 }]);
+  const base = buildJunctions(nodes, edges, lanes, { lotPolys: lots, waterPolys: [] });
+  let res;
+  assert.doesNotThrow(() => { res = buildJunctions(nodes, [...edges, z], lanes2, { lotPolys: lots, waterPolys: [] }); });
+  assert.equal(res.junctions.length, 1);
+  near(res.junctions[0].r, base.junctions[0].r, 1e-9, 'r');
+  near(ringArea(res.junctions[0].ring), ringArea(base.junctions[0].ring), 1e-6, 'diện tích');
+  assert.deepEqual(res.cut.get('ez'), { start: 0, end: 0 });
+  assert.ok(!connectors(res.junctions[0], [...edges, z], lanes2).some(c => c.laneRef.edge === 'ez'));
+  // nút bậc 2 + cạnh dài 0 → vẫn không có mặt giao lộ
+  const two = buildJunctions(nodes, [edges[0], edges[1], z], lanes2, { lotPolys: [], waterPolys: [] });
+  assert.equal(two.junctions.length, 0);
+});
+
+test('cạnh vòng (a === b) tính hai lần; connectors có cả L:0:a và L:0:b', () => {
+  const nodes = nodeMap([['n0', 0, 0], ['n1', 200, 0], ['n2', 0, 200]]);
+  const edges = [
+    { id: 'e0', tim: 0, a: 'n0', b: 'n1', pts: [[0, 0], [200, 0]], logioi: 20 },
+    { id: 'e1', tim: 1, a: 'n0', b: 'n2', pts: [[0, 0], [0, 200]], logioi: 20 },
+    { id: 'L', tim: 2, a: 'n0', b: 'n0', pts: [[0, 0], [-100, 0], [-100, -100], [0, -100], [0, 0]], logioi: 20 },
+  ];
+  const lanes = lanesOf(edges, e => [{ edge: e.id, lech: 0, rong: 8 }]);
+  let res;
+  assert.doesNotThrow(() => { res = buildJunctions(nodes, edges, lanes, { lotPolys: [], waterPolys: [] }); });
+  assert.equal(res.junctions.length, 1);
+  const c = res.cut.get('L');
+  assert.ok(c.start > 0 && c.end > 0, JSON.stringify(c));
+  const ids = connectors(res.junctions[0], edges, lanes).map(x => x.nodes[0]);
+  assert.ok(ids.includes('L:0:a') && ids.includes('L:0:b'), ids.join());
+});
+
+test('stats.saturated đếm nhánh cắt lùi chạm r; connectors lọc lòng rong ≤ 0 như buildJunctions (giữ chỉ số gốc)', () => {
+  const { nodes, edges, lanes, lots } = ngaTu();
+  const res = buildJunctions(nodes, edges, lanes, { lotPolys: lots, waterPolys: [] });
+  assert.equal(res.stats.saturated, 0);
+  // hai tim song song sát nhau cùng vào nút → cắt lùi chạm r
+  const nodesP = nodeMap([['n0', 0, 0], ['n1', 200, 0], ['n2', 200, 3], ['n3', -200, 0]]);
+  const edgesP = [
+    { id: 'p0', tim: 0, a: 'n0', b: 'n1', pts: [[0, 0], [200, 0]], logioi: 20 },
+    { id: 'p1', tim: 1, a: 'n0', b: 'n2', pts: [[0, 0], [200, 3]], logioi: 20 },
+    { id: 'p2', tim: 2, a: 'n3', b: 'n0', pts: [[-200, 0], [0, 0]], logioi: 20 },
+  ];
+  const rP = buildJunctions(nodesP, edgesP, lanesOf(edgesP, e => [{ edge: e.id, lech: 0, rong: 10 }]), {});
+  assert.equal(rP.stats.saturated, 2);
+  // lòng rong 0 ở chỉ số 0 → không có đoạn nối; lòng chỉ số 1 giữ laneIndex 1
+  const lanes2 = new Map(lanes);
+  lanes2.set('e0', [{ edge: 'e0', lech: 0, rong: 0 }, { edge: 'e0', lech: 0, rong: 18 }]);
+  const r2 = buildJunctions(nodes, edges, lanes2, { lotPolys: lots, waterPolys: [] });
+  const cs = connectors(r2.junctions[0], edges, lanes2).filter(c => c.laneRef.edge === 'e0');
+  assert.equal(cs.length, 1);
+  assert.equal(cs[0].nodes[0], 'e0:1:a');
+});
+
 test('cạnh 0 lòng (hào) không tính bậc; cut có mục cho mọi cạnh', () => {
   const nodes = nodeMap([['n0', 0, 0], ['n1', 200, 0], ['n2', -200, 0], ['n3', 0, 200]]);
   const edges = [

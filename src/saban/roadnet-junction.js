@@ -1,11 +1,13 @@
 // Ngã giao (spec §6.3) — module THUẦN (không THREE/DOM/fs), toạ độ mét cục bộ (x Đông, y Bắc).
 //
-// Mỗi nút bậc ≥ 3 (đếm cạnh có ≥ 1 lòng đường; cạnh vòng a === b tính hai lần) → MỘT đa giác mặt giao lộ:
-//   ring = thành phần chứa tâm nút của
-//          [ (đĩa r ∩ nửa mặt phẳng phía nút tại chỗ cắt lùi của từng nhánh) ∪ (khúc lòng đường bị cắt lùi) ]
-//          − (lô ∪ nước) − (mặt giao lộ đã dựng trước đó)
+// Mỗi nút bậc ≥ 3 (đếm cạnh có ≥ 1 lòng đường và dài > 0; cạnh vòng a === b tính hai lần) → mặt giao lộ:
+//   mặt = [ (đĩa r ∩ nửa mặt phẳng phía nút tại chỗ cắt lùi của từng nhánh ∩ bao lồi đầu lòng đường nới HULL_MARGIN)
+//           ∪ (khúc lòng đường bị cắt lùi) ] − (lô ∪ nước) − (mặt giao lộ đã dựng trước đó)
+//   rings = mọi thành phần liên thông của mặt chứa tâm nút hoặc đầu một lòng đường (kênh/hào chia đôi nút → nhiều vòng);
+//   ring = rings[0] (thành phần chứa tâm, không có thì lớn nhất).
 //   → góc bo theo ranh lô; khúc lòng đường bị cắt (0…cut) được hợp lại nên đầu đường đã cắt lùi luôn khít mép đa giác
-//   (không hở), còn phần lòng đường sau chỗ cắt nằm ngoài nửa mặt phẳng (không chồng).
+//   (không hở), còn phần lòng đường sau chỗ cắt nằm ngoài nửa mặt phẳng (không chồng); bao lồi đầu lòng đường chặn
+//   nền trống phía không có lô (ngã ba không lô không thành nửa đĩa nhựa). r chỉ tính theo nhánh có lòng đường.
 // Cắt lùi một nhánh = khoảng dọc tim nhỏ nhất mà mọi lòng đường của nhánh đã ra khỏi mọi lòng đường của nhánh khác
 // (lấy mẫu 1 m rồi chia đôi; khoảng cách mặt cắt lòng đường tới đường lệch `offsetLine` của lòng kia > rong/2),
 // tối thiểu 3 m, tối đa r; cạnh ngắn: tổng cắt hai đầu không vượt chiều dài cạnh.
@@ -17,7 +19,7 @@ import { pointInPolygon, pointInRing, ringArea, cleanRing } from '../geo.js';
 /** @typedef {{ id:string, x:number, y:number }} Node */
 /** @typedef {{ id:string, tim:number, a:string, b:string, pts:number[][], logioi:number|null }} Edge */
 /** @typedef {{ edge:string, lech:number, rong:number, mep?:boolean, support?:number }} Lane */
-/** @typedef {{ id:string, x:number, y:number, r:number, ring:number[][] }} Junction */
+/** @typedef {{ id:string, x:number, y:number, r:number, ring:number[][], rings:number[][][] }} Junction */
 /**
  * @typedef {{ pts:number[][], nodes:[string,string], width:number, oneway:false, drivable:true, connector:true,
  *   laneRef:{ edge:string, laneIndex:number } }} Connector
@@ -30,6 +32,7 @@ const MIN_CUT = 3;        // cắt lùi tối thiểu (m)
 const DEF_LOGIOI = 20;    // lộ giới mặc định khi thiếu (m)
 const PAD = 10;           // r = nửa lộ giới lớn nhất + PAD
 const MIN_AREA = 1;       // mặt giao lộ nhỏ hơn (m²) coi là suy biến
+const HULL_MARGIN = 0.75; // nới bao lồi đầu lòng đường (m); đỉnh bát giác nới xa tối đa HULL_MARGIN / cos(π/8) ≈ 0,81 m
 
 const mm = v => Math.round(v * 1000) / 1000;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -147,6 +150,18 @@ function bridgeHoles(outer, holes) {
 }
 
 // ---------------------------------------------------------------- dựng ngã giao
+/** Cạnh dùng được: ≥ 2 điểm và dài > 1 mm (cạnh dài 0 không tính bậc, không cắt mặt giao lộ, không đoạn nối). */
+const okPts = e => Array.isArray(e.pts) && e.pts.length >= 2 && cumOf(e.pts).at(-1) > 1e-3;
+
+/** Lòng đường hợp lệ của cạnh (lech hữu hạn, rong > 0) kèm chỉ số GỐC trong `lanesByEdge.get(e.id)`. */
+function validLanes(lanesByEdge, e) {
+  const l = lanesByEdge && lanesByEdge.get(e.id);
+  if (!Array.isArray(l)) return [];
+  const out = [];
+  l.forEach((lane, i) => { if (lane && Number.isFinite(lane.lech) && Number.isFinite(lane.rong) && lane.rong > 0) out.push({ lane, i }); });
+  return out;
+}
+
 const bboxOf = ring => {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of ring) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -157,26 +172,25 @@ const bboxOf = ring => {
  * Mặt giao lộ, cắt lùi và thống kê cho mọi nút bậc ≥ 3.
  * @param {Map<string, Node>} nodes
  * @param {Edge[]} edges
- * @param {Map<string, Lane[]>} lanesByEdge lòng đường mỗi cạnh (có thể rỗng — hào: không cắt lùi, không tính bậc;
- *   `logioi` > 0 của cạnh đó vẫn góp vào bán kính r)
+ * @param {Map<string, Lane[]>} lanesByEdge lòng đường mỗi cạnh (có thể rỗng — hào: không cắt lùi, không tính bậc,
+ *   không góp vào bán kính r, không cắt mặt giao lộ; cạnh dài 0 cũng vậy)
  * @param {{ lotPolys?: number[][][][], waterPolys?: number[][][][] }} [ctx] lô và mặt nước (mét cục bộ), mỗi đa giác =
  *   [vòng ngoài, ...lỗ] (vòng mở hoặc khép). Lô ∪ nước là vật cản: mặt giao lộ không phủ lên.
  * @returns {{ junctions: Junction[], cut: Map<string, { start:number, end:number }>,
- *   stats: { skipped:number, dropped:number, failedOps:number, junctions:number } }}
+ *   stats: { skipped:number, dropped:number, failedOps:number, saturated:number, junctions:number } }}
  *   `cut` có mục cho MỌI cạnh: `start`/`end` = khoảng cắt lùi (m dọc tim) ở đầu `a`/`b`, 0 nếu nút không có mặt giao lộ.
- *   `ring` = vòng ngoài CCW, mở (không lặp điểm đầu), ≥ 3 điểm; lỗ (lô nằm trọn trong nút) đã nối vào vòng bằng cầu.
+ *   `rings` = một vòng mỗi thành phần liên thông của mặt giao lộ chứa tâm nút hoặc đầu (chỗ cắt lùi) một lòng đường;
+ *   `ring` = `rings[0]` (chứa tâm nút, không có thì lớn nhất). Mỗi vòng: vòng ngoài CCW, mở (không lặp điểm đầu),
+ *   ≥ 3 điểm; lỗ (lô nằm trọn trong nút) đã nối vào vòng bằng cầu (không nối được → bỏ thành phần đó).
  *   `stats.skipped` = `dropped` (nút suy biến bị bỏ, cắt lùi về 0) + `failedOps` (phép đa giác lỗi số học phải lùi về
- *   cách dự phòng). Không bao giờ ném.
+ *   cách dự phòng, hoặc thành phần bị bỏ vì không nối được lỗ). `saturated` = số nhánh có cắt lùi chạm r.
+ *   Không bao giờ ném.
  */
 export function buildJunctions(nodes, edges, lanesByEdge, ctx = {}) {
   const cut = new Map();
-  const stats = { skipped: 0, dropped: 0, failedOps: 0, junctions: 0 };
+  const stats = { skipped: 0, dropped: 0, failedOps: 0, saturated: 0, junctions: 0 };
   for (const e of edges) cut.set(e.id, { start: 0, end: 0 });
-  const lanesOf = e => {
-    const l = lanesByEdge && lanesByEdge.get(e.id);
-    return Array.isArray(l) ? l.filter(x => x && Number.isFinite(x.lech) && Number.isFinite(x.rong) && x.rong > 0) : [];
-  };
-  const okPts = e => Array.isArray(e.pts) && e.pts.length >= 2;
+  const lanesOf = e => validLanes(lanesByEdge, e).map(x => x.lane);
 
   // nhánh tại mỗi nút
   const inc = new Map(); // nodeId → [{ edge, end }]
@@ -196,12 +210,9 @@ export function buildJunctions(nodes, edges, lanesByEdge, ctx = {}) {
     if (!node) continue;
     const withLanes = list.filter(b => lanesOf(b.edge).length);
     if (withLanes.length < 3) continue;
+    // bán kính chỉ theo nhánh có lòng đường (cạnh 0 lòng — hào — không phình r)
     let lg = 0;
-    for (const { edge } of list) {
-      const v = Number.isFinite(edge.logioi) && edge.logioi > 0 ? edge.logioi : null;
-      if (v) lg = Math.max(lg, v);
-      else if (lanesOf(edge).length) lg = Math.max(lg, DEF_LOGIOI);
-    }
+    for (const { edge } of withLanes) lg = Math.max(lg, Number.isFinite(edge.logioi) && edge.logioi > 0 ? edge.logioi : DEF_LOGIOI);
     const r = lg / 2 + PAD;
     const branches = withLanes.map(({ edge, end }) => {
       const pts = end === 'a' ? edge.pts.map(p => [p[0], p[1]]) : edge.pts.slice().reverse().map(p => [p[0], p[1]]);
@@ -241,6 +252,7 @@ export function buildJunctions(nodes, edges, lanesByEdge, ctx = {}) {
         c = hi;
       }
       b.cut = Math.min(sMax, Math.max(MIN_CUT, c));
+      if (b.cut >= r - 1e-6) stats.saturated++;
     });
     plans.push({ node, r, branches });
   }
@@ -269,29 +281,82 @@ export function buildJunctions(nodes, edges, lanesByEdge, ctx = {}) {
   const junctions = [];
   for (const { node, r, branches } of plans) {
     for (const b of branches) { const c = cut.get(b.edge.id); b.cut = b.end === 'a' ? c.start : c.end; }
-    let ring = null;
-    try { ring = junctionRing(node, r, branches, obs, junctions, stats); } catch { stats.failedOps++; ring = null; }
-    if (!ring) {
+    let rings = null;
+    try { rings = junctionRings(node, r, branches, obs, junctions, stats); } catch { stats.failedOps++; rings = null; }
+    if (!rings) {
       stats.dropped++;
       for (const b of branches) { const c = cut.get(b.edge.id); if (b.end === 'a') c.start = 0; else c.end = 0; }
       continue;
     }
-    junctions.push({ id: node.id, x: node.x, y: node.y, r, ring });
+    junctions.push({ id: node.id, x: node.x, y: node.y, r, ring: rings[0], rings });
   }
   stats.junctions = junctions.length;
   stats.skipped = stats.dropped + stats.failedOps;
   return { junctions, cut, stats };
 }
 
-/** Một mặt giao lộ → vòng ngoài CCW mở, hoặc null nếu suy biến. */
-function junctionRing(node, r, branches, obs, done, stats) {
+/** Bao lồi (Andrew), CCW, không lặp điểm đầu. */
+function convexHull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 1e-12) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 1e-12) up.pop(); up.push(q); }
+  lo.pop(); up.pop();
+  return lo.concat(up);
+}
+
+/**
+ * Bao lồi các mặt cắt đầu lòng đường (bốn góc… mỗi lòng ở chỗ cắt lùi) + tâm nút, nới HULL_MARGIN m (mỗi điểm thay
+ * bằng bát giác ngoại tiếp vòng tròn bán kính HULL_MARGIN). Mặt giao lộ không ra ngoài vùng này → nền trống bên kia mép
+ * ngoài lòng đường đi thẳng (phía không có lô của ngã ba) không bị trải nhựa.
+ */
+function laneHull(C, branches) {
+  const pts = [], R = HULL_MARGIN / Math.cos(Math.PI / 8);
+  const add = q => { for (let k = 0; k < 8; k++) { const a = ((k + 0.5) / 8) * Math.PI * 2; pts.push([q[0] + R * Math.cos(a), q[1] + R * Math.sin(a)]); } };
+  add(C);
+  for (const b of branches) {
+    const { P, d } = at(b.pts, b.cum, b.cut), n = [-d[1], d[0]];
+    for (const l of b.lanes) for (const o of [l.o - l.h, l.o + l.h]) add([P[0] + n[0] * o, P[1] + n[1] * o]);
+  }
+  return convexHull(pts);
+}
+
+/**
+ * Điểm đầu lòng đường (mặt cắt ở chỗ cắt lùi, lùi 0,25 m vào phía nút; 5 điểm ngang lòng) của mỗi lòng mỗi nhánh.
+ * Thành phần mặt giao lộ chứa ít nhất một điểm này là phần khép đầu một lòng đường → phải giữ.
+ */
+function laneHeads(branches) {
+  const out = [];
+  for (const b of branches) {
+    const { P, d } = at(b.pts, b.cum, Math.max(0, b.cut - 0.25)), n = [-d[1], d[0]];
+    for (const l of b.lanes) {
+      const g = [];
+      for (const t of [0, -0.4, 0.4, -0.8, 0.8]) { const o = l.o + t * l.h; g.push([P[0] + n[0] * o, P[1] + n[1] * o]); }
+      out.push(g);
+    }
+  }
+  return out;
+}
+
+/**
+ * Một mặt giao lộ → các vòng ngoài CCW mở (một vòng mỗi thành phần liên thông chứa tâm nút hoặc đầu một lòng đường;
+ * vòng chứa tâm nút, không có thì lớn nhất, đứng đầu), hoặc null nếu suy biến.
+ */
+function junctionRings(node, r, branches, obs, done, stats) {
   const C = [node.x, node.y];
-  // đĩa ∩ nửa mặt phẳng phía nút ở chỗ cắt lùi mỗi nhánh
+  // đĩa ∩ nửa mặt phẳng phía nút ở chỗ cắt lùi mỗi nhánh ∩ bao lồi đầu lòng đường (nới)
   let hull = disc(C[0], C[1], r);
   for (const b of branches) {
     const { P, d } = at(b.pts, b.cum, b.cut);
     hull = clipHalf(hull, P, d);
     if (hull.length < 3) break;
+  }
+  const H = laneHull(C, branches);
+  for (let i = 0; i < H.length && hull.length >= 3; i++) {
+    const A = H[i], B = H[(i + 1) % H.length], L = dist(A, B);
+    if (L < 1e-9) continue;
+    hull = clipHalf(hull, A, [(B[1] - A[1]) / L, -(B[0] - A[0]) / L]); // pháp tuyến ngoài của cạnh CCW
   }
   const pieces = [];
   if (hull.length >= 3 && Math.abs(ringArea(hull)) > 1e-6) pieces.push([closed(hull.map(([x, y]) => [mm(x), mm(y)]))]);
@@ -328,28 +393,36 @@ function junctionRing(node, r, branches, obs, done, stats) {
   for (const j of done) {
     if (!mp.length) break;
     if (dist(C, [j.x, j.y]) > r + j.r + 2 * reach) continue;
-    const r2 = safeOp('difference', mp, [closed(j.ring)]);
-    if (r2 === mp) stats.failedOps++; else mp = r2;
+    for (const jr of j.rings) {
+      if (!mp.length) break;
+      const r2 = safeOp('difference', mp, [closed(jr)]);
+      if (r2 === mp) stats.failedOps++; else mp = r2;
+    }
   }
   if (!mp.length) return null;
 
-  // thành phần chứa tâm nút, không có thì lớn nhất
-  let comp = mp.find(p => pointInPolygon(C[0], C[1], p));
-  if (!comp) {
-    let best = -1;
-    for (const p of mp) { const a = Math.abs(ringArea(p[0])); if (a > best) { best = a; comp = p; } }
+  // giữ mọi thành phần chứa tâm nút hoặc đầu một lòng đường (nước/hào chia đôi mặt giao lộ → cả hai bên đều khép đầu đường)
+  const heads = laneHeads(branches);
+  const out = [];
+  for (const comp of mp) {
+    const hasC = pointInPolygon(C[0], C[1], comp);
+    if (!hasC && !heads.some(g => g.some(([x, y]) => pointInPolygon(x, y, comp)))) continue;
+    let outer = cleanRing(comp[0].map(([x, y]) => [mm(x), mm(y)]));
+    if (ringArea(outer) < 0) outer.reverse();
+    if (comp.length > 1) {
+      const holes = comp.slice(1).map(h => h.map(([x, y]) => [mm(x), mm(y)]));
+      const br = bridgeHoles(outer, holes);
+      // không nối được lỗ → bỏ cả thành phần (không trả vòng phủ lên lô đảo)
+      if (!br) { stats.failedOps++; continue; }
+      outer = br;
+    }
+    outer = cleanRing(outer);
+    if (outer.length < 3 || ringArea(outer) < MIN_AREA) continue;
+    out.push({ outer, hasC, area: ringArea(outer) });
   }
-  if (!comp) return null;
-  let outer = cleanRing(comp[0].map(([x, y]) => [mm(x), mm(y)]));
-  if (ringArea(outer) < 0) outer.reverse();
-  if (comp.length > 1) {
-    const holes = comp.slice(1).map(h => h.map(([x, y]) => [mm(x), mm(y)]));
-    const br = bridgeHoles(outer, holes);
-    if (br) outer = br; else stats.failedOps++;
-  }
-  outer = cleanRing(outer);
-  if (outer.length < 3 || ringArea(outer) < MIN_AREA) return null;
-  return outer;
+  if (!out.length) return null;
+  out.sort((p, q) => (q.hasC - p.hasC) || (q.area - p.area));
+  return out.map(o => o.outer);
 }
 
 /**
@@ -362,13 +435,12 @@ function junctionRing(node, r, branches, obs, done, stats) {
 export function connectors(junction, edges, lanesByEdge) {
   const out = [];
   for (const e of edges) {
-    if (!Array.isArray(e.pts) || e.pts.length < 2) continue;
-    const lanes = (lanesByEdge && lanesByEdge.get(e.id)) || [];
+    if (!okPts(e)) continue;
+    const lanes = validLanes(lanesByEdge, e); // cùng bộ lọc với buildJunctions; laneIndex = chỉ số gốc
     if (!lanes.length) continue;
     for (const end of ['a', 'b']) {
       if (e[end] !== junction.id) continue;
-      lanes.forEach((lane, laneIndex) => {
-        if (!lane || !Number.isFinite(lane.lech)) return;
+      lanes.forEach(({ lane, i: laneIndex }) => {
         const line = offsetLine(e.pts, lane.lech);
         const p = end === 'a' ? line[0] : line[line.length - 1];
         out.push({
