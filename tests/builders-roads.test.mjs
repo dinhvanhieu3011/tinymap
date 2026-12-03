@@ -308,3 +308,90 @@ test('cầu built:false → giữ hông + trụ, không network, không quầng,
   assert.equal(out.traffic, null);
   assert.equal(hexOf(out.surface, 0), PALETTE.road.planned);
 });
+
+// ---------- vòng sửa cuối (rà soát toàn nhánh) ----------
+/** Ngã ba sa bàn: 3 lòng cắt lùi 10 m, đầu lòng mang mã riêng `<id>:0:a|b`, đoạn nối dẫn mã đó về ngã giao J (có rings). */
+function fixtureSaban({ built = true } = {}) {
+  const lane = (id, pts, a, b, trim) => road(id, 'primary', 12, pts, [a, b], { planned: true, built, drivable: built, netTrim: true, noBridge: true, ...trim });
+  const roads = [
+    lane('E', [[0, 0], [100, 0]], 'E:0:a', null, { trimStart: 10 }),
+    lane('N', [[0, 0], [0, 100]], 'N:0:a', null, { trimStart: 10 }),
+    lane('W', [[-100, 0], [0, 0]], null, 'W:0:b', { trimEnd: 10 }),
+  ];
+  for (const [id, p] of [['E:0:a', [10, 0]], ['N:0:a', [0, 10]], ['W:0:b', [-10, 0]]]) {
+    roads.push(road(`${id}>J`, 'primary', 12, [p, [0, 0]], [id, 'J'], { connector: true, planned: true, built, drivable: built, junction: 'J' }));
+  }
+  const ring = [[-10, -6], [10, -6], [10, 10], [-10, 10]];
+  return { roads, junctions: [{ id: 'J', x: 0, y: 0, r: 20, ring, rings: [ring] }] };
+}
+
+test('sa bàn: đầu lòng tới ngã giao qua mã đoạn nối → ghi đầu nhánh theo ngã giao: ≥ 3 nhánh đã xây có đèn, màu nhánh', () => {
+  const { roads, junctions } = fixtureSaban();
+  const out = buildRoads(roads, [], AREA, junctions);
+  assert.equal(out.signals.length, 3, 'đèn ở 3 nhánh đã xây rộng ≥ 10 m');
+  const pv = plateVerts(out.surface);
+  assert.ok(pv.length >= 4);
+  for (const i of pv) assert.equal(hexOf(out.surface, i), PALETTE.road.primary);
+});
+
+test('sa bàn: mọi nhánh chưa xây (qua mã đoạn nối) → mặt giao lộ màu planned, không quầng, không đèn', () => {
+  const { roads, junctions } = fixtureSaban({ built: false });
+  const out = buildRoads(roads, [], AREA, junctions);
+  const pv = plateVerts(out.surface);
+  assert.ok(pv.length >= 4);
+  for (const i of pv) assert.equal(hexOf(out.surface, i), PALETTE.road.planned);
+  assert.equal(out.glow, null);
+  assert.equal(out.signals.length, 0);
+});
+
+test('sa bàn: vòng tách rời (j.hubs) — đầu nhánh gom về mã `J#1` vẫn tính cho ngã giao J', () => {
+  const { roads, junctions } = fixtureSaban();
+  roads.find(r => r.id === 'W:0:b>J').nodes[1] = 'J#1';
+  roads.find(r => r.id === 'W:0:b>J').junction = 'J';
+  const out = buildRoads(roads, [], AREA, [{ ...junctions[0], hubs: ['J#1'] }]);
+  assert.equal(out.signals.length, 3);
+});
+
+test('sa bàn netTrim: mạng xe dùng lòng ĐÃ cắt lùi, đầu mang mã nút lòng (nối đầu đoạn nối)', () => {
+  const { roads, junctions } = fixtureSaban();
+  const out = buildRoads(roads, [], AREA, junctions);
+  const e = out.network.find(r => r.id === 'E');
+  assert.ok(Math.abs(e.pts[0][0] - 10) < 1e-9 && e.pts.at(-1)[0] === 100);
+  assert.equal(e.nodes[0], 'E:0:a');
+  assert.equal(e.nodes.length, e.pts.length);
+  assert.equal(e.ys.length, e.pts.length);
+  const w = out.network.find(r => r.id === 'W');
+  assert.ok(Math.abs(w.pts.at(-1)[0] + 10) < 1e-9);
+  assert.equal(w.nodes.at(-1), 'W:0:b');
+  // đường không netTrim (trang OSM / quy hoạch cũ) giữ pts đầy đủ
+  const fx = fixtureJunction();
+  const o = buildRoads(fx.roads, [], AREA, fx.junctions);
+  assert.equal(o.network.find(r => r.id === 'r1').pts[0][0], 0);
+});
+
+test('chưa xây: mặt đường mang cờ 1 (không vạch kẻ); đã xây / trang OSM (built thiếu) không có cờ 1 trên dải', () => {
+  // dải thẳng không cắt lùi, không đĩa giữa: đỉnh ribbon (không phải đĩa đầu) có aRoad.y = ±hw
+  const flagsOf = r => {
+    const out = buildRoads([r], [], AREA, []), f = out.surface.attributes.aRoad.array, res = [];
+    for (let i = 0; i < f.length; i += 4) if (Math.abs(Math.abs(f[i + 1]) - 6) < 1e-9 && f[i + 2] === 6) res.push(f[i + 3]);
+    return res;
+  };
+  const un = flagsOf(road('u', 'primary', 12, [[0, 0], [100, 0]], [null, null], { built: false, drivable: false }));
+  assert.ok(un.length >= 4 && un.every(f => (f & 1) === 1), `cờ ${un}`);
+  const dx = flagsOf(road('b', 'primary', 12, [[0, 0], [100, 0]], [null, null], { built: true }));
+  // 4 đỉnh dải không đĩa (đĩa đầu có cờ 1 như cũ)
+  assert.ok(dx.slice(0, 4).every(f => (f & 1) === 0), `cờ ${dx}`);
+  const osm = flagsOf(road('o', 'primary', 12, [[0, 0], [100, 0]], [null, null]));
+  assert.deepEqual(osm, dx);
+});
+
+test('autoBridges: lòng sa bàn noBridge qua nước giữ một đoạn tầng 0; không cờ thì vẫn tách cầu (trang OSM)', () => {
+  const water = [{ rings: [[[-20, -50], [20, -50], [20, 50], [-20, 50]]] }];
+  const r = road('nb', 'primary', 12, [[-100, 0], [100, 0]], ['a', 'b'], { noBridge: true, planned: true });
+  const out = autoBridges([r], water, []);
+  assert.equal(out.length, 1);
+  assert.equal(out[0], r);
+  assert.ok(!out[0].layer && !out[0].bridge);
+  const plain = autoBridges([road('pb', 'primary', 12, [[-100, 0], [100, 0]], ['a', 'b'])], water, []);
+  assert.ok(plain.length >= 2 && plain.some(p => p.bridge && p.layer === 1));
+});

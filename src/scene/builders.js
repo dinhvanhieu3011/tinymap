@@ -469,8 +469,9 @@ export function autoBridges(roads, waterAreas = [], waterLines = []) {
   };
   const out = [];
   for (const r of roads) {
-    // đoạn nối ẩn qua ngã giao (sa bàn) không tách cầu: giữ một đoạn, tầng 0
-    if (r.connector === true || r.layer || r.pts.length < 2) { out.push(r); continue; }
+    // đoạn nối ẩn qua ngã giao (sa bàn) không tách cầu: giữ một đoạn, tầng 0; lòng đường sa bàn (noBridge) đã đo né nước —
+    // chỗ chạm nước là nền đắp/cống, không phải cầu
+    if (r.connector === true || r.noBridge === true || r.layer || r.pts.length < 2) { out.push(r); continue; }
     const cum = [0];
     for (let i = 1; i < r.pts.length; i++) cum.push(cum[i - 1] + Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]));
     const L = cum[cum.length - 1];
@@ -610,6 +611,10 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
   const trafficSpans = []; // đoạn chỉ số đỉnh của lớp giao thông theo từng đường
   const sorted = roads.slice().sort((a, b) => (RANK[a.kind] || 0) - (RANK[b.kind] || 0));
   const jEnds = new Map();
+  // sa bàn: đầu lòng đường tại ngã giao mang mã riêng, đoạn nối (connector) dẫn mã đó tới ngã giao (`junction`, thiếu thì
+  // mã nút cuối) → ghi đầu đường theo mã ngã giao (trang OSM không có connector: alias rỗng, mã giữ nguyên)
+  const alias = new Map();
+  for (const r of roads) if (r.connector === true && r.nodes && r.nodes.length >= 2 && r.nodes[0] != null) alias.set(r.nodes[0], r.junction ?? r.nodes[r.nodes.length - 1]);
 
   for (const r0 of sorted) {
     // đoạn nối ẩn (sa bàn): không vẽ gì, chỉ cho xe chạy qua — cao độ phẳng như mặt đường
@@ -628,7 +633,8 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
     const y = ys.map(v => v + baseY + (v > 0 ? 0.6 : 0));
     const hw = r.width / 2;
     const hex = !built ? PALETTE.road.planned : r.path ? (PALETTE.road[r.kind] || PALETTE.road.path) : (H > 0 ? PALETTE.road.deck : PALETTE.road[r.kind] || PALETTE.road.default);
-    const flags = r.path ? 4 : 0;
+    // chưa xây: cờ 1 = không vạch kẻ (spec sa bàn §6.4); trang OSM không có `built` → như cũ
+    const flags = (r.path ? 4 : 0) | (built ? 0 : 1);
     // đường quy hoạch: cắt lùi trước giao lộ (mặt giao lộ vẽ riêng), thêm vạch qua đường (trừ đường chưa xây)
     const tS = r.trimStart || 0, tE = r.trimEnd || 0;
     let sp = r.pts, sy = y;
@@ -641,7 +647,12 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
     if (sp) ribbon(surf, sp, sy, hw, hex, flags, { discs: !r.path || hw > 1.2, noEndDisc: [tS > 0, tE > 0] });
     // ghi lại mép đầu đường đi vào giao lộ để dựng mặt giao lộ khít
     if (sp) {
-      const note = (node, p, q) => { if (node == null) return; if (!jEnds.has(node)) jEnds.set(node, []); jEnds.get(node).push({ p, q, hw, hex, rank, built }); };
+      const note = (node0, p, q) => {
+        if (node0 == null) return;
+        const node = alias.get(node0) ?? node0;
+        if (!jEnds.has(node)) jEnds.set(node, []);
+        jEnds.get(node).push({ p, q, hw, hex, rank, built });
+      };
       if (tS) note(r.nodes[0], sp[0], sp[1]);
       if (tE) note(r.nodes[r.nodes.length - 1], sp[sp.length - 1], sp[sp.length - 2]);
     }
@@ -662,14 +673,20 @@ export function buildRoads(roads, rails, areaRing, junctions = []) {
       }
       trafficSpans.push({ road: r0, start, end: traffic.pos.length / 3 });
     }
-    if (r.drivable) network.push({ ...r, ys: y.map(v => v + 0.02) });
+    if (r.drivable) {
+      if (r.netTrim === true && (tS || tE)) {
+        // sa bàn: xe chạy trên lòng đã cắt lùi, đầu mút mang mã nút của lòng (đoạn nối bắt đầu đúng chỗ cắt)
+        if (sp) network.push({ ...r, pts: sp, ys: sy.map(v => v + 0.02), nodes: sp.map((_, i) => (i === 0 ? r.nodes[0] : i === sp.length - 1 ? r.nodes[r.nodes.length - 1] : null)), trimStart: 0, trimEnd: 0 });
+      } else network.push({ ...r, ys: y.map(v => v + 0.02) });
+    }
   }
 
   // mặt giao lộ: một đĩa nhựa phẳng, không vạch kẻ, phủ lên các đầu đường
   const seenJ = new Set(), jSignals = [];
   for (const j of junctions) {
     if (seenJ.has(j.id)) continue; seenJ.add(j.id);
-    const ends = jEnds.get(j.id) || [];
+    // sa bàn: vòng tách rời của cùng ngã giao gom về mã riêng (`hubs`) — đầu đường ở đó cũng là của ngã giao này
+    const ends = (jEnds.get(j.id) || []).concat(...(Array.isArray(j.hubs) ? j.hubs.map(h => jEnds.get(h) || []) : []));
     const yJ = 0.05 + 12.5 * 0.0035;
     // mọi nhánh vào giao lộ đều chưa xây -> mặt nhạt, không quầng sáng
     const unbuilt = ends.length > 0 && ends.every(e => e.built === false);
