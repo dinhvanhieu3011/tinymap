@@ -334,3 +334,24 @@ test('(g) tất định: hai lần gọi cho kết quả như nhau (trừ stats.
   a.stats.ms = b.stats.ms = 0;
   assert.deepEqual(a, b);
 });
+
+test('tim đổi mặt cắt giữa chừng: 400 m đường đôi (dải giữa là lô) + 500 m một lòng 12 m → lòng đo theo từng đoạn, không lòng mặc định', () => {
+  const curbs = [
+    ...[3, -3, 13, -13].map(y => line([[-10, y], [400, y]])),
+    ...[6, -6].map(y => line([[400, y], [910, y]])),
+  ];
+  const nen = { duong: fc([line([[0, 0], [900, 0]], { logioi: 44 })]), longDuong: curbs, nuoc: fc([]) };
+  const lots = [lot(-10, -3, 400, 3, 'DAT_Cayxanhchuyendung_HT'), lot(-10, 21, 910, 60), lot(-10, -60, 910, -21)];
+  const net = buildRoadNet({ nen, lots, proj, areaRing: box(-300, -300, 1200, 300), warn: quiet });
+  const lanes = net.roads.filter(r => !r.connector);
+  assert.ok(lanes.every(r => Math.abs(r.width - 26.4) > 0.5), `còn lòng mặc định 26,4: ${lanes.map(r => r.width)}`);
+  const west = lanes.filter(r => midOf(r.pts)[0] < 350), east = lanes.filter(r => midOf(r.pts)[0] > 450);
+  assert.equal(west.length, 2, 'đoạn Tây: đường đôi');
+  for (const r of west) { near(Math.abs(midOf(r.pts)[1]), 8, 0.6, r.id); near(r.width, 10, 0.6, r.id); assert.equal(r.oneway, true); }
+  assert.equal(east.length, 1, 'đoạn Đông: một lòng');
+  near(midOf(east[0].pts)[1], 0, 0.6); near(east[0].width, 12, 0.6); assert.equal(east[0].oneway, false);
+  // hai đoạn nối nhau (mạng xe liền): đầu lòng Đông ở chỗ đổi mặt cắt có mã nút
+  const eEnd = east[0].pts[0][0] < east[0].pts.at(-1)[0] ? east[0].nodes[0] : east[0].nodes.at(-1);
+  assert.notEqual(eEnd, null);
+  assert.ok(west.some(r => r.nodes[0] === eEnd || r.nodes.at(-1) === eEnd), 'lòng Tây chung mã nút với lòng Đông');
+});

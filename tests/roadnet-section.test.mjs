@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import polygonClipping from 'polygon-clipping';
-import { measureLanes, makeIndex, offsetLine, corridorPieces, daiPolys } from '../src/saban/roadnet-section.js';
+import { measureLanes, makeIndex, offsetLine, corridorPieces, daiPolys, sectionRuns } from '../src/saban/roadnet-section.js';
 import { safeOp, mpArea } from '../src/saban/flat.js';
 
 const near = (a, b, eps, msg = '') => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} ≠ ${b} (±${eps})`);
@@ -188,4 +188,38 @@ test('makeIndex: hit trong/ngoài/lỗ; safeOp được xuất', () => {
   assert.equal(idx.polys.length, 2);
   assert.equal(typeof safeOp, 'function');
   near(mpArea(safeOp('difference', [rect(0, 0, 10, 10)], [rect(5, 0, 10, 10)])), 50, 1e-6);
+});
+
+test('offsetLine: đỉnh trùng lệch 0,1 mm không bẻ đường lệch (như tim 13 thật)', () => {
+  // tim thẳng theo x có hai đỉnh cách nhau 1e-4 m lệch ngang tuỳ ý ở x = 100
+  const p = offsetLine([[0, 0], [100, 0], [99.99993, 0.00007], [300, 0]], 10); // đoạn 0,1 mm chĩa ngược
+  for (const q of p) near(q[1], 10, 0.01, `y của ${q}`);
+});
+
+test('sectionRuns: 400 m đường đôi (dải giữa là lô) rồi 500 m một lòng → tách 2 đoạn ở ~400 m, mỗi đoạn đo được', () => {
+  // đoạn x 0…400: lô dải giữa |y| ≤ 3, mép ±3 ±13; đoạn x 400…900: một lòng giữa mép ±6
+  const lots = [rect(-10, -3, 400, 3), rect(-10, 21, 910, 60), rect(-10, -60, 910, -21)];
+  const curbs = [...curbAt([3, -3, 13, -13], -10, 400), ...curbAt([6, -6], 400, 910)];
+  const ctx = { curbs, lotIndex: makeIndex(lots), waterIndex: makeIndex([]), dai: [] };
+  const edge = { id: 't', tim: 0, pts: [[0, 0], [900, 0]], logioi: 44 };
+  // đo cả tim: không mặt cắt nào chiếm ≥ 60 % mẫu → lòng mặc định
+  assert.deepEqual(measureLanes(edge, ctx).map(l => l.mep), [false]);
+  const runs = sectionRuns(edge, ctx);
+  assert.equal(runs.length, 2, JSON.stringify(runs.map(r => [r.s0, r.s1])));
+  near(runs[0].s1, 400, 60, 'chỗ đổi mặt cắt');
+  near(runs[0].s0, 0, 1e-9); near(runs[1].s1, 900, 1e-6);
+  assert.deepEqual(runs[0].pts.at(-1), runs[1].pts[0], 'hai đoạn liền nhau');
+  const a = sorted(measureLanes({ ...edge, pts: runs[0].pts }, ctx)), b = measureLanes({ ...edge, pts: runs[1].pts }, ctx);
+  assert.equal(a.length, 2); near(a[0].lech, -8, 0.5); near(a[1].lech, 8, 0.5);
+  assert.equal(b.length, 1); near(b[0].lech, 0, 0.5); near(b[0].rong, 12, 0.5); assert.equal(b[0].mep, true);
+});
+
+test('sectionRuns: mặt cắt không đổi hoặc tim ngắn → một đoạn cả tim', () => {
+  const ctx = trucChinh();
+  const e = edgeOf();
+  const one = sectionRuns({ ...e, pts: [[0, 0], [400, 0]] }, ctx);
+  assert.equal(one.length, 1);
+  const lots = [rect(-10, -6, 1010, 6)];
+  const long = sectionRuns({ id: 'k', tim: 0, pts: [[0, 0], [1000, 0]], logioi: 42 }, { curbs: curbAt([13, -13], -10, 1010), lotIndex: makeIndex(lots), waterIndex: makeIndex([]), dai: [] });
+  assert.equal(long.length, 1);
 });

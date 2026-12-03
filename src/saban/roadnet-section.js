@@ -25,6 +25,7 @@ const TOUCH = 0.05;       // hai khoảng chung mép / chồng nhau
 const FLANK_MAX = 16;     // lòng xe hai bên dải phân cách rộng tối đa (trục chính quy hoạch 14,7 m)
 const INNER_CURB = 3;     // mép nằm trong vật cản (lô lấn mép) tối đa chừng này vẫn là mép lòng đường
 const FLANK_RATIO = 2;   // hai lòng của đường đôi lệch bề rộng tối đa 2 lần (7 | 10,5 vẫn nhận)
+const MIN_SEG = 0.05;    // đoạn tim ngắn hơn (m) không có hướng riêng trong offsetLine
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mm = v => Math.round(v * 1000) / 1000;
@@ -72,11 +73,12 @@ export function makeIndex(polys = [], cell = 100) {
 export function offsetLine(pts, lech) {
   const n = pts.length;
   if (!lech) return pts.map(p => [p[0], p[1]]);
-  // hướng đoạn i→i+1 (đoạn dài 0 lấy hướng đoạn kề)
+  // hướng đoạn i→i+1 (đoạn ngắn hơn MIN_SEG lấy hướng đoạn kề): đỉnh số hoá trùng lệch 0,1 mm (tim 13 thật) có hướng tuỳ
+  // ý — dùng nó làm miter đẩy đường lệch đi 20 m, lòng đường cắt chéo qua kênh suốt 200 m
   const dir = [];
   for (let i = 0; i + 1 < n; i++) {
     const L = dist(pts[i], pts[i + 1]);
-    dir.push(L > 1e-9 ? [(pts[i + 1][0] - pts[i][0]) / L, (pts[i + 1][1] - pts[i][1]) / L] : null);
+    dir.push(L > MIN_SEG ? [(pts[i + 1][0] - pts[i][0]) / L, (pts[i + 1][1] - pts[i][1]) / L] : null);
   }
   for (let i = 1; i < dir.length; i++) if (!dir[i]) dir[i] = dir[i - 1];
   for (let i = dir.length - 2; i >= 0; i--) if (!dir[i]) dir[i] = dir[i + 1];
@@ -323,6 +325,71 @@ export function measureLanes(edge, ctx = {}) {
   }
   if (!kept.length) return def;
   return kept.sort((x, y) => x.lech - y.lech).map(l => ({ edge: edge.id, lech: mm(l.lech), rong: mm(l.rong), mep: true, support: l.support }));
+}
+
+// ---------------------------------------------------------------- đổi mặt cắt dọc tim
+const RUN_WIN = 100;   // cửa sổ đo (m)
+const RUN_MIN = 300;   // đoạn mặt cắt khác phải dài ít nhất chừng này (m) mới tách tim
+
+/** Đoạn con [s0, s1] của polyline (cum = độ dài cộng dồn). */
+function subPts(pts, cum, s0, s1) {
+  const at = s => {
+    let i = 1;
+    while (i < pts.length - 1 && cum[i] < s) i++;
+    const l = cum[i] - cum[i - 1] || 1, t = Math.max(0, Math.min(1, (s - cum[i - 1]) / l));
+    return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+  };
+  const out = [at(s0)];
+  for (let i = 1; i < pts.length - 1; i++) if (cum[i] > s0 + 1e-6 && cum[i] < s1 - 1e-6) out.push([pts[i][0], pts[i][1]]);
+  out.push(at(s1));
+  return out;
+}
+
+/**
+ * Chỗ tim đổi mặt cắt (số lòng đường đo được từ mép): đo `measureLanes` trên từng cửa sổ ~RUN_WIN m; cửa sổ không đo được
+ * (lòng mặc định) nhận theo cửa sổ bên cạnh; dãy cửa sổ cùng số lòng ngắn hơn RUN_MIN m nhập vào dãy trước (nhiễu gần nút).
+ * Sông Khoai tim 12: 430 m đầu là đường đôi ±10 (dải giữa là lô cây xanh), 500 m sau là một lòng 12 m — đo một lần cả tim
+ * thì không nhóm nào đủ 60 % mẫu, ra lòng mặc định 26,4 m giữa tim.
+ * @param {Edge} edge @param {object} ctx như measureLanes
+ * @returns {{ s0:number, s1:number, pts:number[][] }[]} các đoạn liên tiếp phủ cả tim (một phần tử = không đổi mặt cắt)
+ */
+export function sectionRuns(edge, ctx = {}) {
+  const pts = (edge.pts || []).filter(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i], pts[i - 1]));
+  const L = cum[cum.length - 1] || 0;
+  const whole = [{ s0: 0, s1: L, pts }];
+  if (pts.length < 2 || L < 2 * RUN_MIN) return whole;
+  const n = Math.max(1, Math.round(L / RUN_WIN)), w = L / n;
+  const cnt = [];
+  for (let k = 0; k < n; k++) {
+    const ls = measureLanes({ ...edge, pts: subPts(pts, cum, k * w, (k + 1) * w) }, ctx);
+    cnt.push(ls.length && ls.every(l => l.mep) ? ls.length : null);
+  }
+  // cửa sổ không đo được → theo cửa sổ đo được gần nhất phía trước (hoặc phía sau ở đầu tim)
+  const first = cnt.find(c => c != null);
+  if (first == null) return whole;
+  for (let k = 0, last = first; k < n; k++) { if (cnt[k] == null) cnt[k] = last; else last = cnt[k]; }
+  // dãy liên tiếp cùng số lòng; dãy ngắn nhập vào dãy trước (dãy đầu ngắn nhập vào dãy sau)
+  let runs = [];
+  for (let k = 0; k < n; k++) {
+    const r = runs[runs.length - 1];
+    if (r && r.c === cnt[k]) r.k1 = k + 1; else runs.push({ c: cnt[k], k0: k, k1: k + 1 });
+  }
+  let changed = true;
+  while (changed && runs.length > 1) {
+    changed = false;
+    const i = runs.findIndex(r => (r.k1 - r.k0) * w < RUN_MIN);
+    if (i < 0) break;
+    const j = i > 0 ? i - 1 : 1;
+    const a = Math.min(i, j), b = Math.max(i, j);
+    runs.splice(a, 2, { c: runs[j].c, k0: runs[a].k0, k1: runs[b].k1 });
+    // hai dãy kề nhau cùng số lòng sau khi nhập → gộp
+    runs = runs.reduce((o, r) => { const p = o[o.length - 1]; if (p && p.c === r.c) p.k1 = r.k1; else o.push({ ...r }); return o; }, []);
+    changed = true;
+  }
+  if (runs.length < 2) return whole;
+  return runs.map(r => ({ s0: r.k0 * w, s1: r.k1 * w, pts: subPts(pts, cum, r.k0 * w, r.k1 * w) }));
 }
 
 // ---------------------------------------------------------------- dải phân cách, vỉa hè

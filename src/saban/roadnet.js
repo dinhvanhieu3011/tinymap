@@ -4,7 +4,7 @@
 // `corridorPieces`, dải hiện trạng `daiPolys` → (6) đường OSM ngoài khu `osmOutside` + `parseOSM`.
 // Toạ độ ra: mét cục bộ (x Đông, y Bắc) theo `proj.toXY`.
 import { cleanNetwork } from './roadnet-graph.js';
-import { makeIndex, offsetLine, measureLanes, corridorPieces, daiPolys } from './roadnet-section.js';
+import { makeIndex, offsetLine, measureLanes, corridorPieces, daiPolys, sectionRuns } from './roadnet-section.js';
 import { buildJunctions, connectors } from './roadnet-junction.js';
 import { markBuilt, osmOutside } from './roadnet-osm.js';
 import { safeOp } from './flat.js';
@@ -202,6 +202,24 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
   }
   const lotIndex = makeIndex(lotPolys), waterIndex = makeIndex(waterPolys);
 
+  // ---- dải hiện trạng trên tim thô (phủ đủ chiều dài tim)
+  const dp = daiPolys(raws, hienTrang, warn);
+  const dai = dp.dai;
+  const ctx = { curbs, lotIndex, waterIndex, dai };
+
+  // ---- tim đổi mặt cắt giữa chừng (đo cả tim không ra lòng nào từ mép) → tách tim thô tại chỗ đổi, mỗi phần đo riêng
+  const rawLanes = new Map();
+  for (let i = 0; i < raws.length; i++) {
+    const r = raws[i], L = measureLanes(r, ctx);
+    if (!L.length || L.some(l => l.mep)) { rawLanes.set(r.id, L); continue; }
+    const runs = sectionRuns(r, ctx);
+    if (runs.length < 2) { rawLanes.set(r.id, L); continue; }
+    const parts = runs.map((u, k) => ({ ...r, id: `${r.id}_s${k}`, pts: u.pts }));
+    raws.splice(i, 1, ...parts);
+    for (const p of parts) rawLanes.set(p.id, measureLanes(p, ctx));
+    i += parts.length - 1;
+  }
+
   // ---- (1) mạng tim sạch
   const net = cleanNetwork(raws.map(r => ({ tim: r.tim, pts: r.pts, logioi: r.logioi })), { areaRing });
   const { nodes, edges } = net;
@@ -209,13 +227,7 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
   stats.gapsClosed = net.stats.gapsClosed;
   stats.merged = net.stats.merged;
 
-  // ---- dải hiện trạng trên tim thô (phủ đủ chiều dài tim)
-  const dp = daiPolys(raws, hienTrang, warn);
-  const dai = dp.dai;
-
-  // ---- (2) lòng đường: đo một lần mỗi tim thô, gán cho mọi cạnh sạch cùng tim (lật dấu nếu cạnh vẽ ngược)
-  const ctx = { curbs, lotIndex, waterIndex, dai };
-  const rawLanes = new Map(raws.map(r => [r.id, measureLanes(r, ctx)]));
+  // ---- (2) lòng đường: đo trên tim thô (hoặc phần tim), gán cho mọi cạnh sạch gần nhất cùng tim (lật dấu nếu cạnh ngược)
   const rawsByTim = new Map();
   for (const r of raws) { if (!rawsByTim.has(r.tim)) rawsByTim.set(r.tim, []); rawsByTim.get(r.tim).push(r); }
   // Hai hệ quy chiếu: `allLanes` theo chiều vẽ cạnh sạch (hình học, ngã giao, đường xuất ra); `rawFrame` = bản sao cạnh
