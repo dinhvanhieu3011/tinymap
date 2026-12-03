@@ -15,6 +15,8 @@ const SIDEWALK = '#cfccc4';   // vỉa hè
 const MEDIAN_PAVED = '#b9b6ae'; // dải phân cách hẹp (bê tông)
 const MEDIAN_LAWN = 3;        // dải phân cách rộng từ chừng này (m) trở lên là cỏ
 const MIN_LEN = 1e-3;         // cạnh ngắn hơn coi như dài 0 (như roadnet-junction)
+const FILL_PAD = 3;           // dải đắp qua hào: nới ngoài mép lòng đường nhánh (m)
+const FILL_LEN = 80;          // dải đắp qua hào: dài từ nút ra (m) — ≥ nửa lộ giới trục chính + PAD ngã giao
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const kindOf = w => (w >= 24 ? 'primary' : w >= 14 ? 'secondary' : w >= 9 ? 'tertiary' : 'residential');
@@ -25,6 +27,23 @@ const lenOf = pts => { let s = 0; for (let i = 1; i < pts.length; i++) s += dist
 function dedupe(pts) {
   const out = [];
   for (const p of pts) if (p && Number.isFinite(p[0]) && Number.isFinite(p[1]) && (!out.length || dist(out[out.length - 1], p) > 1e-6)) out.push(p);
+  return out;
+}
+
+/** Khúc đầu dài `len` m của polyline (từ pts[0]). */
+function headPts(pts, len) {
+  const out = [pts[0]];
+  let s = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const l = dist(pts[i - 1], pts[i]);
+    if (s + l >= len) {
+      const t = l > 0 ? (len - s) / l : 0;
+      out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]);
+      return out;
+    }
+    s += l;
+    out.push(pts[i]);
+  }
   return out;
 }
 
@@ -282,9 +301,32 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
   // ngang qua trục chính đi trên một mặt giao lộ liền (ảnh vệ tinh: hào bị đường ngang ngắt), không thành cầu vắt hào.
   // Dải hào cũng vẽ ĐÈ lô sông bên dưới (§5.2) → trong dải, lô/nước không chặn mặt giao lộ: vật cản có đỉnh nằm trong hào
   // được trừ phần hào (trục chính Sông Khoai: lô K-* ±18…26 nằm trong hào ±26).
+  // Chỉ phần hào nằm dưới dải của nhánh cắt ngang (bề rộng các lòng + FILL_PAD mỗi bên, dọc FILL_LEN m từ nút) được bỏ chặn
+  // ("đắp" — như ảnh vệ tinh); phần hào còn lại vẫn chặn, nên các ngã giao cạnh nhau không nhập thành một tấm nhựa lớn.
   let jLots = lotPolys, jWater = waterPolys;
+  const daiTims = new Set((dai || []).filter(d => d.kind === 'nuoc').map(d => d.tim));
+  const fillBands = [];
   if (dp.nuoc && dp.nuoc.length) {
-    const moatIdx = makeIndex(dp.nuoc);
+    const deg = new Map();
+    for (const e of edges) if (lanesOf(e).length) for (const k of [e.a, e.b]) deg.set(k, (deg.get(k) || 0) + 1);
+    for (const e of edges) {
+      const L = lanesOf(e);
+      if (!L.length || daiTims.has(e.tim)) continue;
+      const lo = Math.min(...L.map(l => l.lech - l.rong / 2)) - FILL_PAD, hi = Math.max(...L.map(l => l.lech + l.rong / 2)) + FILL_PAD;
+      for (const end of ['a', 'b']) {
+        if ((deg.get(e[end]) || 0) < 3) continue;
+        const head = headPts(end === 'a' ? e.pts : e.pts.slice().reverse(), FILL_LEN);
+        if (head.length < 2) continue;
+        const s = end === 'a' ? 1 : -1; // lech theo chiều vẽ cạnh; head đi từ nút ra
+        const A = offsetLine(head, s * lo), B = offsetLine(head, s * hi);
+        fillBands.push([closed([...A, ...B.reverse()])]);
+      }
+    }
+  }
+  if (dp.nuoc && dp.nuoc.length && fillBands.length) {
+    let fill;
+    try { fill = safeOp('intersection', dp.nuoc, fillBands.length > 1 ? safeOp('union', [fillBands[0]], fillBands.slice(1)) : [fillBands[0]]); } catch { fill = []; }
+    const moatIdx = makeIndex(fill.length ? fill : []);
     const touches = ring => {
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i], b = ring[(i + 1) % ring.length], n = Math.max(1, Math.ceil(dist(a, b) / 5));
@@ -293,12 +335,18 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
       return false;
     };
     const freeOf = list => list.flatMap(rings => {
-      if (!touches(rings[0])) return [rings];
+      if (!fill.length || !touches(rings[0])) return [rings];
       let res;
-      try { res = safeOp('difference', [rings.map(closed)], dp.nuoc); } catch { return [rings]; }
+      try { res = safeOp('difference', [rings.map(closed)], fill); } catch { return [rings]; }
       return res.map(poly => poly.map(r => r.slice(0, -1)));
     });
-    jLots = freeOf(lotPolys); jWater = freeOf(waterPolys);
+    // hào ngoài dải đắp vẫn là vật cản nước của mặt giao lộ
+    let rest = dp.nuoc;
+    if (fill.length) { try { rest = safeOp('difference', dp.nuoc, fill); } catch { rest = dp.nuoc; } }
+    jLots = freeOf(lotPolys);
+    jWater = [...freeOf(waterPolys), ...rest.map(poly => poly.map(r => r.slice(0, -1)))];
+  } else if (dp.nuoc && dp.nuoc.length) {
+    jWater = [...waterPolys, ...dp.nuoc.map(poly => poly.map(r => r.slice(0, -1)))];
   }
   const J = buildJunctions(nodes, edges, lanesByEdge, { lotPolys: jLots, waterPolys: jWater });
   const junctions = J.junctions;

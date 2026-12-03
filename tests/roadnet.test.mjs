@@ -389,3 +389,25 @@ test('đường ngang cắt qua hào: mặt giao lộ một mảnh phủ qua hà
     for (let s = r.trimStart; s <= L - r.trimEnd; s += 1) assert.ok(Math.abs(r.pts[0][1] + dir * s) >= 26 - 1e-6, `${r.id} vẽ trên hào tại s=${s}`);
   }
 });
+
+test('ba nhánh xiên cắt trục có hào cách nhau 45 m: mặt giao lộ chỉ đắp hào dưới nhánh, hào giữa các nhánh vẫn là nước', () => {
+  // như nút Tây Sông Khoai (tim 1/2, ĐT 338, tim 3/6 cắt trục xiên, cách nhau ~45 m): mặt giao lộ đĩa r = 61,5 m không được
+  // nuốt cả đoạn hào thành một tấm nhựa — chỉ dải dưới lòng nhánh (+3 m mỗi bên) được đắp
+  const d = trucChinh();
+  const br = x => line([[x - 240, -400], [x + 240, 400]], { logioi: 20 });
+  d.nen.duong.features = [d.nen.duong.features[0], br(-45), br(0), br(45)];
+  d.nen.longDuong = d.nen.longDuong.slice(0, 12);
+  d.lots = d.lots.slice(0, 2);
+  d.areaRing = box(-900, -600, 900, 600);
+  const net = buildRoadNet(d);
+  assert.equal(net.junctions.length, 3);
+  let wet = 0;
+  for (let x = -100; x <= 100; x++) for (let y = -26; y <= 26; y++) if (net.waters.some(w => strictlyInside([x, y], w.rings[0]))) wet++;
+  assert.ok(wet > 0.6 * 201 * 53, `hào còn ${wet} / ${201 * 53} m² quanh ba nút`);
+  for (const x of [-22.5, 22.5]) {
+    assert.ok(!net.junctions.some(j => j.rings.some(r => strictlyInside([x, 0], r))), `mặt giao lộ phủ hào giữa hai nhánh x=${x}`);
+    assert.ok(net.waters.some(w => strictlyInside([x, 0], w.rings[0])), `(${x},0) không còn là hào`);
+  }
+  // mỗi nhánh có mặt giao lộ phủ qua hào (đắp), không vắt cầu
+  for (const x of [-45, 0, 45]) assert.ok(net.junctions.some(j => j.rings.some(r => strictlyInside([x + 0.6 * 15, 15], r))), `nhánh x=${x} không có mặt giao lộ qua hào`);
+});
