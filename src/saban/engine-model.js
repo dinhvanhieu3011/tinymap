@@ -17,17 +17,32 @@ import { buildRoadNet } from './roadnet.js';
 const MAJOR_OSM = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary',
   'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
 
+const KEEP_STEP = 5; // m — bước lấy mẫu dọc đường khi đo phần chiều dài nằm trong khu
+
 /**
- * Giữ đường OSM ngoài hành lang tim? — đường cấp lớn (MAJOR_OSM), hoặc ≥ 50% số đỉnh nằm trong vùng `areaRing`. Đường làng
- * (residential/unclassified…) ngoài khu bị bỏ: rối sa bàn và đưa xe vào ngõ xóm.
+ * Giữ đường OSM ngoài hành lang tim? — đường cấp lớn (MAJOR_OSM) luôn giữ; đường khác giữ khi ≥ 50% CHIỀU DÀI nằm trong
+ * `boundary` (mảng đa giác [vành ngoài, ...lỗ], mét cục bộ — ranh khu; điểm trong lỗ tính là ngoài). Lấy mẫu tại trung điểm
+ * các khúc ≤ KEEP_STEP m, mỗi mẫu có trọng số = độ dài khúc. Đường làng (residential/unclassified…) ngoài khu bị bỏ: rối sa
+ * bàn và đưa xe vào ngõ xóm. Không có boundary → bỏ.
  */
-export function keepOsmRoad(road, areaRing) {
+export function keepOsmRoad(road, boundary) {
   if (MAJOR_OSM.has(road?.kind)) return true;
   const pts = road?.pts || [];
-  if (!pts.length || !areaRing || areaRing.length < 3) return false;
-  let n = 0;
-  for (const p of pts) if (pointInPolygon(p[0], p[1], [areaRing])) n++;
-  return n * 2 >= pts.length;
+  const polys = (boundary || []).filter(p => p?.[0]?.length >= 3);
+  if (pts.length < 2 || !polys.length) return false;
+  const inside = (x, y) => polys.some(p => pointInPolygon(x, y, p));
+  let total = 0, inLen = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(L > 0)) continue;
+    const n = Math.max(1, Math.ceil(L / KEEP_STEP)), l = L / n;
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n;
+      total += l;
+      if (inside(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) inLen += l;
+    }
+  }
+  return total > 0 && inLen * 2 >= total;
 }
 
 /**
@@ -47,6 +62,7 @@ export function linkDeadEnds(osmRoads, roads, junctions) {
     let pr = r0;
     for (const end of [0, 1]) {
       const n = end ? pr.nodes[pr.nodes.length - 1] : pr.nodes[0];
+      // bậc ≥ 2 (vd. lòng đã xây nối tiếp lòng chưa xây) không phải đầu cụt — cố ý không nối vào OSM
       if (n != null && deg.get(n) !== 1) continue;
       const P = end ? pr.pts[pr.pts.length - 1] : pr.pts[0];
       let best = null;
@@ -151,7 +167,10 @@ export function buildEngineModel(canh, opts = {}) {
   }
   // mạng đường sa bàn; đầu cụt của lòng đường đã xây (chạy xe được, không phải đoạn nối qua ngã giao) nối vào OSM
   const net = buildRoadNet({ nen, lots, hienTrang: duAn.hienTrang, proj, areaRing, warn: console.warn });
-  const linked = linkDeadEnds(net.osmRoads.filter(r => keepOsmRoad(r, areaRing)), net.roads, net.junctions);
+  // đường OSM giữ theo ranh khu (nen.ranh); thiếu ranh → theo vùng dựng areaRing (OSM đã cắt theo areaRing nên gần như giữ hết)
+  const ranhXY = polygonsXY(nen.ranh, proj).filter(p => p?.[0]?.length >= 3);
+  const boundary = ranhXY.length ? ranhXY : [[areaRing]];
+  const linked = linkDeadEnds(net.osmRoads.filter(r => keepOsmRoad(r, boundary)), net.roads, net.junctions);
   const roads = linked.roads.concat(linked.osmRoads);
   const junctions = linked.junctions;
 

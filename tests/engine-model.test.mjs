@@ -10,6 +10,7 @@ import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import { parseOSM } from '../src/osm.js';
 
 const FIX = fileURLToPath(new URL('./fixtures/saban/du-an/mau/', import.meta.url));
+const REAL = fileURLToPath(new URL('../data/du-an/songkhoai/', import.meta.url));
 async function canhMau() {
   const r = async f => JSON.parse(await fs.readFile(FIX + f, 'utf8'));
   const duAn = await r('du-an.json'), lo = await r('lo.json'), nen = await r('nen.json');
@@ -72,7 +73,6 @@ test('buildEngineModel: đường từ buildRoadNet — roadnet.stats, chỉ đ�
   assert.ok(a.roadnet && a.roadnet.edges >= 1, 'có roadnet.edges');
   assert.ok(Number.isFinite(a.roadnet.ms));
   assert.ok(a.osm.roads.length >= 1);
-  assert.ok(a.osm.roads.every(r => r.planned === true || !r.planned));
   assert.equal(a.osm.roads.filter(r => !r.planned).length, 0, 'fixture không có osmDuong → không có đường OSM');
   const drawn = a.osm.roads.filter(r => !r.connector);
   for (const b of a.buildings) for (const r of drawn) {
@@ -101,15 +101,25 @@ test('buildEngineModel: dải hiện trạng nước → thêm mặt nước', a
   assert.ok(b.osm.waterAreas.length >= a.osm.waterAreas.length + 1, `${b.osm.waterAreas.length} vs ${a.osm.waterAreas.length}`);
 });
 
-test('keepOsmRoad: đường quốc lộ/tỉnh lộ giữ; đường làng ngoài khu bỏ; đường trong khu giữ', () => {
-  const area = [[0, 0], [100, 0], [100, 100], [0, 100]];
+test('keepOsmRoad: đường quốc lộ/tỉnh lộ giữ; đường làng ngoài ranh bỏ; trong ranh giữ — theo CHIỀU DÀI, lỗ tính là ngoài', () => {
+  const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const ranh = [[sq(0, 0, 100, 100), sq(40, 40, 60, 60)], [sq(300, 0, 400, 100)]]; // 2 phần, phần đầu có lỗ
   const far = [[1000, 1000], [1200, 1000]];
-  assert.equal(keepOsmRoad({ kind: 'primary', pts: far }, area), true);
-  assert.equal(keepOsmRoad({ kind: 'trunk_link', pts: far }, area), true);
-  assert.equal(keepOsmRoad({ kind: 'residential', pts: far }, area), false);
-  assert.equal(keepOsmRoad({ kind: 'residential', pts: [[10, 10], [50, 50], [90, 50]] }, area), true);
-  assert.equal(keepOsmRoad({ kind: 'service', pts: [[10, 10], [500, 500], [600, 600]] }, area), false, '1/3 đỉnh trong khu');
-  assert.equal(keepOsmRoad({ kind: 'service', pts: [[10, 10], [500, 500]] }, area), true, '1/2 đỉnh trong khu');
+  assert.equal(keepOsmRoad({ kind: 'primary', pts: far }, ranh), true);
+  assert.equal(keepOsmRoad({ kind: 'trunk_link', pts: far }, ranh), true);
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: far }, ranh), false);
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: [[10, 10], [30, 10], [90, 20]] }, ranh), true, 'trong ranh');
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: [[310, 50], [390, 50]] }, ranh), true, 'trong phần ranh thứ hai');
+  // nửa trong / nửa ngoài: phần trong 20 m (2 đỉnh), phần ngoài 60 m (đỉnh dày mỗi 2 m) → theo chiều dài 25% → bỏ
+  const half = [[80, 50], [100, 50]];
+  for (let x = 102; x <= 160; x += 2) half.push([x, 50]);
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: half }, ranh), false, '25% chiều dài trong ranh');
+  // trong ranh 90 m (đỉnh thưa), ngoài 20 m (đỉnh mỗi 1 m — đa số đỉnh ở ngoài) → ≈ 82% chiều dài trong → giữ
+  const most = [[10, 20], [90, 20]];
+  for (let x = 91; x <= 120; x += 1) most.push([x, 20]);
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: most }, ranh), true, 'phần lớn chiều dài trong ranh');
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: [[42, 50], [58, 50]] }, ranh), false, 'trong lỗ của ranh');
+  assert.equal(keepOsmRoad({ kind: 'residential', pts: [[10, 10], [90, 10]] }, []), false, 'không có ranh');
 });
 
 test('planLandUse: không truyền roads → vẫn dựng đường từ roadLines như cũ; truyền roads → dùng thẳng', async () => {
@@ -129,8 +139,8 @@ test('planLandUse: không truyền roads → vẫn dựng đường từ roadLin
   assert.deepEqual(p2.junctions, []);
 });
 
-test('buildEngineModel: dữ liệu thật Sông Khoai (bỏ qua nếu thiếu)', { skip: !existsSync('data/du-an/songkhoai') }, async () => {
-  const D = 'data/du-an/songkhoai/', r = async f => JSON.parse(await fs.readFile(D + f, 'utf8'));
+test('buildEngineModel: dữ liệu thật Sông Khoai (bỏ qua nếu thiếu)', { skip: !existsSync(REAL) }, async () => {
+  const D = REAL, r = async f => JSON.parse(await fs.readFile(D + f, 'utf8'));
   const duAn = await r('du-an.json'), nen = await r('nen.json'), lo = await r('lo.json');
   const M = buildEngineModel({ duAn: { ...duAn, id: 'songkhoai' }, nen, lo: lo.lo ?? lo, congTrinh: [], thuVien: [] });
   assert.ok(M.roadnet.junctions >= 8, `junctions ${M.roadnet.junctions}`);

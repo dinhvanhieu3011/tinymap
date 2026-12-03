@@ -303,7 +303,7 @@ export function planLandUse({ parcels, proj, areaRing, osm, realBuildings, seed,
   // tim đường quy hoạch trong khe giữa các lô (chỉ khi bản đồ phủ phần lớn khu)
   out.roads = []; out.junctions = [];
   if (roads) {
-    // mạng đường dựng sẵn: dùng thẳng
+    // mạng đường dựng sẵn: dùng thẳng — kể cả mảng rỗng: cố ý không dò đường từ khe giữa lô (planRoads) nữa
     out.roads = roads; out.junctions = junctions || [];
   } else if (roadLines?.length) {
     // có lớp giao thông: dùng tim đường thật, không dò từ khe giữa lô
