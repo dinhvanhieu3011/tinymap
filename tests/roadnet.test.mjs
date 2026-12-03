@@ -355,3 +355,16 @@ test('tim đổi mặt cắt giữa chừng: 400 m đường đôi (dải giữa
   assert.notEqual(eEnd, null);
   assert.ok(west.some(r => r.nodes[0] === eEnd || r.nodes.at(-1) === eEnd), 'lòng Tây chung mã nút với lòng Đông');
 });
+
+test('vỉa hè / dải phân cách của tim nhánh không phủ lên hào của tim khác (trục chính)', () => {
+  const d = trucChinh();
+  // nhánh tim 1 lộ giới 60 (vỉa hè ±30 m) cắt ngang hào ±26 của tim 0
+  d.nen.duong.features[1].properties.logioi = 60;
+  const net = buildRoadNet(d);
+  const cl = r => r.concat([r[0]]);
+  const moat = net.waters.map(w => w.rings.map(cl));
+  assert.ok(moat.length > 0);
+  let wet = 0;
+  for (const it of [...net.paved, ...net.greens]) wet += mpArea(polygonClipping.intersection([it.rings.map(cl)], ...moat));
+  assert.ok(wet < 1, `mặt lát / cỏ trên hào ${wet.toFixed(1)} m²`);
+});

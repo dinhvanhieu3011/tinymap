@@ -359,6 +359,19 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
     if (res === mp) stats.skipped++;
     return res;
   };
+  // hào (dải `nuoc` của MỌI tim): corridorPieces chỉ trừ dải của chính tim đó — vỉa hè tim nhánh cắt ngang trục chính
+  // (lộ giới 60 m) phủ lên hào thành dải xám vắt qua nước
+  const moatPolys = (dp.nuoc || []).map(poly => ({ poly, bb: bboxOf(poly[0]) }));
+  const minusMoat = mp => {
+    if (!mp.length || !moatPolys.length) return mp;
+    const bb = bboxOf(mp.flatMap(p => p[0]));
+    const near = moatPolys.filter(m => !(m.bb[2] < bb[0] || m.bb[0] > bb[2] || m.bb[3] < bb[1] || m.bb[1] > bb[3])).map(m => m.poly);
+    if (!near.length) return mp;
+    let res;
+    try { res = safeOp('difference', mp, near); } catch { res = mp; }
+    if (res === mp) stats.skipped++;
+    return res;
+  };
   for (const e0 of edges) {
     if (!(allLanes.get(e0.id) || []).length || !okEdge(e0)) continue;
     // hệ tim thô: dải hienTrang.dai (lech theo chiều vẽ tim thô) cắt đúng phía trên cạnh vẽ ngược; mảnh ra là toạ độ thế giới
@@ -366,14 +379,14 @@ export function buildRoadNet({ nen, lots = [], hienTrang = null, proj, areaRing 
     const L = RL.slice().sort((a, b) => a.lech - b.lech);
     let cp;
     try { cp = corridorPieces(e, L, ctx); } catch { stats.skipped++; continue; }
-    for (const it of itemsOf(minusJ(cp.sidewalks), { color: SIDEWALK })) result.paved.push(it);
+    for (const it of itemsOf(minusMoat(minusJ(cp.sidewalks)), { color: SIDEWALK })) result.paved.push(it);
     // dải phân cách: xếp từng mảnh theo khoảng giữa hai lòng kề nhau chứa nó (cùng hệ tim thô với L và e.pts)
     const gaps = [];
     for (let i = 0; i + 1 < L.length; i++) {
       const lo = L[i].lech + L[i].rong / 2, hi = L[i + 1].lech - L[i + 1].rong / 2;
       if (hi > lo) gaps.push({ lo, hi, w: hi - lo });
     }
-    for (const poly of minusJ(cp.medians)) {
+    for (const poly of minusMoat(minusJ(cp.medians))) {
       let g = gaps.length === 1 ? gaps[0] : null;
       if (!g && gaps.length) {
         const offs = poly[0].map(p => (nearest(p, e.pts) || { lech: 0 }).lech).sort((a, b) => a - b);
