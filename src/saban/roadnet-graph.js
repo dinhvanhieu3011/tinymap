@@ -161,14 +161,14 @@ function splitLines(lines) {
   const edges = [];
   lines.forEach((ln, li) => {
     const L = ln.cum.at(-1);
-    const stops = new Map(); // nút → độ dài cung
-    for (const q of cuts[li]) { const k = nodeOf(q); if (!stops.has(k)) stops.set(k, project(q, ln.pts, ln.cum).s); }
+    // điểm dừng { nút, độ dài cung }; vòng kín có hai dừng cùng nút ở s = 0 và s = L → cạnh a === b được giữ
+    const arr = [];
+    const addStop = (k, s) => { if (!arr.some(x => x.k === k && Math.abs(x.s - s) < SNAP)) arr.push({ k, s }); };
+    for (const q of cuts[li]) addStop(nodeOf(q), project(q, ln.pts, ln.cum).s);
     for (const [e, s] of [[ln.pts[0], 0], [ln.pts.at(-1), L]]) {
-      let has = false;
-      for (const v of stops.values()) if (Math.abs(v - s) < SNAP) { has = true; break; }
-      if (!has) stops.set(nodeOf(e), s);
+      if (!arr.some(x => Math.abs(x.s - s) < SNAP)) addStop(nodeOf(e), s);
     }
-    const arr = [...stops].map(([k, s]) => ({ k, s })).sort((x, y) => x.s - y.s);
+    arr.sort((x, y) => x.s - y.s);
     for (let m = 1; m < arr.length; m++) {
       const s0 = arr[m - 1], s1 = arr[m];
       if (s1.s - s0.s < 1) continue;
@@ -279,8 +279,18 @@ function closeGaps(g, o, stats) {
     }
     if (!best) continue;
     const { e, pr } = best;
+    // điểm chiếu nằm trong ngưỡng gộp nút của một nút bậc ≥ 3 sẵn có → bám vào nút đó, không tạo nút giao sát bên
+    let hub = null;
+    for (let h = 0; h < nodes.length; h++) {
+      if (degOf(h) < 3) continue;
+      let lg = 0;
+      for (const x of edges) if (x.a === h || x.b === h) lg = Math.max(lg, x.logioi || 0);
+      const d = dist(nodes[h], pr.q);
+      if (d < Math.max(o.nodeMin, 0.6 * lg) && (!hub || d < hub.d)) hub = { h, d };
+    }
     let target;
-    if (dist(nodes[e.a], pr.q) <= SNAP) target = e.a;
+    if (hub) target = hub.h;
+    else if (dist(nodes[e.a], pr.q) <= SNAP) target = e.a;
     else if (dist(nodes[e.b], pr.q) <= SNAP) target = e.b;
     else {
       target = nodes.length;

@@ -109,3 +109,24 @@ test('quy ước: id n0../e0.., pts đầu/cuối trùng toạ độ nút, logio
   }
   assert.equal(hubs(net).length, 1);
 });
+
+test('nối đầu hở không tạo nút giao sát nút sẵn có: chiếu cách nút bậc ≥ 3 dưới ngưỡng → bám vào nút đó', () => {
+  const net = cleanNetwork([
+    { tim: 0, pts: [[-200, 0], [200, 0]], logioi: 20 },
+    { tim: 1, pts: [[0, -200], [0, 200]], logioi: 20 },
+    { tim: 2, pts: [[10, -100], [10, -25]], logioi: 20 }, // đầu hở hướng lên, điểm chiếu (10,0) cách nút (0,0) 10 m
+  ]);
+  assert.equal(net.stats.gapsClosed, 1);
+  const h = hubs(net);
+  for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) assert.ok(dist(h[i], h[j]) >= 12, 'hai nút bậc ≥ 3 cách < 12 m');
+  assert.equal(h.length, 1);
+  assert.ok(Math.hypot(h[0].x, h[0].y) < 1e-6);
+  assert.equal(deg(net).get([...net.nodes.values()].find(n => n.x === 0 && n.y === 0).id), 5);
+});
+
+test('vòng kín không biến mất: hình vuông 100 m giữ lại cạnh a === b phủ đủ chu vi', () => {
+  const net = cleanNetwork([{ tim: 0, pts: [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]], logioi: 20 }]);
+  assert.ok(net.edges.length >= 1);
+  const total = net.edges.reduce((s, e) => s + e.pts.reduce((l, p, i) => l + (i ? Math.hypot(p[0] - e.pts[i - 1][0], p[1] - e.pts[i - 1][1]) : 0), 0), 0);
+  assert.ok(Math.abs(total - 400) < 1e-6, `tổng dài ${total}`);
+});
