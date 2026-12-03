@@ -18,32 +18,62 @@ const MAJOR_OSM = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiar
   'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
 
 const KEEP_STEP = 5; // m — bước lấy mẫu dọc đường khi đo phần chiều dài nằm trong khu
+const WET_MAX = 0.25; // đường không phải cấp lớn có ≥ 25% chiều dài trên nước bị bỏ
+
+/** Chỉ mục ô lưới đa giác ([vành ngoài, ...lỗ], mét cục bộ) → hit(x, y). */
+function polyIndex(polys, cell = 100) {
+  const grid = new Map();
+  for (const rings of polys || []) {
+    if (!rings?.[0] || rings[0].length < 3) continue;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of rings[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const it = { rings, bb: [x0, y0, x1, y1] };
+    for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++) for (let j = Math.floor(y0 / cell); j <= Math.floor(y1 / cell); j++) {
+      const k = i + ',' + j;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(it);
+    }
+  }
+  return (x, y) => {
+    for (const { rings, bb } of grid.get(Math.floor(x / cell) + ',' + Math.floor(y / cell)) || []) {
+      if (x >= bb[0] && x <= bb[2] && y >= bb[1] && y <= bb[3] && pointInPolygon(x, y, rings)) return true;
+    }
+    return false;
+  };
+}
 
 /**
  * Giữ đường OSM ngoài hành lang tim? — đường cấp lớn (MAJOR_OSM) luôn giữ; đường khác giữ khi ≥ 50% CHIỀU DÀI nằm trong
- * `boundary` (mảng đa giác [vành ngoài, ...lỗ], mét cục bộ — ranh khu; điểm trong lỗ tính là ngoài). Lấy mẫu tại trung điểm
- * các khúc ≤ KEEP_STEP m, mỗi mẫu có trọng số = độ dài khúc. Đường làng (residential/unclassified…) ngoài khu bị bỏ: rối sa
- * bàn và đưa xe vào ngõ xóm. Không có boundary → bỏ.
+ * `boundary` (mảng đa giác [vành ngoài, ...lỗ], mét cục bộ — ranh khu; điểm trong lỗ tính là ngoài) VÀ < 25% chiều dài nằm
+ * trên `water` (đa giác mặt nước cùng dạng: lô sông/hồ quy hoạch, nen.nuoc, hào — đường làng cắt qua lô sông quy hoạch thành
+ * cầu cạn 6,5 m dài cả trăm mét). Lấy mẫu tại trung điểm các khúc ≤ KEEP_STEP m, mỗi mẫu có trọng số = độ dài khúc. Đường
+ * làng (residential/unclassified…) ngoài khu bị bỏ: rối sa bàn và đưa xe vào ngõ xóm. Không có boundary → bỏ. `water` có
+ * thể là mảng đa giác hoặc hàm hit(x, y) dựng sẵn (`waterHit`).
  */
-export function keepOsmRoad(road, boundary) {
+export function keepOsmRoad(road, boundary, water = null) {
   if (MAJOR_OSM.has(road?.kind)) return true;
   const pts = road?.pts || [];
   const polys = (boundary || []).filter(p => p?.[0]?.length >= 3);
   if (pts.length < 2 || !polys.length) return false;
   const inside = (x, y) => polys.some(p => pointInPolygon(x, y, p));
-  let total = 0, inLen = 0;
+  const wetAt = typeof water === 'function' ? water : water && water.length ? polyIndex(water) : null;
+  let total = 0, inLen = 0, wetLen = 0;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (!(L > 0)) continue;
     const n = Math.max(1, Math.ceil(L / KEEP_STEP)), l = L / n;
     for (let k = 0; k < n; k++) {
-      const t = (k + 0.5) / n;
+      const t = (k + 0.5) / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
       total += l;
-      if (inside(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) inLen += l;
+      if (inside(x, y)) inLen += l;
+      if (wetAt && wetAt(x, y)) wetLen += l;
     }
   }
-  return total > 0 && inLen * 2 >= total;
+  return total > 0 && inLen * 2 >= total && wetLen < WET_MAX * total;
 }
+
+/** Hàm hit(x, y) cho mặt nước (đa giác mét cục bộ) — dựng một lần dùng cho nhiều đường. */
+export const waterHit = polys => polyIndex(polys);
 
 /**
  * Nối đầu cụt lòng đường sa bàn vào đường OSM gần nhất (≤ 35 m) — như connectToOsm (planroads.js) nhưng theo quy ước mã
@@ -170,7 +200,15 @@ export function buildEngineModel(canh, opts = {}) {
   // đường OSM giữ theo ranh khu (nen.ranh); thiếu ranh → theo vùng dựng areaRing (OSM đã cắt theo areaRing nên gần như giữ hết)
   const ranhXY = polygonsXY(nen.ranh, proj).filter(p => p?.[0]?.length >= 3);
   const boundary = ranhXY.length ? ranhXY : [[areaRing]];
-  const linked = linkDeadEnds(net.osmRoads.filter(r => keepOsmRoad(r, boundary)), net.roads, net.junctions);
+  // nước: lô sông/hồ quy hoạch + nen.nuoc + hào (net.waters) — đường làng chạy trên lô sông quy hoạch không giữ
+  const waterPolys = net.waters.map(w => w.rings);
+  for (const l of lots) {
+    if (!/Songsuoi|Honuoc/.test(String(l?.chiTieu?.phanLop || ''))) continue;
+    for (const poly of polysOf(l.geom)) waterPolys.push(poly.map(r => r.map(c => proj.toXY(c[0], c[1]))));
+  }
+  for (const f of featuresOf(nen.nuoc)) for (const poly of polysOf(f.geometry)) waterPolys.push(poly.map(r => r.map(c => proj.toXY(c[0], c[1]))));
+  const wet = waterHit(waterPolys);
+  const linked = linkDeadEnds(net.osmRoads.filter(r => keepOsmRoad(r, boundary, wet)), net.roads, net.junctions);
   const roads = linked.roads.concat(linked.osmRoads);
   const junctions = linked.junctions;
 

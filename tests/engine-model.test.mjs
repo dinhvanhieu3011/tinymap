@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-import { buildEngineModel, lotsWithModels, catOf, keepOsmRoad, linkDeadEnds } from '../src/saban/engine-model.js';
+import { buildEngineModel, lotsWithModels, catOf, keepOsmRoad, linkDeadEnds, waterHit } from '../src/saban/engine-model.js';
 import { planLandUse, roadsFromLines } from '../src/landuse.js';
 import { makeEllipsoidProjection } from '../src/saban/proj.js';
 import { parseOSM } from '../src/osm.js';
@@ -120,6 +120,19 @@ test('keepOsmRoad: đường quốc lộ/tỉnh lộ giữ; đường làng ngo�
   assert.equal(keepOsmRoad({ kind: 'residential', pts: most }, ranh), true, 'phần lớn chiều dài trong ranh');
   assert.equal(keepOsmRoad({ kind: 'residential', pts: [[42, 50], [58, 50]] }, ranh), false, 'trong lỗ của ranh');
   assert.equal(keepOsmRoad({ kind: 'residential', pts: [[10, 10], [90, 10]] }, []), false, 'không có ranh');
+});
+
+test('keepOsmRoad: đường làng ≥ 25% chiều dài trên nước bỏ; ít nước giữ; đường cấp lớn luôn giữ; nước dạng hàm hit', () => {
+  const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const ranh = [[sq(0, 0, 1000, 1000)]];
+  const song = [[sq(400, 0, 700, 1000)]]; // lô sông rộng 300 m
+  const wet = { kind: 'residential', pts: [[100, 500], [900, 500]] };     // 300 / 800 = 37,5% trên nước
+  const dry = { kind: 'residential', pts: [[100, 500], [450, 500]] };     // 50 / 350 ≈ 14%
+  assert.equal(keepOsmRoad(wet, ranh), true, 'không truyền nước → như cũ');
+  assert.equal(keepOsmRoad(wet, ranh, song), false, 'phần lớn trên lô sông');
+  assert.equal(keepOsmRoad(dry, ranh, song), true, 'chạm nước ít');
+  assert.equal(keepOsmRoad({ ...wet, kind: 'tertiary' }, ranh, song), true, 'cấp lớn luôn giữ');
+  assert.equal(keepOsmRoad(wet, ranh, waterHit(song)), false, 'hàm hit dựng sẵn');
 });
 
 test('planLandUse: không truyền roads → vẫn dựng đường từ roadLines như cũ; truyền roads → dùng thẳng', async () => {

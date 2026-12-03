@@ -186,7 +186,7 @@ một GLB MỚI cho từng lô:
   gần (≤ 60 m) được nối; tim đổi mặt cắt giữa chừng (vd. đường đôi thành một lòng) được đo theo từng đoạn.
 - **Đã xây / chưa xây** (theo từng đoạn giữa hai nút): có way OSM chạy song song trên ≥ 50 % đoạn → **đã xây**: nhựa đậm, vạch
   kẻ, có xe, đèn đêm. Không có → **chưa xây**: nhựa nhạt, không vạch, không xe. Đường OSM ngoài hành lang tim (ĐT 338…) vẽ như
-  đường thường; đường làng ngoài ranh khu bị bỏ.
+  đường thường; đường làng ngoài ranh khu, hoặc ≥ 25 % chiều dài nằm trên nước (lô sông/hồ, hào), bị bỏ.
 - **Trục chính Sông Khoai**: dải giữa tim (lộ giới 103 m) là **hào/sông đào**, không phải đường — vẽ nước ±26 m; xe chạy trên
   hai đường gom một chiều ở ±27…±37 m. Đường 42–45 m (tim 8, 13, 15, 18) có kênh giữa, hai lòng đường hai bên.
 
@@ -196,6 +196,8 @@ ghi đè `nen.json` / `du-an.json`):
 ```bash
 node scripts/saban/osm-duong.mjs --du-an songkhoai --cau-hinh scripts/saban/songkhoai.json
 ```
+
+Hoặc tải ngay lúc nhập: thêm cờ `--osm` vào `scripts/saban/import.mjs` (mặc định lệnh nhập **không** gọi mạng).
 
 **Sửa tay hiện trạng** — `hienTrang` trong cấu hình (`scripts/saban/songkhoai.json`), lệnh trên chép sang `du-an.json`:
 
