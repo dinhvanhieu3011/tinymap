@@ -101,6 +101,47 @@ test('đường một lòng giữa hai mép ±3,5 (tim nằm ngoài lô) → m�
   near(L4[0].lech, 0, 0.1); near(L4[0].rong, 7, 0.1);
 });
 
+const noObs = curbs => ({ curbs, lotIndex: makeIndex([]), waterIndex: makeIndex([]), dai: [] });
+const brief = L => sorted(L).map(l => [l.lech, l.rong]);
+
+test('đường đôi lệch 7 | 3 | 10,5 (mép −8,5 −1,5 1,5 12) → 2 lòng −5/7 và +6,75/10,5, có hoặc không logioi', () => {
+  for (const lg of [null, 30]) {
+    const L = sorted(measureLanes(edgeOf(lg), noObs(curbAt([-8.5, -1.5, 1.5, 12]))));
+    assert.equal(L.length, 2, `logioi ${lg}: ${JSON.stringify(brief(L))}`);
+    near(L[0].lech, -5, 0.1); near(L[0].rong, 7, 0.1);
+    near(L[1].lech, 6.75, 0.1); near(L[1].rong, 10.5, 0.1);
+  }
+});
+
+test('một lòng 7 m, mép đường bên cạnh đối xứng ở ±25, không logioi → 1 lòng 0/7 (hai khoảng 21,5 m là vỉa hè)', () => {
+  const L = measureLanes(edgeOf(null), noObs(curbAt([-25, -3.5, 3.5, 25])));
+  assert.deepEqual(brief(L), [[0, 7]]);
+});
+
+test('đường đôi 7 | 6 | 7 với mép đường bên cạnh ±30 → lòng ±6,5 rộng 7, không nhận khe 20 m', () => {
+  const L = measureLanes(edgeOf(null), noObs(curbAt([-30, -10, -3, 3, 10, 30])));
+  assert.deepEqual(brief(L), [[-6.5, 7], [6.5, 7]]);
+  for (const l of L) assert.ok(l.support >= 1, 'support là số mẫu ủng hộ');
+});
+
+test('kênh giữa, lô lấn qua mép trong 0,7 m (như tim 20 thật) → lòng bắt đầu từ mép, không từ ranh lô', () => {
+  const lots = [rect(-20, -8.2, 420, 8.2), rect(-20, 22, 420, 60), rect(-20, -60, 420, -22)];
+  const ctx = { curbs: curbAt([-13.5, -7.5, 7.5, 13.5]), lotIndex: makeIndex(lots), waterIndex: makeIndex([]), dai: [] };
+  assert.deepEqual(brief(measureLanes(edgeOf(45), ctx)), [[-10.5, 6], [10.5, 6]]);
+});
+
+test('không có mép + dai nước [-26,26] → không lòng nào (hào); không dai → một lòng mặc định', () => {
+  const dai = [{ kind: 'nuoc', tim: 0, lech: [-26, 26] }];
+  assert.deepEqual(measureLanes(edgeOf(103), { curbs: [], lotIndex: makeIndex([]), waterIndex: makeIndex([]), dai }), []);
+  // dai của tim khác hoặc dải cỏ không ảnh hưởng
+  assert.equal(measureLanes(edgeOf(103), { curbs: [], dai: [{ kind: 'nuoc', tim: 5, lech: [-26, 26] }] }).length, 1);
+  assert.equal(measureLanes(edgeOf(103), { curbs: [], dai: [{ kind: 'co', tim: 0, lech: [-26, 26] }] }).length, 1);
+  // dai nước lệch hẳn một bên (không phủ tim) → vẫn lòng mặc định
+  assert.equal(measureLanes(edgeOf(103), { curbs: [], dai: [{ kind: 'nuoc', tim: 0, lech: [20, 40] }] }).length, 1);
+  const d = measureLanes(edgeOf(103), { curbs: [], lotIndex: makeIndex([]), waterIndex: makeIndex([]), dai: [] });
+  assert.deepEqual(d.map(l => [l.lech, l.rong, l.mep]), [[0, 61.8, false]]);
+});
+
 test('corridorPieces trục chính không dai: median giữa ±1,5, vỉa hè ở |y| ∈ [37,5; 48], không mảnh nào trong lô sông', () => {
   const ctx = trucChinh();
   const e = edgeOf();

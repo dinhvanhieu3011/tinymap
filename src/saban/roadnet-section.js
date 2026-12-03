@@ -4,8 +4,9 @@
 // Ý tưởng (spec §6.2): lấy mẫu mặt cắt mỗi 20 m dọc cạnh, cắt với mép lòng đường `nen.longDuong` → các độ lệch mép.
 // Ứng viên lòng đường = khoảng giữa hai mép liên tiếp, hoặc (khi tim nằm trong lô/nước/dải hiện trạng — đường hai bên
 // kênh) khoảng từ ranh vật cản đó tới mép đầu tiên phía ngoài. Ứng viên rộng ∉ [3, 40] m hoặc nằm trên lô/nước/dải thì
-// loại; ngoài mép ngoài cùng không bao giờ là lòng đường (vỉa hè). Một mép chỉ thuộc một lòng đường: các ứng viên chạm
-// nhau (chung mép) được chọn theo tổng bề rộng lớn nhất — "lòng–dải giữa–lòng" giữ hai lòng, bỏ dải giữa 3 m.
+// loại; ngoài mép ngoài cùng không bao giờ là lòng đường (vỉa hè). Khoảng mép chứa tim được xếp trước (dải phân cách
+// của đường đôi hay lòng của đường một lòng — `isMedian`), rồi đi ra mỗi bên: một mép chỉ thuộc một lòng, nên khoảng
+// ngay sau một lòng (chung mép) là vỉa hè / khe giữa hai đường, không bao giờ là lòng.
 // Ứng viên gom giữa các mẫu theo tâm (±1,5 m); nhóm có mặt ở ≥ 60% mẫu thành một lòng đường (trung vị).
 import { unionAll, safeOp, polyOf, dropSlivers } from './flat.js';
 import { pointInPolygon } from '../geo.js';
@@ -21,6 +22,9 @@ const GROUP_TOL = 1.5;    // gom ứng viên theo tâm (m)
 const MIN_SHARE = 0.6;    // tỉ lệ mẫu tối thiểu của một nhóm
 const CURB_EPS = 0.2;     // hai mép cách nhau ít hơn thế coi là một (mép vẽ trùng)
 const TOUCH = 0.05;       // hai khoảng chung mép / chồng nhau
+const FLANK_MAX = 16;     // lòng xe hai bên dải phân cách rộng tối đa (trục chính quy hoạch 14,7 m)
+const INNER_CURB = 3;     // mép nằm trong vật cản (lô lấn mép) tối đa chừng này vẫn là mép lòng đường
+const FLANK_RATIO = 2;   // hai lòng của đường đôi lệch bề rộng tối đa 2 lần (7 | 10,5 vẫn nhận)
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mm = v => Math.round(v * 1000) / 1000;
@@ -179,40 +183,43 @@ function samplesOf(pts) {
   return out;
 }
 
-/** Chọn tập ứng viên không chạm nhau (một mép thuộc một lòng) có tổng bề rộng lớn nhất. */
-function bestNonTouching(cands) {
-  const c = cands.slice().sort((x, y) => x.hi - y.hi);
-  const best = new Array(c.length + 1).fill(0), pick = new Array(c.length + 1).fill(null);
-  for (let i = 0; i < c.length; i++) {
-    let p = -1;
-    for (let j = i - 1; j >= 0; j--) if (c[j].hi < c[i].lo - TOUCH) { p = j; break; }
-    const take = c[i].hi - c[i].lo + best[p + 1];
-    if (take > best[i]) { best[i + 1] = take; pick[i + 1] = { i, p }; } else { best[i + 1] = best[i]; pick[i + 1] = null; }
-  }
-  const out = [];
-  for (let k = c.length; k > 0;) {
-    if (pick[k]) { out.push(c[pick[k].i]); k = pick[k].p + 1; } else k--;
-  }
-  return out;
+/**
+ * Khoảng mép chứa tim có phải dải phân cách giữa hai lòng (đường đôi) không: hai khoảng sát hai bên đều hợp lệ, cỡ
+ * lòng xe (≤ FLANK_MAX), không quá lệch nhau (≤ FLANK_RATIO lần), rộng hơn khoảng giữa, và nằm trong lộ giới nếu biết.
+ * Một lòng 7 m có mép đường bên cạnh ở ±25 → hai khoảng 21,5 m không cỡ lòng xe → khoảng giữa là lòng đường.
+ */
+function isMedian(C, Lf, Rt, lg) {
+  if (!Lf || !Rt) return false;
+  const wl = Lf[1] - Lf[0], wr = Rt[1] - Rt[0], wc = C[1] - C[0];
+  if (wl > FLANK_MAX || wr > FLANK_MAX) return false;
+  if (Math.max(wl, wr) > FLANK_RATIO * Math.min(wl, wr)) return false;
+  if (wc >= Math.min(wl, wr)) return false;
+  if (lg && Math.max(-Lf[0], Rt[1]) > lg / 2 + 2) return false;
+  return true;
 }
 
 /**
  * Đo các lòng đường thật của một cạnh tim từ mép `longDuong`.
  * @param {Edge} edge
  * @param {{ curbs?: number[][][], lotIndex?: {hit:Function}, waterIndex?: {hit:Function}, dai?: Dai[] }} ctx
- * @returns {Lane[]} luôn ≥ 1 phần tử (không đo được → một lòng giữa tim rộng 0,6 × logioi hoặc 10 m)
+ * @returns {Lane[]} thường ≥ 1 phần tử (không đo được → một lòng giữa tim rộng 0,6 × logioi hoặc 10 m, `mep: false`,
+ *   `support: 0`). CÓ THỂ RỖNG: không đo được mà tim nằm trong một `dai` loại `nuoc` (hào không có lòng đường) —
+ *   bước ghép (Task 6) phải chịu được cạnh 0 lòng. `support` = số mẫu mặt cắt ủng hộ lòng đó (trường phụ).
  */
 export function measureLanes(edge, ctx = {}) {
   const lg = Number.isFinite(edge.logioi) && edge.logioi > 0 ? edge.logioi : null;
-  const def = [{ edge: edge.id, lech: 0, rong: lg ? mm(0.6 * lg) : 10, mep: false }];
+  const daiAll = (ctx.dai || []).filter(d => d && d.tim === edge.tim && Array.isArray(d.lech) && d.lech.length === 2
+    && Number.isFinite(d.lech[0]) && Number.isFinite(d.lech[1]));
+  const dai = daiAll.map(d => [Math.min(d.lech[0], d.lech[1]), Math.max(d.lech[0], d.lech[1])]);
+  // lòng mặc định giữa tim — trừ khi tim nằm trong hào (dai nước) thì không có lòng nào
+  const inMoat = daiAll.some(d => (d.kind ?? d.loai) === 'nuoc' && Math.min(...d.lech) <= 0 && Math.max(...d.lech) >= 0);
+  const def = inMoat ? [] : [{ edge: edge.id, lech: 0, rong: lg ? mm(0.6 * lg) : 10, mep: false, support: 0 }];
   const pts = (edge.pts || []).filter(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1]));
   if (pts.length < 2 || !Array.isArray(ctx.curbs) || !ctx.curbs.length) return def;
   const curbIdx = curbIndexOf(ctx.curbs);
   if (!curbIdx.n) return def;
   const R = lg ? lg / 2 + 15 : 45;
   const lot = ctx.lotIndex, water = ctx.waterIndex;
-  const dai = (ctx.dai || []).filter(d => d && d.tim === edge.tim && Array.isArray(d.lech) && d.lech.length === 2)
-    .map(d => [Math.min(d.lech[0], d.lech[1]), Math.max(d.lech[0], d.lech[1])]);
 
   const samples = samplesOf(pts);
   if (!samples.length) return def;
@@ -227,7 +234,7 @@ export function measureLanes(edge, ctx = {}) {
     const o = [];
     for (const v of raw) if (!o.length || v - o[o.length - 1] > CURB_EPS) o.push(v);
     if (!o.length) return;
-    const cands = [];
+    const lanesHere = [];
     const valid = (lo, hi) => {
       const w = hi - lo;
       if (w < MIN_W || w > MAX_W) return false;
@@ -237,35 +244,58 @@ export function measureLanes(edge, ctx = {}) {
       for (let j = 0; j < k; j++) if (blocked(lo + ((j + 0.5) / k) * w)) hit++;
       return hit / k <= 0.5;
     };
-    const consider = (lo, hi) => { if (valid(lo, hi)) cands.push({ lo, hi }); };
-    // khoảng mép chứa tim (tim không nằm trong lô/nước/dải): quyết định nó là lòng đường hay dải giữa
-    const ci = o.findIndex((v, k) => k + 1 < o.length && v < 0 && o[k + 1] > 0);
-    const skip = new Set();
-    if (ci >= 0 && !blocked(0)) {
-      const C = [o[ci], o[ci + 1]];
-      if (C[1] - C[0] > MAX_W) return; // tim giữa một khoảng trống rộng chưa rõ → khoảng hai bên là của đường khác
-      const Lf = ci > 0 && valid(o[ci - 1], o[ci]) ? o[ci] - o[ci - 1] : null;
-      const Rt = ci + 2 < o.length && valid(o[ci + 1], o[ci + 2]) ? o[ci + 2] - o[ci + 1] : null;
-      // đường đôi đối xứng (và nằm trong lộ giới nếu biết) → khoảng giữa là dải phân cách
-      const inLg = !lg || Math.max(-o[ci - 1], o[ci + 2]) <= lg / 2 + 2;
-      const dual = Lf != null && Rt != null && Math.abs(Lf - Rt) <= 2 && inLg;
-      if (dual) skip.add(ci);
-      else if (valid(C[0], C[1])) { skip.add(ci - 1); skip.add(ci + 1); } // đường một lòng: hai khoảng sát bên là vỉa hè
+    // Đi từ trong ra mỗi bên theo dãy mép. Một mép thuộc tối đa một lòng: khoảng ngay sau một lòng (chung mép ngoài của
+    // lòng đó) là vỉa hè / dải giữa hai đường, không bao giờ là lòng — mỗi lòng xe có cặp mép riêng.
+    const sideCurbs = side => o.map(v => v * side).filter(v => v > 0).sort((x, y) => x - y); // độ lệch tuyệt đối
+    const push = (side, a, b) => { if (side > 0) lanesHere.push({ lo: a, hi: b }); else lanesHere.push({ lo: -b, hi: -a }); };
+    const walk = (side, from, prevLane) => {
+      const cs = sideCurbs(side).filter(v => v > from + TOUCH);
+      let a = from;
+      for (const b of cs) {
+        if (prevLane) prevLane = false;
+        else if (valid(side > 0 ? a : -b, side > 0 ? b : -a)) { push(side, a, b); prevLane = true; }
+        a = b;
+      }
+    };
+    if (blocked(0)) {
+      // tim nằm trong lô/nước/dải (kênh giữa, hào) → mỗi bên: từ ranh vật cản tới mép đầu tiên phía ngoài, rồi đi tiếp
+      for (const side of [1, -1]) {
+        let d = 0;
+        while (d < R && blocked(side * d)) d += 0.5;
+        if (d >= R) continue;
+        let a = Math.max(0, d - 0.5), b = d; // a chặn, b trống → chia đôi
+        for (let it = 0; it < 6; it++) { const m = (a + b) / 2; if (blocked(side * m)) a = m; else b = m; }
+        const cs = sideCurbs(side);
+        const c = cs.find(v => v > b + TOUCH);
+        if (c == null) continue;
+        // lô số hoá lấn qua mép vài mét: mép nằm trong vật cản ≤ INNER_CURB m → lòng bắt đầu từ mép đó, không từ ranh lô
+        const p = cs.filter(v => v <= b + TOUCH && v >= b - INNER_CURB).pop();
+        const vs = (x, y) => valid(side > 0 ? x : -y, side > 0 ? y : -x);
+        const ranh = p != null && vs(p, c) ? p : b;
+        const ok = vs(ranh, c);
+        if (ok) push(side, ranh, c);
+        walk(side, c, ok);
+      }
+    } else {
+      // khoảng mép chứa tim: dải phân cách (đường đôi), lòng đường (đường một lòng) hay không rõ
+      const ci = o.findIndex((v, k) => k + 1 < o.length && v < 0 && o[k + 1] > 0);
+      if (ci < 0) { walk(1, 0, true); walk(-1, 0, true); } // mép chỉ ở một bên: khoảng tim…mép đầu không có cặp mép
+      else {
+        const C = [o[ci], o[ci + 1]];
+        if (C[1] - C[0] > MAX_W) return; // tim giữa một khoảng trống rộng chưa rõ → khoảng hai bên là của đường khác
+        const Lf = ci > 0 && valid(o[ci - 1], o[ci]) ? [o[ci - 1], o[ci]] : null;
+        const Rt = ci + 2 < o.length && valid(o[ci + 1], o[ci + 2]) ? [o[ci + 1], o[ci + 2]] : null;
+        if (isMedian(C, Lf, Rt, lg)) {
+          lanesHere.push({ lo: Lf[0], hi: Lf[1] }, { lo: Rt[0], hi: Rt[1] });
+          walk(1, Rt[1], true); walk(-1, -Lf[0], true);
+        } else {
+          const one = valid(C[0], C[1]);
+          if (one) lanesHere.push({ lo: C[0], hi: C[1] });
+          walk(1, C[1], one); walk(-1, -C[0], one);
+        }
+      }
     }
-    for (let k = 0; k + 1 < o.length; k++) if (!skip.has(k)) consider(o[k], o[k + 1]);
-    // tim nằm trong lô/nước/dải (kênh giữa) → mỗi bên: từ ranh vật cản tới mép đầu tiên phía ngoài
-    if (blocked(0)) for (const side of [1, -1]) {
-      let d = 0;
-      while (d < R && blocked(side * d)) d += 0.5;
-      if (d >= R) continue;
-      let a = Math.max(0, d - 0.5), b = d; // a chặn, b trống → chia đôi
-      for (let it = 0; it < 6; it++) { const m = (a + b) / 2; if (blocked(side * m)) a = m; else b = m; }
-      const ranh = b;
-      const c = o.map(v => v * side).filter(v => v > ranh + TOUCH).sort((x, y) => x - y)[0];
-      if (c == null) continue;
-      if (side > 0) consider(ranh, c); else consider(-c, -ranh);
-    }
-    for (const c of bestNonTouching(cands)) all.push({ s: si, lo: c.lo, hi: c.hi });
+    for (const c of lanesHere) all.push({ s: si, lo: c.lo, hi: c.hi });
   });
   if (!all.length) return def;
 
@@ -292,7 +322,7 @@ export function measureLanes(edge, ctx = {}) {
     if (!ov) kept.push(l);
   }
   if (!kept.length) return def;
-  return kept.sort((x, y) => x.lech - y.lech).map(l => ({ edge: edge.id, lech: mm(l.lech), rong: mm(l.rong), mep: true }));
+  return kept.sort((x, y) => x.lech - y.lech).map(l => ({ edge: edge.id, lech: mm(l.lech), rong: mm(l.rong), mep: true, support: l.support }));
 }
 
 // ---------------------------------------------------------------- dải phân cách, vỉa hè
