@@ -372,3 +372,14 @@ Trước đợt 1: chốt mốc so sánh cho luồng OSM (working tree hiện c�
 - Xung đột ghi: so `rev`, 409 → tải lại.
 - MVP bỏ: hoàn tác, LOD, đồng bộ lại, màn nạp SHP trong giao diện, Docker.
 - Ảnh xem trước chụp ở trình duyệt.
+
+## 9. Đường nội bộ trong lô (đợt 6, 04/12/2026)
+Chủ dự án: "Thường nhà xưởng sẽ có đường bao quanh nữa chứ không hoàn toàn chỉ là cây."
+- Hình học thuần, dùng chung: `src/saban/duong-noi-bo.js` (`planInternalRoad`, `surveyedLotRoads`, `vergeTrees`, `yardTrees`).
+  Mép ngoài = ranh lô co 3 m (dải cỏ, một hàng cây 8–12 m; rào ở ranh), bo góc 5 m; rộng CN-S 6 / M 7 / L 8 / XL 9 / CC 6 m;
+  cách nhà ≥ 3 m; đường ∩ nhà < 0,5 m². Lùi: vòng → vòng hẹp (≥ 4 m) → chữ U/L → chỉ đường vào; đường vào từ cổng mặt tiền.
+- Lô khớp mẫu: nút `site/internal_road` (extras `rong_m`, `kieu`); khớp mẫu thử lùi lõi 3 + w + 3 m (w giảm dần tới 4) trước khi
+  lùi 6 m thường. Lõi không đổi.
+- Lô khảo sát: lưới `Đường nội bộ` ở nền Sơ đồ (dựng lười); nền Vệ tinh không vẽ.
+- Kết quả 78 lô khớp mẫu (bản chép data/, 04/12): vòng 15, vòng hẹp 4, chữ U 59, chỉ cổng 0. Chữ U chủ yếu do văn phòng / nhà bảo vệ
+  của mẫu sát rào mặt tiền (mẫu S: 33/33 lô CN-S). 11 lô khảo sát: vòng hẹp 3, chữ U 8.
