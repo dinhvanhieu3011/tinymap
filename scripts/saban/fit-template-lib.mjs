@@ -142,12 +142,15 @@ export function insetRing(ring, d) {
 export function fitPlacement(info, lot, roads = [], opts = {}) {
   // đường nội bộ (opts.ringSetback = dải cỏ + rộng vòng + khoảng hở): thử trước lõi lùi đủ chỗ cho vòng quanh nhà — tỉ lệ 1, cùng
   // cạnh mặt tiền với cách khớp thường; không được → cách khớp thường (lùi 6 m, vòng lùi xuống chữ U)
-  if (opts.ringSetback > (opts.setback ?? FIT_DEFAULTS.setback)) {
+  // ringSetback: số hoặc mảng (giảm dần — vòng đủ rộng rồi hẹp dần); lấy mức lùi lớn nhất khớp được
+  if (opts.ringSetback != null) {
     const { ringSetback, ...rest } = opts;
     const base = fitPlacement(info, lot, roads, rest);
     if (!base.ok) return base;
-    const ring = fitPlacement(info, lot, roads, { ...rest, setback: ringSetback, noScale: true });
-    if (ring.ok && ring.s === 1 && base.s === 1 && ring.edge?.i === base.edge?.i && ring.bo.nha.length <= base.bo.nha.length) return { ...ring, ringFit: true };
+    for (const sb of [].concat(ringSetback).filter(v => v > (rest.setback ?? FIT_DEFAULTS.setback))) {
+      const ring = fitPlacement(info, lot, roads, { ...rest, setback: sb, noScale: true });
+      if (ring.ok && ring.s === 1 && base.s === 1 && ring.edge?.i === base.edge?.i && ring.bo.nha.length <= base.bo.nha.length) return { ...ring, ringFit: sb };
+    }
     return { ...base, ringFit: false };
   }
   const o = { ...FIT_DEFAULTS, ...opts };
