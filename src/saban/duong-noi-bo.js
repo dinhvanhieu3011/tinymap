@@ -20,7 +20,8 @@ export const NOI_BO = {
   gateMax: 8,        // đường vào rộng tối đa (m)
   overlapTol: 0.5,   // đường ∩ nhà < 0,5 m²
   gateSlide: 3,      // cổng cho sẵn bị chắn: trượt tối đa (m)
-  notchShare: 0.25,  // cụm vật cản ≤ 25 % cụm lớn nhất chạm dải đường → vòng lượn vào trong (khía), không phá vòng
+  notchShare: 0.25,
+  maxNotches: 4,     // tối đa số vật nhỏ được lượn quanh  // cụm vật cản ≤ 25 % cụm lớn nhất chạm dải đường → vòng lượn vào trong (khía), không phá vòng
   discSeg: 16,       // số cạnh đĩa bo
 };
 /** Bề rộng đường vòng theo hạng lô. */
@@ -75,6 +76,25 @@ export function outsetMp(mp, d, seg = NOI_BO.discSeg) {
   if (!mp.length || !(d > 0)) return mp;
   const b = borderBand(mp, d, seg, false);
   return b.length ? safeOp('union', mp, b) : mp;
+}
+/** Bao lồi (vành CCW mở). */
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cr = (o2, a, b) => (a[0] - o2[0]) * (b[1] - o2[1]) - (a[1] - o2[1]) * (b[0] - o2[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+/**
+ * Nới vành d m theo bao lồi (tổng Minkowski bao lồi ⊕ đĩa ngoại tiếp seg cạnh) — không cần phép cắt đa giác, nhanh; vành lõm
+ * được nới theo bao lồi (thận trọng: vật cản to hơn chút). → Polygon (polygon-clipping).
+ */
+export function bufferConvex(ring, d, seg = 24) {
+  const R = d / Math.cos(Math.PI / seg) + 0.002, pts = [];
+  for (const [x, y] of ring) for (let k = 0; k < seg; k++) { const t = ((k + 0.37) / seg) * Math.PI * 2; pts.push([x + R * Math.cos(t), y + R * Math.sin(t)]); }
+  return [closed(hull(d > 0 ? pts : ring))];
 }
 const inter = (a, b) => (a.length && b.length ? safeOp('intersection', a, b) : EMPTY);
 const diff = (a, b) => (a.length && b.length ? safeOp('difference', a, b) : a);
@@ -142,8 +162,6 @@ function gateRect(p, n, w, L, back = 0.5) {
   return [[closed([q(-back, -h), q(-back, h), q(L, h), q(L, -h)])]];
 }
 
-/** Các mảnh rời (Polygon) của MultiPolygon. */
-const parts = mp => mp.map(p => [p]);
 
 /** Điểm gần nhất giữa hai MultiPolygon (đỉnh–cạnh, thô) → { d, p, q }. */
 function closestPair(A, B) {
@@ -180,50 +198,74 @@ export function planInternalRoad({ lot, obstacles = [], width, gate = null, road
   if (!part) return { kieu: null, rong_m: 0, road: EMPTY, ring: EMPTY, lyDo: 'lô suy biến' };
   const P = [[closed(part.outer)]];
   // vật cản: đáy nhà nới clear (bo tròn), lỗ của lô nới dải cỏ
-  const obs = [], obsA = [];
+  // obs[k] = vật cản đã nới (Polygon); base[k] = { ring, d } để nới thêm khi gom cụm
+  const obs = [], obsA = [], base = [];
   for (const ob of obstacles) {
     const r = ob?.ring ?? ob;
     if (!r || r.length < 3) continue;
     const c = cleanRing(openR(r));
     if (c.length < 3 || Math.abs(ringArea(c)) < 1e-3) continue;
     const d = ob.clear ?? o.clearance;
-    obs.push(d > 0 ? outsetMp([[closed(ccw(c))]], d, 12) : [[closed(ccw(c))]]);
-    obsA.push(Math.abs(ringArea(c)));
+    obs.push([bufferConvex(c, d)]); obsA.push(Math.abs(ringArea(c))); base.push({ ring: c, d });
   }
-  for (const h of part.holes) { obs.push(outsetMp([[closed(ccw(h))]], o.verge, 12)); obsA.push(Infinity); }
-  let K = EMPTY;
-  for (const m of obs) K = uni(K, m);
+  for (const h of part.holes) { const m = outsetMp([[closed(ccw(h))]], o.verge, 12); obs.push(m); obsA.push(Infinity); base.push({ mp: m }); }
+  const K = obs.length ? unionAll(obs.flat().map(p => p)) : EMPTY;
   // mép ngoài: lô co (dải cỏ + bo) rồi nới bo
   const A = outsetMp(insetMp(P, o.verge + o.cornerR), o.cornerR);
   const res = { kieu: null, giam: false, rong_m: 0, road: EMPTY, ring: EMPTY, links: 0, gate: null, blocked: K, inner: EMPTY, lyDo: '' };
   if (!A.length || mpArea(A) < 50) { res.lyDo = 'lô quá hẹp cho dải cỏ + đường'; return withGate(res, 0); }
-  // cụm nhà: đóng hình bán kính w/2 (khe < w giữa vùng nới — tức khe nhà < w + 2·clear — lấp lại)
-  const closeK = w => (K.length ? insetMp(outsetMp(K, w / 2, 12), w / 2, 12) : EMPTY);
+  // cụm nhà: vật cản nới thêm w/2 chạm nhau (khe giữa vùng đã nới < w — tức khe nhà < w + 2·clear) → cùng cụm.
+  // → mảng cụm, mỗi cụm = MultiPolygon hợp các vật cản (đã nới clear) của cụm, thứ tự theo chỉ số vật cản nhỏ nhất.
+  const clustersOf = (idx, w) => {
+    if (!idx.length) return [];
+    const big = idx.map(k => (base[k].mp ? outsetMp(base[k].mp, w / 2, 12) : [bufferConvex(base[k].ring, base[k].d + w / 2)]));
+    const bb = big.map(m => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const poly of m) for (const [x, y] of poly[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return [x0, y0, x1, y1]; });
+    const root = idx.map((_, i) => i), find = i => (root[i] === i ? i : (root[i] = find(root[i])));
+    for (let i = 0; i < idx.length; i++) for (let j = i + 1; j < idx.length; j++) {
+      if (find(i) === find(j) || bb[i][0] > bb[j][2] || bb[j][0] > bb[i][2] || bb[i][1] > bb[j][3] || bb[j][1] > bb[i][3]) continue;
+      if (mpArea(inter(big[i], big[j])) > 1e-4) root[find(i)] = find(j);
+    }
+    const groups = new Map();
+    idx.forEach((k, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(k); });
+    return [...groups.values()].map(g => (g.length === 1 ? obs[g[0]] : unionAll(g.map(k => obs[k]).flat().map(p => p))));
+  };
+  const allIdx = obs.map((_, k) => k);
   const tryLoop = w => {
     const inner = insetMp(A, w);
     if (!inner.length || mpArea(inner) < 25) return null;
-    const I = closeK(w);
-    // vòng kín: mọi vật cản (đã nới, đã đóng) nằm trọn trong phần trong vòng
-    if (!I.length || mpArea(diff(I, inner)) < o.overlapTol) return { ring: diff(A, inner), inner, I, notches: 0, A };
+    // vòng kín: mọi vật cản (đã nới) nằm trọn trong phần trong vòng
+    if (!K.length || mpArea(diff(K, inner)) < o.overlapTol) return { ring: diff(A, inner), inner, idx: allIdx, notches: 0, A };
     // vật cản NHỎ (từng cái, đáy ≤ notchShare × đáy lớn nhất — nhà bảo vệ, bãi kỹ thuật) chạm dải đường: vòng lượn vào phía trong,
     // vật cản nằm giữa vòng và rào ("khía": A trừ vật cản, mở hình w/2 bỏ vụn hẹp, giữ mảnh lớn nhất). Vật lớn chạm dải → không khép.
     const big = Math.max(...obsA.filter(Number.isFinite), 0);
     const small = [], rest = [];
-    obs.forEach((m, k) => (Number.isFinite(obsA[k]) && obsA[k] <= o.notchShare * big && mpArea(diff(m, inner)) >= o.overlapTol ? small : rest).push(m));
-    if (!small.length) return null;
-    let N = EMPTY, R = EMPTY;
-    for (const m of small) N = uni(N, m);
-    for (const m of rest) R = uni(R, m);
+    obs.forEach((m, k) => (Number.isFinite(obsA[k]) && obsA[k] <= o.notchShare * big && mpArea(diff(m, inner)) >= o.overlapTol ? small : rest).push(k));
+    if (!small.length || small.length > o.maxNotches) return null; // nhiều vật nhỏ sát rào: lô chật — không lượn (chữ U)
+    const N = unionAll(small.flatMap(k => obs[k]));
+    // phần vật cản còn lại ra ngoài vùng trong (xét từng cái — hợp ~100 nhà mỗi bậc rộng rất chậm)
+    const outside = inn => rest.reduce((t, k) => t + mpArea(diff(obs[k], inn)), 0);
+    if (outside(inner) >= o.overlapTol) return null; // vật lớn chạm dải
     const h = w / 2;
-    let a2 = inter(outsetMp(insetMp(diff(A, N), h, 12), h, 12), A);
+    // mở hình w/2 (bỏ vụn hẹp giữa vật nhỏ và rào) CHỈ trong hộp quanh vật nhỏ; xa vật nhỏ giữ nguyên A (nhanh)
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const poly of N) for (const [x, y] of poly[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const m = 3 * w, box = [[closed([[x0 - m, y0 - m], [x1 + m, y0 - m], [x1 + m, y1 + m], [x0 - m, y1 + m]])]];
+    const loc = inter(A, box);
+    const far = diff(loc, unionAll(small.map(k => bufferConvex(base[k].ring, base[k].d + 2 * w))));
+    const opened = inter(outsetMp(insetMp(diff(loc, N), h, 12), h, 12), loc);
+    let a2 = uni(diff(A, box), uni(opened, far));
+    a2 = diff(a2, N);
     if (!a2.length) return null;
-    a2 = [a2.reduce((m, poly) => (Math.abs(ringArea(poly[0])) > Math.abs(ringArea(m[0])) ? poly : m))];
-    const in2 = insetMp(a2, w);
-    const I2 = R.length ? insetMp(outsetMp(R, h, 12), h, 12) : EMPTY;
-    if (!in2.length || (I2.length && mpArea(diff(I2, in2)) >= o.overlapTol)) return null;
+    a2 = [a2.reduce((mx, poly) => (Math.abs(ringArea(poly[0])) > Math.abs(ringArea(mx[0])) ? poly : mx))];
+    // co a2 bề rộng w = co A bề rộng w trừ (vật nhỏ nới thêm w) — không co lại hình phức tạp
+    let in2 = diff(inner, unionAll(small.map(k => bufferConvex(base[k].ring, base[k].d + w))));
+    in2 = inter(in2, a2);
+    if (!in2.length) return null;
+    in2 = [in2.reduce((mx, poly) => (Math.abs(ringArea(poly[0])) > Math.abs(ringArea(mx[0])) ? poly : mx))];
+    if (outside(in2) >= o.overlapTol) return null;
     const ring2 = diff(a2, in2);
     if (mpArea(inter(ring2, N)) >= o.overlapTol) return null;
-    return { ring: ring2, inner: in2, I: I2, notches: small.length, A: a2 };
+    return { ring: ring2, inner: in2, idx: rest, notches: small.length, A: a2 };
   };
   const steps = [];
   for (let w = width; w >= o.minWidth - 1e-9; w = Math.round((w - 1) * 10) / 10) steps.push(w);
@@ -234,7 +276,8 @@ export function planInternalRoad({ lot, obstacles = [], width, gate = null, road
     res.kieu = 'vong'; res.giam = w < width; res.rong_m = w; res.ring = L.ring; res.inner = L.inner; res.khia = L.notches;
     if (res.giam) res.lyDo = `vòng ${width} m không lọt, thu còn ${w} m`;
     // đường xuyên khe giữa các cụm (cây khung nhỏ nhất theo khe)
-    const comps = parts(L.I);
+    const comps = clustersOf(L.idx, w);
+    const KI = L.idx.length === obs.length ? K : L.idx.length ? unionAll(L.idx.flatMap(k => obs[k])) : EMPTY;
     let road = L.ring;
     if (comps.length > 1) {
       const edges = [];
@@ -249,7 +292,7 @@ export function planInternalRoad({ lot, obstacles = [], width, gate = null, road
         const m = [(e.p[0] + e.q[0]) / 2, (e.p[1] + e.q[1]) / 2], g = [e.q[0] - e.p[0], e.q[1] - e.p[1]], gl = Math.hypot(g[0], g[1]) || 1;
         const dir = [-g[1] / gl, g[0] / gl], big = 2000;
         const strip = gateRect([m[0] - dir[0] * big, m[1] - dir[1] * big], dir, w, 2 * big, 0);
-        const cut = diff(inter(strip, L.A), L.I);
+        const cut = diff(inter(strip, L.A), KI);
         const piece = cut.find(poly => pointInPolygon(m[0], m[1], poly));
         if (!piece) continue;
         const pm = [piece];
@@ -261,7 +304,7 @@ export function planInternalRoad({ lot, obstacles = [], width, gate = null, road
     return withGate(res, w);
   }
   // (c) chữ U / L: dải mép ngoài rộng `width` trừ vật cản, bỏ vụn hẹp
-  const I0 = closeK(width);
+  const I0 = K;
   for (const w of [width, o.minWidth]) {
     const band = diff(A, insetMp(A, w));
     let cut = I0.length ? diff(band, I0) : band;
@@ -368,4 +411,33 @@ export function overlapWithRings(mp, rings) {
   let s = 0;
   for (const r of rings) { const c = cleanRing(openR(r)); if (c.length >= 3) s += mpArea(inter(mp, [[closed(ccw(c))]])); }
   return s;
+}
+
+/**
+ * Đường nội bộ cho các lô CÓ khảo sát (nhà khoanh từ ảnh, bộ dựng cảnh vẽ): mỗi lô CN-* / CC-* có ≥ 1 nhà khảo sát (tâm trong lô)
+ * → kế hoạch đường; mặt đất khảo sát kiểu mặt nước / sân thể thao là vật cản (cách 1 m), bãi đỗ / sân bê tông thì không.
+ * localLots: lotToLocal(...) (có id, rings: phần → [ngoài, ...lỗ]); lots: lô gốc (id, ma); buildings: [{ rings, c, source }];
+ * grounds: [{ rings }] vật cản mặt đất; roads: [{ pts, width }] tim đường (chọn mặt tiền).
+ * → [{ id, ma, plan }] (thứ tự theo mã lô — tất định).
+ */
+export function surveyedLotRoads({ localLots, lots, buildings, grounds = [], roads = [], only = null }) {
+  const maOf = new Map(lots.map(l => [l.id, String(l.ma ?? '')]));
+  const out = [];
+  for (const ll of localLots) {
+    const ma = maOf.get(ll.id) || '';
+    const w = ringWidthOf(ma);
+    if (!w || (only && !only.has(ma)) || !ll.rings?.length) continue;
+    const part = mainPart(ll.rings);
+    if (!part) continue;
+    const inLot = (x, y) => pointInPolygon(x, y, [part.outer, ...part.holes]);
+    const mine = buildings.filter(b => b.source === 'survey' && inLot(b.c[0], b.c[1]));
+    if (!mine.length) continue;
+    // vật cản: mọi nhà (khảo sát hay không) chạm lô — đỉnh nhà trong lô, hoặc đỉnh lô trong nhà
+    const touches = r => r.some(p => inLot(p[0], p[1])) || part.outer.some(p => pointInPolygon(p[0], p[1], [r]));
+    const obstacles = buildings.filter(b => b.rings?.[0]?.length >= 3 && (mine.includes(b) || touches(b.rings[0]))).map(b => ({ ring: b.rings[0] }));
+    for (const g of grounds) { const r = g.rings?.[0]; if (r && r.some(p => inLot(p[0], p[1]))) obstacles.push({ ring: r, clear: 1 }); }
+    const near = roads.filter(r => r.pts?.some(p => Math.abs(p[0] - part.outer[0][0]) < 1500 && Math.abs(p[1] - part.outer[0][1]) < 1500));
+    out.push({ id: ll.id, ma, plan: planInternalRoad({ lot: [[part.outer, ...part.holes]], obstacles, width: w, roads: near }) });
+  }
+  return out.sort((a, b) => (a.ma < b.ma ? -1 : a.ma > b.ma ? 1 : 0));
 }
