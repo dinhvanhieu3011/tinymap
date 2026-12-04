@@ -203,3 +203,71 @@ test('planFitJobs: CN có khảo sát → không GLB; CN không khảo sát → 
   assert.ok(isGeneratedName('Xưởng mẫu M — CN-M-05') && isGeneratedName('Khối xưởng CN-S-01 (demo)') && isGeneratedName('Trạm biến áp 110 kV số 1 — HT-08'));
   assert.ok(!isGeneratedName('Xưởng mẫu M (150×200 m)') && !isGeneratedName('Trạm biến áp 110 kV số 1'));
 });
+
+test('fitTemplateGlb + duongNoiBo: nút site/internal_road (extras rong_m/kieu), lõi y hệt, cây không trên đường, sân không chồng đường', async () => {
+  const { inMp, overlapWithRings, mpArea } = await import('../src/saban/duong-noi-bo.js');
+  const polygonClipping = (await import('polygon-clipping')).default;
+  const tpl = await makeTemplate();
+  const src = await readDoc(tpl);
+  const lot = rect(0, 0, 140, 200);
+  const r = await fitTemplateGlb(tpl, { ma: 'CN-M-T', rings: [lot] }, roadAt('S'), { mauGoc: 'T', duongNoiBo: 7 });
+  assert.ok(r.ok, r.lyDo);
+  const out = await readDoc(r.buf);
+  const road = nodeByName(out, 'internal_road');
+  assert.ok(road, 'có internal_road');
+  assert.equal(road.getParentNode().getName(), 'site', 'nằm trong site');
+  const ex = road.getExtras();
+  // văn phòng mẫu cách rào mặt tiền 10 m < 3 (cỏ) + 7 (đường) + 3 (hở) → vòng thu hẹp (bậc b), vẫn kín
+  assert.equal(ex.kieu, 'vong'); assert.ok(ex.rong_m >= 4 && ex.rong_m <= 7, `rộng ${ex.rong_m}`); assert.equal(ex.nguon, 'khop-lo-tu-dong');
+  assert.equal(r.extras.duong_noi_bo.kieu, 'vong');
+  // vật liệu nhựa #606264
+  const m = road.getMesh().listPrimitives()[0].getMaterial();
+  assert.equal(m.getName(), 'khop_lo_duong_noi_bo');
+  // lõi giữ nguyên
+  for (const n of ['factory_building_01', 'office_building_01']) assert.deepEqual(accData(nodeByName(out, n)), accData(nodeByName(src, n)), n);
+  // mặt đường: cao trên sân (0,1) — cao đỉnh 0,13
+  const ys = worldPts(out, 'internal_road').map(p => p[1]);
+  assert.ok(Math.min(...ys) > 0.11 && Math.max(...ys) < 0.15, `cao ${Math.min(...ys)}..${Math.max(...ys)}`);
+  // hình học đường: trong lô, cách ranh ≥ 3 m (trừ đường vào), không đè nhà lõi
+  const plan = r.site.road;
+  assert.ok(mpArea(polygonClipping.difference(plan.road, [[[...lot, lot[0]]]])) < 0.01);
+  assert.ok(overlapWithRings(plan.road, r.coreRings) < 0.5, 'đường ∩ nhà < 0,5 m²');
+  // sân bê tông không chồng đường
+  if (r.site.paving.length) assert.ok(mpArea(polygonClipping.intersection(r.site.paving, plan.road)) < 0.5, 'sân trừ đường');
+  // cây: trong lô, không trên đường, không trong nhà
+  const toLocal = p => [p[0] + r.origin[0], -p[2] + r.origin[1]];
+  const tn = nodeByName(out, 'trees');
+  let verge = 0;
+  for (const k of tn.listChildren()) {
+    const W = k.getWorldMatrix(); const [x, y] = toLocal([W[12], 0, W[14]]);
+    assert.ok(pointInPolygon(x, y, [lot]), `cây ${k.getName()} trong lô`);
+    assert.ok(!inMp(x, y, plan.road), `cây ${k.getName()} không trên đường`);
+    for (const c of r.coreRings) assert.ok(!pointInPolygon(x, y, [c]), 'cây không trong nhà');
+    if (Math.min(x, y, 140 - x, 200 - y) < 3) verge++;
+  }
+  assert.ok(verge > 30, `cây trên dải cỏ: ${verge}`);
+  assert.doesNotThrow(() => inspectGlb(r.buf));
+  // tắt (mặc định) → không có nút
+  const r0 = await fitTemplateGlb(tpl, { ma: 'CN-M-T', rings: [lot] }, roadAt('S'), { mauGoc: 'T' });
+  assert.equal(nodeByName(await readDoc(r0.buf), 'internal_road'), undefined);
+});
+
+test('fitTemplateGlb + duongNoiBo trên mẫu thật (models/, nếu có): lõi y hệt, inspectGlb đạt, đường không đè nhà', async t => {
+  const fs = await import('node:fs/promises');
+  const { overlapWithRings } = await import('../src/saban/duong-noi-bo.js');
+  for (const [f, w, L] of [['factory_template_S', 6, rect(0, 0, 120, 170)], ['factory_template_XL', 9, rect(0, 0, 330, 430)]]) {
+    let buf;
+    try { buf = await fs.readFile(new URL(`../models/${f}.glb`, import.meta.url)); } catch { t.skip('không có models/'); return; }
+    const r = await fitTemplateGlb(buf, { ma: 'CN-T', rings: [L] }, roadAt('S'), { duongNoiBo: w });
+    assert.ok(r.ok, r.lyDo);
+    assert.ok(['vong', 'chu-U'].includes(r.extras.duong_noi_bo.kieu), `${f}: ${r.extras.duong_noi_bo.kieu}`);
+    assert.ok(overlapWithRings(r.site.road.road, r.coreRings) < 0.5, `${f}: đường ∩ nhà`);
+    const out = await readDoc(r.buf), src = await readDoc(buf);
+    for (const n of r.keptCore) {
+      const a = nodeByName(src, n), b = nodeByName(out, n);
+      const pick = x => (x.getMesh() ? x : x.listChildren().find(c => c.getMesh()));
+      if (pick(a)) assert.deepEqual(accData(pick(b)), accData(pick(a)), `${f}: ${n}`);
+    }
+    assert.doesNotThrow(() => inspectGlb(r.buf));
+  }
+});

@@ -13,6 +13,7 @@
 import polygonClipping from 'polygon-clipping';
 import { distToSegment, pointInPolygon, ringArea, cleanRing } from '../../src/geo.js';
 import { orientedRectOf } from './auto-fill-lib.mjs';
+import { planInternalRoad, vergeTrees, yardTrees, inMp } from '../../src/saban/duong-noi-bo.js';
 
 const D2R = Math.PI / 180;
 export const FIT_DEFAULTS = {
@@ -286,7 +287,9 @@ export function treeSpacingOf(trees) {
  * Dựng phần sân theo lô (cục bộ): nền (lô co 0,5 m), sân bê tông (quanh khối lõi giữ lại ∩ lô co 3 m, + đường vào từ cổng),
  * hàng rào (có cổng), cây giữ lại (trong lô, không đè nhà/sân) + cây mới dọc rào theo khoảng cách cây của mẫu.
  * fit = fitPlacement(...). → { ground: ring, paving: MultiPolygon (polygon-clipping), fence: { pts, gate0, gate1 }, keepTrees: name[],
- *   newTrees: [[x, y]…], dropTrees: n, gate: [x, y] }.
+ *   newTrees: [[x, y]…], dropTrees: n, gate: [x, y], road: kế hoạch đường nội bộ | null }.
+ * opts.duongNoiBo = bề rộng vòng (m, > 0 → bật; src/saban/duong-noi-bo.js): đường vòng quanh lõi bên trong rào (mép ngoài = lô co 3 m),
+ *   đường vào từ cổng; sân bê tông trừ phần đường; cây mới trên dải cỏ 3 m (một hàng, 8–12 m) + cây sân chỗ trống; cây mẫu trên đường bỏ.
  */
 export function buildSite(info, lot, fit, opts = {}) {
   const o = { ...FIT_DEFAULTS, ...opts };
@@ -317,7 +320,17 @@ export function buildSite(info, lot, fit, opts = {}) {
       paving = polygonClipping.intersection(u, [closed(inner)]);
     } catch { paving = []; }
   }
-  const onPaving = (x, y) => paving.some(poly => pointInPolygon(x, y, poly.map(open)));
+  // đường nội bộ: vật cản = khối lõi (cách 3 m) + vật sân giữ lại (cách 1 m); cổng = tâm khe rào, hướng vào = trục sâu mẫu
+  let road = null;
+  if (o.duongNoiBo > 0) {
+    const obstacles = keptRects.map(ring => ({ ring }));
+    for (const it of info.items) if (it.kind === 'san' && fit.keep.has(it.name)) obstacles.push({ ring: rectWorld(xf, it.rect), clear: 1 });
+    road = planInternalRoad({ lot: { rings: lotRings }, obstacles, width: o.duongNoiBo, gate: { p: fence.center, n: xf.dir([0, 1]) } });
+    if (road.road.length && paving.length) { try { paving = polygonClipping.difference(paving, road.road); } catch { /* giữ sân */ } }
+    paving = paving.filter(poly => Math.abs(ringArea(open(poly[0]))) >= 4);
+  }
+  const onRoad = (x, y) => !!road && inMp(x, y, road.road);
+  const onPaving = (x, y) => paving.some(poly => pointInPolygon(x, y, poly.map(open))) || onRoad(x, y);
   const nearB = (x, y, m) => keptRects.some(r => pointInPolygon(x, y, [r]) || r.some((p, i) => distToSegment(x, y, p[0], p[1], r[(i + 1) % 4][0], r[(i + 1) % 4][1]) < m));
   const innerTree = insetRing(outer, 1.5);
   const keepTrees = [], placed = [];
@@ -329,7 +342,16 @@ export function buildSite(info, lot, fit, opts = {}) {
   // cây mới dọc rào
   const sp = info.treeSpacing || treeSpacingOf(info.trees);
   const newTrees = [];
-  if (!o.noTrees) {
+  if (road) {
+    // một hàng trên dải cỏ (8–12 m) + cây sân chỗ trống (ngoài đường/sân/nhà)
+    const vsp = Math.max(8, Math.min(12, sp));
+    const cand = vergeTrees({ rings: lotRings }, road, { spacing: vsp }).concat(yardTrees(road, { spacing: 22, pad: 3, avoid: paving, max: 24 }));
+    for (const [x, y] of cand) {
+      if (nearB(x, y, 2) || onPaving(x, y) || lotRings.slice(1).some(h => pointInPolygon(x, y, [h]))) continue;
+      if (placed.some(p => Math.hypot(p[0] - x, p[1] - y) < vsp * 0.6)) continue;
+      placed.push([x, y]); newTrees.push([r2(x), r2(y)]);
+    }
+  } else if (!o.noTrees) {
     const row = insetRing(outer, o.treeInset);
     let acc = 0;
     for (let i = 0; i < row.length; i++) {
@@ -344,7 +366,7 @@ export function buildSite(info, lot, fit, opts = {}) {
       acc += L;
     }
   }
-  return { ground, paving, fence, keepTrees, newTrees, dropTrees, gate: fence.center, spacing: sp };
+  return { ground, paving, fence, keepTrees, newTrees, dropTrees, gate: fence.center, spacing: sp, road };
 }
 
 /** Tâm khối (diện tích) của vành → điểm đặt (làm tròn cm). */

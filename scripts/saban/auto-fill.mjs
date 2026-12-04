@@ -8,6 +8,7 @@
 //     S/M/L/XL, không vừa thì hạng nhỏ hơn); sân bóng ở lô cây xanh công cộng lớn nhất vừa sân;
 //   - mỗi lô MỘT GLB riêng (scripts/saban/fit-template.mjs): lõi mẫu giữ nguyên, sân/rào/cây cắt theo lô, mặt tiền ra đường;
 //     tải lên thư viện "<tên mẫu> — <mã lô>" (loai cong-trinh), đặt MỘT chỗ ở tâm lô (xoay 0, tiLe 1 — hướng/tỉ lệ đã nướng vào GLB).
+//   - lô CN và CC-01: GLB có thêm `site/internal_road` — đường vòng quanh nhà trong rào (src/saban/duong-noi-bo.js), rộng theo hạng;
 //   - lô CN CÓ khảo sát: không GLB (bộ dựng vẽ từ dữ liệu khảo sát). Không đặt cây/đèn GLB (bộ dựng tự vẽ).
 // Mọi chỗ đặt mang thuocTinh { nguon: 'demo-tu-dong', quyTac, thayLo: true, lo, mau_goc, xoay_mau, tiLe_mau, day (đáy lõi) }.
 // Thứ tự: (1) xoá chỗ đặt có nhãn; (2) --don-thu-vien: xoá mẫu do script tạo ("… (demo)", "… — <mã lô>") không được chỗ đặt TAY
@@ -18,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { splitTagged, featuresOf, roadLines, NGUON } from './auto-fill-lib.mjs';
 import { planFitJobs, assetByName, fittedName, isGeneratedName, ringsToAttr } from './fit-template-lib.mjs';
 import { fitTemplateGlb } from './fit-template.mjs';
+import { ringWidthOf } from '../../src/saban/duong-noi-bo.js';
 import { makeEllipsoidProjection } from '../../src/saban/proj.js';
 import { lotToLocal, lotAt } from '../../src/saban/lots.js';
 import { ringArea, cleanRing, ringCentroid } from '../../src/geo.js';
@@ -206,7 +208,9 @@ export async function runAutoFill({ base, duAn, xoa = false, donThuVien = false,
       const a = assetByName(lib, job.tries[k]);
       if (!a) { reasons.push(`không có mẫu "${job.tries[k]}" trong thư viện`); continue; }
       // xưởng: chỉ mẫu cuối (nhỏ nhất) được thu nhỏ đều; trước đó thử mẫu nhỏ hơn
-      const r = await fitTemplateGlb(await template(a), { ma: job.ma, rings: part }, roads, { mauGoc: a.ten, noScale: job.kind === 'xuong' && k < job.tries.length - 1 });
+      // đường nội bộ: lô CN (mẫu xưởng) và CC (nhà điều hành) — không cho trạm HT/HC, sân bóng
+      const duongNoiBo = job.kind === 'xuong' || /^CC-/.test(job.ma) ? ringWidthOf(job.ma) : 0;
+      const r = await fitTemplateGlb(await template(a), { ma: job.ma, rings: part }, roads, { mauGoc: a.ten, noScale: job.kind === 'xuong' && k < job.tries.length - 1, duongNoiBo });
       if (!r.ok) { reasons.push(`${a.ten}: ${r.lyDo}`); continue; }
       done = { a, r };
       break;
@@ -229,7 +233,7 @@ export async function runAutoFill({ base, duAn, xoa = false, donThuVien = false,
         bo_nha: r.bo.nha.join(', ') || '—', bo_cay: r.bo.cay, cay_moi: r.extras.cay_moi, day: dayAttr(r.coreRings, r.origin),
       },
     });
-    fitted.push({ ma: job.ma, kind: job.kind, mau: a.ten, xoay: r.extras.xoay, tiLe: r.extras.tiLe, roadDist: r.fit.roadDist, boNha: r.bo.nha, boTuong: r.bo.tuong, boKhac: r.bo.khac, boCay: r.bo.cay, cayMoi: r.extras.cay_moi, coreNames: r.keptCore, kb: Math.round(r.buf.length / 1024), modelId: up.id });
+    fitted.push({ ma: job.ma, kind: job.kind, mau: a.ten, duong: r.extras.duong_noi_bo || null, xoay: r.extras.xoay, tiLe: r.extras.tiLe, roadDist: r.fit.roadDist, boNha: r.bo.nha, boTuong: r.bo.tuong, boKhac: r.bo.khac, boCay: r.bo.cay, cayMoi: r.extras.cay_moi, coreNames: r.keptCore, kb: Math.round(r.buf.length / 1024), modelId: up.id });
     if (job.kind === 'san-bong') pitchDone = true;
   }
   if (!pitchDone && jobs.some(j => j.kind === 'san-bong')) skipped.push({ ma: '(sân bóng)', lyDo: 'không lô cây xanh công cộng nào vừa sân' });
@@ -242,6 +246,12 @@ export async function runAutoFill({ base, duAn, xoa = false, donThuVien = false,
   log('\n===== TÓM TẮT TỰ ĐIỀN (mẫu khớp lô) =====');
   log(`  ${'Lô'.padEnd(9)} ${'Mẫu'.padEnd(28)} xoay°   tỉ lệ  bỏ (nhà | tường | khác | cây)  + cây rào`);
   for (const f of fitted) log(`  ${f.ma.padEnd(9)} ${f.mau.slice(0, 28).padEnd(28)} ${fmt(f.xoay).padStart(5)}  ${String(f.tiLe).padStart(5)}  ${f.boNha.join(',') || '—'} | ${f.boTuong.join(',') || '—'} | ${f.boKhac.join(',') || '—'} | ${f.boCay}  +${f.cayMoi}`);
+  const dn = fitted.filter(f => f.duong);
+  if (dn.length) {
+    const c = k => dn.filter(f => f.duong.kieu === k && (k !== 'vong' || !f.duong.giam)).length;
+    log(`  Đường nội bộ: ${dn.length} lô — vòng ${c('vong')}, vòng hẹp ${dn.filter(f => f.duong.kieu === 'vong' && f.duong.giam).length}, chữ U ${c('chu-U')}, chỉ cổng ${c('cong')}, không ${dn.filter(f => !f.duong.kieu).length}`);
+    for (const f of dn) if (f.duong.kieu !== 'vong' || f.duong.giam) log(`    - ${f.ma}: ${f.duong.kieu || 'không'} ${f.duong.rong_m} m — ${f.duong.lyDo || ''}`);
+  }
   if (skipped.length) { log(`  Bỏ qua ${skipped.length}:`); for (const b of skipped) log(`    - ${b.ma}: ${b.lyDo}`); }
   log(`  Lô CN dựng từ khảo sát (không GLB): ${[...surveyedLots].filter(m => /^CN-/.test(m)).length}`);
   log(`  Tổng chỗ đặt mới: ${viec.length} (đã xoá ${demo.length} cũ; giữ ${giu.length} đặt tay)`);

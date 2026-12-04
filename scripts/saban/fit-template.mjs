@@ -5,6 +5,8 @@
 //   - `site` dựng lại theo lô: `ground` = lô co 0,5 m; `paving` = sân quanh lõi trong lô (+ đường vào từ cổng); `fence` chạy dọc
 //     ranh lô, chừa cổng ở mặt tiền (vị trí cổng của mẫu); cây mẫu ngoài lô / đè nhà / đè sân bỏ, thêm cây dọc rào (cùng kiểu cây,
 //     cùng khoảng cách của mẫu). Vật trang trí khác trong `site` (cột cờ, cột đèn, bãi sỏi…) giữ nếu nằm trong lô.
+//   - opts.duongNoiBo (bề rộng m): `site/internal_road` — đường vòng quanh lõi bên trong rào (src/saban/duong-noi-bo.js), sân trừ
+//     phần đường, cây mới trên dải cỏ 3 m giữa rào và đường.
 //   - Hướng (mặt tiền ra tim đường gần nhất) và tỉ lệ đều (chỉ khi lõi không lọt) nướng vào ma trận nút gốc. Gốc GLB ra = tâm lô
 //     (điểm đặt), nên chỗ đặt dùng xoay 0, tiLe 1.
 //
@@ -181,7 +183,7 @@ const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2
 /** '#rrggbb' (sRGB) → baseColorFactor glTF (tuyến tính). */
 export const hexToFactor = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => srgbToLinear(v / 255)).concat(1); };
 /** Vật liệu nền/sân do bước khớp lô sinh ra (tên riêng — không đụng vật liệu của mẫu). */
-export const SITE_MAT = { co: { name: 'khop_lo_co', hex: '#6f9a4f' }, san: { name: 'khop_lo_san_be_tong', hex: '#9a9a96' } };
+export const SITE_MAT = { co: { name: 'khop_lo_co', hex: '#6f9a4f' }, san: { name: 'khop_lo_san_be_tong', hex: '#9a9a96' }, duong: { name: 'khop_lo_duong_noi_bo', hex: '#606264' } };
 const siteMat = (doc, { name, hex }) => findMat(doc, [name]) ?? doc.createMaterial(name).setBaseColorFactor(hexToFactor(hex)).setRoughnessFactor(1).setMetallicFactor(0);
 
 /**
@@ -247,6 +249,16 @@ export async function fitTemplateGlb(buf, lot, roads, opts = {}) {
     const polys = site.paving.map(poly => rel(poly.map(r => r.slice(0, -1))));
     mk('paving', [[flatGeom(polys, 0.1, Minv, 6), conc, 'paving']])?.setExtras({ nguon: 'khop-lo-tu-dong', ghiChu: 'sân quanh lõi trong lô + đường vào từ cổng' });
   }
+  // đường nội bộ (vòng quanh lõi trong rào + đường vào từ cổng): nhựa #606264, cao 0,13 m (trên sân 0,1, nền 0,05 — không chồng sân
+  // vì sân đã trừ phần đường)
+  if (site.road?.road?.length) {
+    const asphalt = siteMat(doc, SITE_MAT.duong);
+    const polys = site.road.road.map(poly => rel(poly.map(r => r.slice(0, -1))));
+    mk('internal_road', [[flatGeom(polys, 0.13, Minv, 8), asphalt, 'internal_road']])?.setExtras({
+      nguon: 'khop-lo-tu-dong', rong_m: site.road.rong_m, kieu: site.road.kieu, ghiChu: 'đường nội bộ: vòng quanh nhà trong rào (dải cỏ 3 m), đường vào từ cổng',
+      ...(site.road.lyDo ? { lyDo: site.road.lyDo } : {}),
+    });
+  }
   if (info.hasFence && !opts.noFence) {
     const g = fenceGeom(rel([site.fence.pts])[0], Minv);
     const fm = ensureMat(doc, ['fence_mesh'], [0.6, 0.62, 0.6, 1]), cm = ensureMat(doc, ['concrete'], [0.75, 0.74, 0.7, 1]);
@@ -265,6 +277,7 @@ export async function fitTemplateGlb(buf, lot, roads, opts = {}) {
   const extras = {
     lo: lot.ma, mau_goc: opts.mauGoc || info.meta.lot_id || '', xoay: xf.xoay, tiLe: Math.round(s * 1000) / 1000,
     bo: { nha: bo.nha, tuong: bo.tuong, khac: bo.khac, cay: bo.cay }, cay_moi: site.newTrees.length, nguon: 'khop-lo-tu-dong',
+    ...(site.road ? { duong_noi_bo: { kieu: site.road.kieu, rong_m: site.road.rong_m, giam: !!site.road.giam, ...(site.road.lyDo ? { lyDo: site.road.lyDo } : {}) } } : {}),
   };
   info.top.setExtras({ ...info.meta, khop_lo: extras });
   await doc.transform(prune({ keepLeaves: true, keepExtras: true }));
