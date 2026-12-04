@@ -127,7 +127,8 @@ try {
       const ma = await pick(page, re, prefer);
       if (!ma) { fail(`không thấy lô khớp mẫu ${re}`); continue; }
       const v = await lotView(page, ma);
-      await view(page, v.c[0], v.c[1], v.size * 1.25, 0.8, -0.35);
+      // nhìn chéo vừa (0,6 rad), đủ gần để thấy dải 6–9 m quanh nhà
+      await view(page, v.c[0], v.c[1], v.size * 0.95, 0.6, -0.35);
       await ready(page);
       await shot(page, name);
       report[name] = ma;
@@ -161,7 +162,7 @@ try {
     check(report.callsSoDo < 1500, `lệnh vẽ Sơ đồ ${report.callsSoDo} < 1500`);
     await shot(page, 'so-do-tong.png');
     const xl = await lotView(page, 'CN-XL-11');
-    await view(page, xl.c[0], xl.c[1], xl.size * 1.1, 0.75, -0.35);
+    await view(page, xl.c[0], xl.c[1], xl.size * 0.95, 0.55, -0.35);
     await ready(page);
     await shot(page, 'lo-khao-sat.png');
     // chuyển sang Vệ tinh ngay trên trang: lưới ẩn
