@@ -11,6 +11,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { lotToLocal, lotAt } from './lots.js';
 import { buildEngineModel, lotsWithModels } from './engine-model.js';
 import { pointInPolygon } from '../geo.js';
+import { buildSurveyedLotRoads } from './duong-noi-bo-mesh.js';
 
 const EDGE_Y = 0.22;       // viền lô (trên mặt cỏ/sân phẳng của bộ dựng: 0,01–0,03 m)
 const LABEL_MIN_PX = 34;
@@ -229,9 +230,20 @@ function construct(world, canh, res, opts) {
   // lên ảnh thật; giữ đường + mặt nước (theo SHP), nhà, cây, đèn, rào. Viền lô mảnh, trắng mờ (đọc được trên ảnh).
   let nenMode = 'so-do';
   const flatOnes = () => world.model.children.filter(o => o.name === 'Nền' || o.name === 'Mảng xanh');
+  // đường nội bộ lô CÓ khảo sát (duong-noi-bo-mesh.js): chỉ nền Sơ đồ (ảnh vệ tinh đã có đường thật); dựng lười lần đầu cần
+  let noiBo = null;
+  const ensureNoiBo = () => {
+    if (noiBo || !opts.surveyed?.length) return noiBo;
+    noiBo = buildSurveyedLotRoads({ M, canh, localLots, surveyed: opts.surveyed });
+    engine.noiBo = { ms: noiBo.ms, lots: noiBo.mesh?.userData.lots || [] };
+    if (noiBo.mesh) add(noiBo.mesh, 'Đường nội bộ');
+    return noiBo;
+  };
   const setNen = mode => {
     nenMode = mode === 've-tinh' ? 've-tinh' : 'so-do';
     const sat = nenMode === 've-tinh';
+    if (!sat) ensureNoiBo();
+    if (noiBo?.mesh) noiBo.mesh.visible = !sat;
     for (const o of flatOnes()) o.visible = !sat;
     edgeMat.color.set(sat ? '#ffffff' : EDGE_COLOR);
     edgeMat.transparent = sat;
