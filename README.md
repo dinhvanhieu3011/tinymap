@@ -156,8 +156,18 @@ một GLB MỚI cho từng lô:
   trong) theo khoảng cách cây của mẫu. Vật sân khác (cột cờ, cột đèn, bãi sỏi) giữ nếu trong lô. Trạm bơm trên hồ: chỉ bỏ nền +
   mặt hồ của mẫu (hồ thật do sa bàn vẽ). Nền và sân dựng lại dùng vật liệu RIÊNG (`khop_lo_co` #6f9a4f, `khop_lo_san_be_tong`
   #9a9a96, không vân) — vật liệu của mẫu (lõi) không đổi; mái trắng của mẫu nổi rõ trên sân xám và ảnh vệ tinh.
+- **Đường nội bộ** (đợt 6, chủ dự án 04/12/2026: "nhà xưởng thường có đường bao quanh"; hình học thuần dùng chung
+  `src/saban/duong-noi-bo.js`): lô CN-* (mẫu xưởng) và CC-* có nút `site/internal_road` (nhựa `khop_lo_duong_noi_bo` #606264,
+  cao 0,13 m — trên sân 0,1, nền 0,05; extras `{ rong_m, kieu: 'vong' | 'chu-U' | 'cong', lyDo? }`). Mép ngoài = ranh lô co 3 m
+  (dải cỏ trồng một hàng cây 8–12 m; rào vẫn ở ranh), góc bo 5 m; rộng CN-S 6, CN-M 7, CN-L 8, CN-XL 9, CC 6 m; cách mọi khối
+  lõi ≥ 3 m (vật sân ≥ 1 m). Nhà sát nhau gom thành cụm, cụm cách nhau ≥ rộng thì thêm đường xuyên khe; vật nhỏ (nhà bảo vệ)
+  chạm dải thì vòng lượn vào trong. Lùi dần: vòng kín → vòng hẹp hơn (≥ 4 m) → chữ U/L → chỉ đường vào từ cổng (ghi `lyDo`).
+  Đường vào từ cổng mẫu (khe rào 14 m) xuyên dải cỏ tới ranh, rộng = rộng vòng (≤ 8 m). Sân bê tông trừ phần đường; đáy mật độ
+  (`thuocTinh.day`) chỉ gồm khối lõi — đường không tính. Trạm HT/HC, sân bóng: không có. Lô CN CÓ khảo sát: trang vẽ đường nội bộ
+  từ lô − (nhà khảo sát + 3 m) ở nền **Sơ đồ** (một lưới `Đường nội bộ`, dựng lười lần đầu bật Sơ đồ, ~5 s/11 lô trên máy dev);
+  nền **Vệ tinh** không vẽ (ảnh thật đã có đường).
 - Hướng + tỉ lệ nướng vào nút gốc; gốc GLB = tâm lô ⇒ chỗ đặt `xoay 0`, `tiLe 1`. Extras gốc: `khop_lo { lo, mau_goc, xoay,
-  tiLe, bo: { nha, tuong, khac, cay }, cay_moi, nguon: 'khop-lo-tu-dong' }`.
+  tiLe, bo: { nha, tuong, khac, cay }, cay_moi, duong_noi_bo?, nguon: 'khop-lo-tu-dong' }`.
 - Thử một lô: `node scripts/saban/fit-template.mjs --mau models/factory_template_M.glb --canh canh.json --lo CN-M-05 --ra out.glb`.
 
 **auto-fill.mjs** (chỉ qua HTTP của máy chủ đang chạy: kiểm hợp lệ, `rev`, nhật ký, chặn Host vẫn áp dụng):
