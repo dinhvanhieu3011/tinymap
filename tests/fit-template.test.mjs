@@ -247,6 +247,12 @@ test('fitTemplateGlb + duongNoiBo: nút site/internal_road (extras rong_m/kieu),
   }
   assert.ok(verge > 30, `cây trên dải cỏ: ${verge}`);
   assert.doesNotThrow(() => inspectGlb(r.buf));
+  // mật độ: đáy (coreRings → thuocTinh.day) chỉ gồm khối lõi — không tính đường nội bộ
+  assert.equal(r.coreRings.length, r.keptCore.length);
+  const coreA = r.coreRings.reduce((t, c) => t + Math.abs(c.reduce((a, p, i) => a + p[0] * c[(i + 1) % c.length][1] - c[(i + 1) % c.length][0] * p[1], 0) / 2), 0);
+  const r0b = await fitTemplateGlb(tpl, { ma: 'CN-M-T', rings: [lot] }, roadAt('S'), { mauGoc: 'T' });
+  const coreB = r0b.coreRings.reduce((t, c) => t + Math.abs(c.reduce((a, p, i) => a + p[0] * c[(i + 1) % c.length][1] - c[(i + 1) % c.length][0] * p[1], 0) / 2), 0);
+  near(coreA, coreB, 1e-6, 'đáy lõi y hệt khi bật/tắt đường nội bộ');
   // tắt (mặc định) → không có nút
   const r0 = await fitTemplateGlb(tpl, { ma: 'CN-M-T', rings: [lot] }, roadAt('S'), { mauGoc: 'T' });
   assert.equal(nodeByName(await readDoc(r0.buf), 'internal_road'), undefined);
