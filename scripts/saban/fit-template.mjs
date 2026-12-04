@@ -199,7 +199,8 @@ export async function fitTemplateGlb(buf, lot, roads, opts = {}) {
   const doc = await io.readBinary(buf);
   doc.setLogger(new Logger(Logger.Verbosity.SILENT));
   const info = analyzeTemplate(doc);
-  const fit = fitPlacement(info, lot, roads, opts);
+  // đường nội bộ: lõi lùi thêm cho vòng (3 m cỏ + rộng + 3 m hở) nếu lô đủ chỗ
+  const fit = fitPlacement(info, lot, roads, opts.duongNoiBo > 0 ? { ...opts, ringSetback: 3 + opts.duongNoiBo + 3 + 0.5 } : opts);
   if (!fit.ok) return { ok: false, lyDo: fit.lyDo, candidates: fit.candidates };
   // cây mới dọc rào chỉ khi mẫu có rào (sân bóng, trạm bơm trên hồ: không)
   const site = buildSite(info, lot, fit, { ...opts, noPaving: opts.noPaving || !info.replace.some(n => PAVING.test(n.getName())), noTrees: opts.noTrees || !info.hasFence });

@@ -140,6 +140,16 @@ export function insetRing(ring, d) {
  *   | { ok: false, lyDo, candidates }.
  */
 export function fitPlacement(info, lot, roads = [], opts = {}) {
+  // đường nội bộ (opts.ringSetback = dải cỏ + rộng vòng + khoảng hở): thử trước lõi lùi đủ chỗ cho vòng quanh nhà — tỉ lệ 1, cùng
+  // cạnh mặt tiền với cách khớp thường; không được → cách khớp thường (lùi 6 m, vòng lùi xuống chữ U)
+  if (opts.ringSetback > (opts.setback ?? FIT_DEFAULTS.setback)) {
+    const { ringSetback, ...rest } = opts;
+    const base = fitPlacement(info, lot, roads, rest);
+    if (!base.ok) return base;
+    const ring = fitPlacement(info, lot, roads, { ...rest, setback: ringSetback, noScale: true });
+    if (ring.ok && ring.s === 1 && base.s === 1 && ring.edge?.i === base.edge?.i && ring.bo.nha.length <= base.bo.nha.length) return { ...ring, ringFit: true };
+    return { ...base, ringFit: false };
+  }
   const o = { ...FIT_DEFAULTS, ...opts };
   const lotRings = lot.rings.map(r => open(r));
   const outer = ccw(lotRings[0]);

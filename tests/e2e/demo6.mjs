@@ -98,7 +98,8 @@ try {
   const calls = page => page.evaluate(() => { const st = window.saban.stage; st.renderer.render(st.scene, st.camera); return st.renderer.info.render.calls; });
   const noiBo = page => page.evaluate(() => { const m = window.saban.stage.model.getObjectByName('Đường nội bộ'); return { has: !!m, visible: !!m?.visible, lots: m?.userData.lots || [], ms: window.saban.built.engine.noiBo?.ms ?? null }; });
   /** Nút internal_road trong các GLB khớp lô đã nạp (đếm theo tên nút trong cảnh lớp công trình). */
-  const glbRoads = page => page.evaluate(() => { let n = 0; window.saban.stage.model.traverse(o => { if (o.name === 'internal_road') n++; }); return n; });
+  // lớp công trình gộp lưới theo vật liệu (mất tên nút) → đếm lưới mang vật liệu đường nội bộ của GLB khớp lô
+  const glbRoads = page => page.evaluate(() => { let n = 0; window.saban.stage.model.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m?.name === 'khop_lo_duong_noi_bo')) n++; }); return n; });
   const pick = (page, re, prefer) => page.evaluate(([src, prefer]) => {
     const re = new RegExp(src), cts = window.saban.state.cts.filter(c => c.thuocTinh?.thayLo && re.test(c.thuocTinh.lo || ''));
     const p = cts.find(c => c.thuocTinh.lo === prefer) || cts.find(c => c.thuocTinh.tiLe_mau === 1) || cts[0];
@@ -115,7 +116,7 @@ try {
     const nb = await noiBo(page);
     check(!nb.visible, `Vệ tinh: đường nội bộ lô khảo sát KHÔNG vẽ (${JSON.stringify({ has: nb.has, visible: nb.visible })})`);
     report.glbInternalRoads = await glbRoads(page);
-    console.log(`  nút internal_road trong cảnh: ${report.glbInternalRoads}`);
+    check(report.glbInternalRoads > 0, `lưới vật liệu khop_lo_duong_noi_bo trong cảnh: ${report.glbInternalRoads}`);
     await shot(page, 'tong.png');
     const xl = await lotView(page, 'CN-XL-11');
     await view(page, xl.c[0], xl.c[1], xl.size * 1.1, 0.75, -0.35);
