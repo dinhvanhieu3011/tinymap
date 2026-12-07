@@ -23,17 +23,21 @@ export const VALIDATE_TIMEOUT_MS = 10 * 60_000;
 export const DANG_DUNG = 'đang dựng';
 /** Khoá hỏng/rỗng (không đọc được pid) trẻ hơn mức này coi như đang giữ (tiến trình kia vừa tạo, chưa ghi xong). */
 export const LOCK_FRESH_MS = 30_000;
+/** Khoá có pid còn sống nhưng ghi thời điểm cũ hơn mức này coi như mồ côi (pid đã bị tái dùng sau khi tiến trình dựng chết đột ngột). */
+export const LOCK_MAX_AGE_MS = 2 * 60 * 60_000;
 const SKIP_PREFIX = 'cong-trinh: bỏ chỗ đặt';
 const KIEM = fileURLToPath(new URL('./kiem.mjs', import.meta.url));
 
 /**
  * Kiểm mặc định: chạy `kiem.mjs` (3d-tiles-validator) trong tiến trình con — xem lý do ở đầu kiem.mjs.
- * Quá `timeoutMs` → tiến trình con bị SIGKILL, ném Error('kiểm tile: validator quá thời gian (… ms)'). `script` chỉ cho test.
+ * Quá `timeoutMs` → tiến trình con bị SIGKILL, ném Error('kiểm tile: validator quá thời gian (… ms)'). In ra quá `maxBuffer` byte →
+ * tiến trình con cũng bị giết, ném Error('kiểm tile: validator in quá nhiều …'). `script`, `maxBuffer` chỉ cho test.
  * → { errors: string[], warnings: string[] } (chỉ mức ERROR / WARNING; mọi tileset.json dưới `dir`).
  */
-export function defaultValidate(dir, { timeoutMs = VALIDATE_TIMEOUT_MS, script = KIEM } = {}) {
+export function defaultValidate(dir, { timeoutMs = VALIDATE_TIMEOUT_MS, script = KIEM, maxBuffer = 64 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(process.execPath, [script, dir], { maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: timeoutMs, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
+    execFile(process.execPath, [script, dir], { maxBuffer, windowsHide: true, timeout: timeoutMs, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
+      if (err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') { reject(new Error(`kiểm tile: validator in quá nhiều (vượt maxBuffer ${maxBuffer} byte)`)); return; }
       if (err?.killed) { reject(new Error(`kiểm tile: validator quá thời gian (${timeoutMs} ms)`)); return; }
       if (err) { reject(new Error(`kiểm tile: validator hỏng (${String(stderr || err.message).trim().split('\n')[0]})`)); return; }
       try { resolve(JSON.parse(stdout.trim().split('\n').pop())); } catch { reject(new Error('kiểm tile: validator trả kết quả không đọc được')); }
@@ -113,14 +117,16 @@ function pidAlive(pid) {
 
 /**
  * Khoá dựng của dự án: `<tilesDir>/.khoa` = { pid, batDau, token }, tạo bằng open 'wx' (nguyên tử). Đã có khoá:
- * - pid trong khoá còn sống → đang giữ (dù cũ bao lâu: một lần dựng có thể kéo dài nhiều phút) → null;
+ * - pid trong khoá còn sống và khoá trẻ hơn `maxAgeMs` (theo `batDau`; thiếu/hỏng thì theo mtime tệp) → đang giữ → null. Một lần
+ *   dựng kéo dài vài phút (validator tối đa 10 phút) nên trần mặc định 2 giờ dư nhiều; quá trần → coi là mồ côi: pid đã bị hệ điều
+ *   hành cấp lại cho tiến trình khác sau khi tiến trình dựng chết đột ngột (nếu không, dự án bị kẹt vĩnh viễn);
  * - pid đã chết → khoá mồ côi, cướp (xoá nếu nội dung chưa đổi kể từ lúc đọc, rồi tạo lại);
  * - không đọc được pid (rỗng / hỏng): trẻ hơn LOCK_FRESH_MS → đang giữ (tiến trình kia đang ghi), cũ hơn → cướp.
  * → { release() } | null. release chỉ xoá khoá còn mang token của chính mình.
  * Còn một khe hẹp: hai tiến trình cùng cướp một khoá mồ côi trong cùng vài micro giây — chấp nhận (cần tiến trình chết + hai lần
  * dựng khởi động cùng lúc).
  */
-export async function acquireLock(tilesDir) {
+export async function acquireLock(tilesDir, { maxAgeMs = LOCK_MAX_AGE_MS } = {}) {
   await fs.mkdir(tilesDir, { recursive: true });
   const file = path.join(tilesDir, '.khoa');
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -133,7 +139,11 @@ export async function acquireLock(tilesDir) {
       let text, st;
       try { [text, st] = await Promise.all([fs.readFile(file, 'utf8'), fs.stat(file)]); } catch (e2) { if (e2.code === 'ENOENT') continue; throw e2; }
       let held;
-      try { held = pidAlive(JSON.parse(text).pid); } catch { held = Date.now() - st.mtimeMs < LOCK_FRESH_MS; }
+      try {
+        const k = JSON.parse(text);
+        const t = Date.parse(k.batDau);
+        held = pidAlive(k.pid) && Date.now() - (Number.isFinite(t) ? t : st.mtimeMs) < maxAgeMs;
+      } catch { held = Date.now() - st.mtimeMs < LOCK_FRESH_MS; }
       if (held) return null;
       const again = await fs.readFile(file, 'utf8').catch(() => null);
       if (again === text) await fs.rm(file, { force: true });
@@ -189,13 +199,14 @@ async function inputMtimes(dataRoot, duAn) {
  * `hooks.afterRename()` (chỉ cho test): gọi ngay sau rename `.tmp-<rev>` → `v<rev>`, trước khi đổi con trỏ.
  * `hooks.onLocked()`: gọi ngay sau khi lấy được khoá, trước mọi việc khác (worker ghi trang-thai.json ở đây).
  * Khoá dựng `<tiles>/<duAn>/.khoa` (acquireLock) lấy TRƯỚC khi dọn `.tmp-*` và chọn rev, nhả trong finally ở mọi nhánh. Lần dựng
- * khác đang giữ khoá → { loi: DANG_DUNG } ngay, không đụng `.tmp-*`, con trỏ hay nhật ký.
+ * khác đang giữ khoá → { loi: DANG_DUNG } ngay, không đụng `.tmp-*`, con trỏ hay nhật ký. `lockMaxAgeMs`: trần tuổi khoá
+ * (acquireLock, chỉ cho test).
  * → { rev, dir } | { loi }. Không ném lỗi (trừ khi chính việc ghi nhật ký / tạo khoá hỏng).
  */
-export async function buildProject({ dataRoot, duAn, log = () => {}, keep = 3, validate, validateTimeoutMs = VALIDATE_TIMEOUT_MS, hooks = {} } = {}) {
+export async function buildProject({ dataRoot, duAn, log = () => {}, keep = 3, validate, validateTimeoutMs = VALIDATE_TIMEOUT_MS, lockMaxAgeMs = LOCK_MAX_AGE_MS, hooks = {} } = {}) {
   if (typeof duAn !== 'string' || !ID_RE.test(duAn)) return { loi: `id dự án không hợp lệ: ${duAn}` };
   const tilesDir = path.join(dataRoot, 'tiles', duAn);
-  const lock = await acquireLock(tilesDir);
+  const lock = await acquireLock(tilesDir, { maxAgeMs: lockMaxAgeMs });
   if (!lock) return { loi: DANG_DUNG };
   try {
     await hooks.onLocked?.();

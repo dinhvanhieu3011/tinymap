@@ -538,7 +538,7 @@ test('(n) hai buildProject cùng lúc trên một dự án → đúng một côn
 
   // khoá do tiến trình khác còn sống giữ (pid của chính test) → "đang dựng", không đụng .tmp-*, con trỏ, nhật ký
   await fs.mkdir(path.join(tilesDir(root), '.tmp-5'));
-  await fs.writeFile(path.join(tilesDir(root), '.khoa'), JSON.stringify({ pid: process.pid, batDau: '2026-01-01T00:00:00.000Z', token: 'khac' }));
+  await fs.writeFile(path.join(tilesDir(root), '.khoa'), JSON.stringify({ pid: process.pid, batDau: new Date().toISOString(), token: 'khac' }));
   assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
   assert.deepEqual(await ls(tilesDir(root)), ['.khoa', '.tmp-5', 'hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1']);
   assert.equal((await logLines(root)).length, 1);
@@ -593,17 +593,54 @@ test('(q) validator treo → giết sau timeoutMs; buildProject dọn .tmp, ghi 
   const before = await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8');
   const pidFile = path.join(root, 'pid-treo.txt');
   const script = await hangingValidator(pidFile);
-  const t = Date.now();
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: dir => defaultValidate(dir, { timeoutMs: 300, script }) });
-  assert.equal(r.loi, 'kiểm tile: validator quá thời gian (300 ms)');
-  assert.ok(Date.now() - t < 20_000);
+  // máy chậm: node con có thể bị giết trước khi kịp ghi pid → thử lại với trần lớn dần cho tới khi có tệp pid (máy nhanh: một lần 300 ms)
+  let r, ms, rev = 1;
+  for (ms of [300, 1500, 6000]) {
+    rev++;
+    const t = Date.now();
+    r = await buildProject({ dataRoot: root, duAn: 'mau', validate: dir => defaultValidate(dir, { timeoutMs: ms, script }) });
+    assert.equal(r.loi, `kiểm tile: validator quá thời gian (${ms} ms)`);
+    assert.ok(Date.now() - t < 20_000 + ms);
+    if (await exists(pidFile)) break;
+  }
   const pid = Number(await fs.readFile(pidFile, 'utf8'));
   assert.ok(pid > 0);
   assert.equal(pidAlive(pid), false, 'tiến trình validator đã bị giết');
   assert.equal(await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8'), before);
   assert.deepEqual(await ls(tilesDir(root)), ['hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1']);
   const line = (await logLines(root)).at(-1);
-  assert.deepEqual([line.rev, line.loi], [2, 'kiểm tile: validator quá thời gian (300 ms)']);
+  assert.deepEqual([line.rev, line.loi], [rev, `kiểm tile: validator quá thời gian (${ms} ms)`]);
+});
+
+test('validator in quá maxBuffer → lỗi nói rõ vượt bộ đệm (không nhầm thành quá thời gian)', async () => {
+  const d = await fs.mkdtemp(path.join(os.tmpdir(), 'tiles-publish-'));
+  TMP.push(d);
+  const script = path.join(d, 'on-ao.mjs');
+  await fs.writeFile(script, `process.stdout.write('x'.repeat(100000)); setInterval(() => {}, 1000);
+`);
+  await assert.rejects(defaultValidate(d, { script, maxBuffer: 1000, timeoutMs: 60_000 }), { message: 'kiểm tile: validator in quá nhiều (vượt maxBuffer 1000 byte)' });
+});
+
+test('(r) khoá có pid còn sống nhưng quá trần tuổi (pid bị tái dùng) bị cướp; khoá trẻ có pid sống vẫn được giữ', async () => {
+  const root = await makeProject({ ct: false });
+  await fs.mkdir(tilesDir(root), { recursive: true });
+  const f = path.join(tilesDir(root), '.khoa');
+  // pid sống (chính test), batDau 3 giờ trước → quá trần mặc định 2 giờ → cướp
+  await fs.writeFile(f, JSON.stringify({ pid: process.pid, batDau: new Date(Date.now() - 3 * 3600_000).toISOString(), token: 'cu' }));
+  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 1);
+  assert.equal(await exists(f), false, 'khoá đã nhả');
+  // pid sống, batDau vừa xong → giữ
+  await fs.writeFile(f, JSON.stringify({ pid: process.pid, batDau: new Date().toISOString(), token: 'moi' }));
+  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+  // trần tiêm qua lockMaxAgeMs: khoá 10 s tuổi, trần 5 s → cướp; trần mặc định → giữ
+  await fs.writeFile(f, JSON.stringify({ pid: process.pid, batDau: new Date(Date.now() - 10_000).toISOString(), token: 'vua' }));
+  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok, lockMaxAgeMs: 5000 })).rev, 2);
+  // không có batDau → tuổi theo mtime tệp khoá
+  await fs.writeFile(f, JSON.stringify({ pid: process.pid, token: 'khong-gio' }));
+  const old = new Date(Date.now() - 3 * 3600_000);
+  await fs.utimes(f, old, old);
+  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 3);
 });
 
 test('worker.mjs: khoá đang bị giữ → thoát 1 "đang dựng", không đụng trang-thai.json/.tmp-*; SABAN_DATA rỗng → mặc định data', async () => {
