@@ -1,6 +1,7 @@
 // Nguồn của một lớp (layer-sources.mjs) → cây tile + GLB + tileset.json (spec 5.2 bước 3).
 // Cây: quadtree trên hộp bao areaRing (tileset.mjs partition), chia theo kích thước tới lá ≤ LEAF_SIZE mét một cạnh.
-// Nội dung ô (refine 'ADD' cho mọi lớp — mỗi hình đúng một ô, ô con chỉ THÊM vào ô cha):
+// Nội dung ô (refine mặc định 'ADD' — năm lớp engine: mỗi hình đúng một ô, ô con chỉ THÊM vào ô cha; lớp cong-trinh dùng
+// 'REPLACE' + encode riêng, xem layer-cong-trinh.mjs):
 // - nguồn 'whole' (đường, nước, nền, lô…): hình ở lá; nút trong không có nội dung, geometricError = EMPTY_K × cạnh ô (m) —
 //   viewer đi xuống tới lá từ ~180 km trở lại (giống trang sửa: đường/nước hiện ở mọi khoảng cách; với ADD, nút không nội dung
 //   mà không được chia tiếp thì vùng đó trống), lá 0.
@@ -27,8 +28,9 @@ const walk = (n, f) => { f(n); n.children.forEach(c => walk(c, f)); };
 /**
  * Lập kế hoạch ô (chưa ghi gì): → { root, tiles: Map<node, { objects: Object3D[], coarse: boolean }> } | null (không đơn vị).
  * Mỗi nút có `id` ('t', 't-0', 't-0-3'…: chỉ số con trong mảng children), `coarse` (nút xa), `hold` (nút có nội dung).
+ * coarseSize: nút xa = nút cao nhất có cạnh ≤ coarseSize (hoặc có mọi con là lá); 2 × LEAF_SIZE → nút xa luôn là cha của lá.
  */
-export function planLayer(sources, bounds) {
+export function planLayer(sources, bounds, { coarseSize = COARSE_SIZE } = {}) {
   let side = LEAF_SIZE;
   while (side < Math.max(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1])) side *= 2;
   bounds = { min: [...bounds.min], max: [bounds.min[0] + side, bounds.min[1] + side] };
@@ -52,7 +54,7 @@ export function planLayer(sources, bounds) {
   const coarseOf = new Map();
   if (hasChunk) {
     const mark = (n, holder) => {
-      if (!holder && !n.children.every(c => !c.children.length) && sideOf(n) > COARSE_SIZE) { n.children.forEach(c => mark(c, null)); return; }
+      if (!holder && !n.children.every(c => !c.children.length) && sideOf(n) > coarseSize) { n.children.forEach(c => mark(c, null)); return; }
       const h = holder ?? n;
       if (!holder) n.coarse = true;
       if (!n.children.length) coarseOf.set(n, h);
@@ -97,13 +99,22 @@ function featureRows(objects, spec) {
   return rows.length ? rows : null;
 }
 
+/** GLB của một ô từ hình THREE: bảng thuộc tính theo `features` (xem featureRows) + writeGlb. → { buf, bytes, bbox }. */
+export async function encodeTile(objects, features = null) {
+  const props = featureRows(objects, features);
+  return writeGlb(objects, props ? { features: { name: features.name, ids: features.ids, props, types: features.types } } : {});
+}
+
 /**
  * Ghi một lớp: GLB cho mỗi ô có nội dung + tileset.json vào `dir`. features: { name, ids, types, rowsOf, row } | null.
+ * Tuỳ chọn (mặc định = năm lớp engine): `refine` ('ADD' | 'REPLACE', cho mọi ô); `coarseSize` (m, nút xa = nút cao nhất có cạnh ≤
+ * coarseSize — xem planLayer); `encode(tile, node) → Promise<{ buf, bytes, bbox }>` thay encodeTile cho ô `tile`
+ * ({ objects, coarse }, `objects` là những gì nguồn trả — không bắt buộc là THREE khi encode tự ghi).
  * → LayerInfo { dir, bytes, files, box: { min:[3], max:[3] }, tiles } (hệ cảnh) hoặc null nếu lớp không có hình.
  * Ô vượt MAX_LEAF_BYTES → ném lỗi (lá ≤ 350 m nên không xảy ra ở quy mô hiện tại; xảy ra thì phải hạ LEAF_SIZE).
  */
-export async function writeLayer(sources, { bounds, dir, features = null }) {
-  const plan = planLayer(sources, bounds);
+export async function writeLayer(sources, { bounds, dir, features = null, refine = 'ADD', coarseSize = COARSE_SIZE, encode = null }) {
+  const plan = planLayer(sources, bounds, { coarseSize });
   if (!plan) return null;
   const { root, tiles } = plan;
   await fs.mkdir(dir, { recursive: true });
@@ -111,8 +122,7 @@ export async function writeLayer(sources, { bounds, dir, features = null }) {
   const box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   const uri = new Map(), xz = new Map();
   for (const [n, t] of tiles) {
-    const props = featureRows(t.objects, features);
-    const r = await writeGlb(t.objects, props ? { features: { name: features.name, ids: features.ids, props, types: features.types } } : {});
+    const r = encode ? await encode(t, n) : await encodeTile(t.objects, features);
     if (r.bytes > MAX_LEAF_BYTES) throw new Error(`layers: ô ${n.id} của ${path.basename(dir)} nặng ${r.bytes} B > MAX_LEAF_BYTES`);
     const file = n.id + '.glb';
     await fs.writeFile(path.join(dir, file), r.buf);
@@ -139,7 +149,7 @@ export async function writeLayer(sources, { bounds, dir, features = null }) {
     return n.coarse || n.underCoarse ? s / NEAR_DIV : s * EMPTY_K;
   };
   walk(root, n => { if (n.coarse || n.underCoarse) n.children.forEach(c => { c.underCoarse = true; }); });
-  const ts = toTileset(root, { zMin: box.min[1], zMax: box.max[1], refine: 'ADD', contentUri: n => uri.get(n), errorOf });
+  const ts = toTileset(root, { zMin: box.min[1], zMax: box.max[1], refine, contentUri: n => uri.get(n), errorOf });
   await fs.writeFile(path.join(dir, 'tileset.json'), JSON.stringify(ts, null, 2));
   let count = 0; walk(root, () => count++);
   return { dir, bytes, files, box, tiles: count };

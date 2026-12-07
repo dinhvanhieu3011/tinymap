@@ -12,7 +12,7 @@ import { MeshoptDecoder } from 'meshoptimizer';
 import { buildEngineLayers, clipToRing, ENGINE_LAYERS } from '../server/tiles/layers.mjs';
 import { engineSources, STATIC_LAYER, CHUNK_LAYER, FLAT, MISSING, LO_GREY, LO_FEATURES, NHA_FEATURES } from '../server/tiles/layer-sources.mjs';
 import { planLayer, writeLayer, LEAF_SIZE } from '../server/tiles/layer-tiles.mjs';
-import { MAX_LEAF_BYTES } from '../server/tiles/gltf-out.mjs';
+import { MAX_LEAF_BYTES, writeGlb } from '../server/tiles/gltf-out.mjs';
 import { composeChunk, makeChunkMaterials } from '../src/scene/compose.js';
 import { pointInRing } from '../src/geo.js';
 import { createStore } from '../server/store.mjs';
@@ -353,6 +353,34 @@ test('ô có đơn vị nhưng nguồn không ra hình → không có ô, cây t
   const dir2 = path.join(await tmpDir(), 'rong');
   assert.equal(await writeLayer([none], { bounds, dir: dir2 }), null);
   assert.ok(!existsSync(dir2));
+});
+
+test('writeLayer: refine REPLACE, coarseSize, encode riêng (lớp cong-trinh); mặc định vẫn ADD', async () => {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshStandardMaterial(); mat.name = 'thu';
+  // nguồn chunk: mỗi đơn vị một phần xa (hộp) + một phần gần
+  const mk = (u, near) => ({ object: new THREE.Mesh(box, mat).translateX(u.x).translateZ(-u.y), near });
+  const src = { name: 'Thử', kind: 'chunk', units: [{ x: 10, y: 10 }, { x: 400, y: 10 }, { x: 10, y: 1000 }], build: us => us.flatMap(u => [mk(u, false), mk(u, true)]) };
+  const bounds = { min: [0, 0], max: [1400, 1400] };
+  const calls = [];
+  const encode = async (t, n) => { calls.push({ id: n.id, coarse: t.coarse, n: t.objects.length }); return writeGlb(t.objects); };
+  const dir = path.join(await tmpDir(), 'thay');
+  const info = await writeLayer([src], { bounds, dir, refine: 'REPLACE', coarseSize: 2 * LEAF_SIZE, encode });
+  const ts = JSON.parse(await fs.readFile(path.join(dir, 'tileset.json'), 'utf8'));
+  const tiles = tilesOf(ts);
+  assert.ok(tiles.every(t => t.refine === 'REPLACE'));
+  assert.equal(tiles.length, info.tiles);
+  // coarseSize 700: nút xa là các nút 700 m (cha của lá), không phải gốc 1400 m
+  const coarse = calls.filter(c => c.coarse), leaves = calls.filter(c => !c.coarse);
+  assert.deepEqual(coarse.map(c => c.n).sort(), [1, 2], 'hai nút 700 m: một có 2 đơn vị, một có 1');
+  assert.equal(leaves.length, 3);
+  assert.ok(leaves.every(c => c.n === 1));
+  assert.ok(coarse.every(c => c.id.split('-').length === 2), 'nút xa ở độ sâu 1');
+  assert.equal(info.files, calls.length);
+  // mặc định: ADD, encodeTile
+  const dir2 = path.join(await tmpDir(), 'them');
+  await writeLayer([src], { bounds, dir: dir2 });
+  assert.ok(tilesOf(JSON.parse(await fs.readFile(path.join(dir2, 'tileset.json'), 'utf8'))).every(t => t.refine === 'ADD'));
 });
 
 test('(f) không có lô → không có khoá lo, không có thư mục lo', async () => {
