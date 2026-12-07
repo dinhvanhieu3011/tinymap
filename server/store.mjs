@@ -45,6 +45,10 @@ function checkDuAn(d) {
   if (!isObj(d.goc) || !Number.isFinite(d.goc.lon) || !Number.isFinite(d.goc.lat)) throw corrupt('du-an.json', 'goc.lon/goc.lat phải là số');
   for (const k of ['mauLoaiDat']) if (d[k] != null && !isObj(d[k])) throw corrupt('du-an.json', `${k} phải là object`);
   if (d.loXayDung != null && !Array.isArray(d.loXayDung)) throw corrupt('du-an.json', 'loXayDung phải là mảng');
+  const c = d.caoDo;
+  if (c != null && (!isObj(c) || !Number.isFinite(c.geoidN) || !Number.isFinite(c.sanNen) || typeof c.nguon !== 'string')) {
+    throw corrupt('du-an.json', 'caoDo phải là { geoidN: số, sanNen: số, nguon: chuỗi }');
+  }
 }
 
 /**
@@ -124,18 +128,20 @@ export function createStore(root, { renameSleep } = {}) {
 
   async function readCanh(id) {
     const dir = await projectDir(id);
-    const [duAn, nen, lo, ct, tv] = await Promise.all([
+    const [duAn, nen, lo, ct, tv, ks] = await Promise.all([
       readJsonFile(path.join(dir, 'du-an.json'), 'du-an.json'),
       readJsonFile(path.join(dir, 'nen.json'), 'nen.json'),
       readJsonFile(path.join(dir, 'lo.json'), 'lo.json'),
       readJsonFile(path.join(dir, 'cong-trinh.json'), 'cong-trinh.json', { optional: true }),
       readJsonFile(path.join(base, 'mo-hinh', 'thu-vien.json'), 'thu-vien.json', { optional: true }),
+      readJsonFile(path.join(dir, 'khao-sat.json'), 'khao-sat.json', { optional: true }),
     ]);
     if (!lo || !Array.isArray(lo.lo)) throw new StoreError('CORRUPT', 'lo.json sai cấu trúc', { file: 'lo.json' });
     checkDuAn(duAn);
     checkNen(nen);
+    if (ks !== undefined && !(isObj(ks) && Array.isArray(ks.features))) throw corrupt('khao-sat.json', 'features phải là mảng');
     const revOf = d => (Number.isFinite(d?.rev) ? d.rev : 0);
-    return { duAn, nen, lo: lo.lo, congTrinh: ct?.ct ?? [], thuVien: tv?.mh ?? [], revCongTrinh: revOf(ct), revThuVien: revOf(tv) };
+    return { duAn, nen, lo: lo.lo, congTrinh: ct?.ct ?? [], thuVien: tv?.mh ?? [], revCongTrinh: revOf(ct), revThuVien: revOf(tv), khaoSat: ks?.features ?? null };
   }
 
   /** Tập id lô của dự án (từ lo.json). Dự án không có → NOT_FOUND, id sai → BAD_ID. */

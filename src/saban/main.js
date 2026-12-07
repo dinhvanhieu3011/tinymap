@@ -12,7 +12,6 @@
 //   đưa đối tượng về chỗ cũ. 409 (rev cũ) → báo "Có người vừa sửa", chờ hàng ghi rỗi, nạp lại cảnh, giữ chọn nếu còn.
 import './saban.css';
 import { World } from '../scene/world.js';
-import songkhoai from '../assets/songkhoai.json';
 import {
   getCanh, listProjects, addPlacement, patchPlacement, deletePlacement, flushWrites, ApiConflict,
 } from './api.js';
@@ -442,12 +441,11 @@ function pickPlacementFromList(id) {
 }
 
 /**
- * Công trình khảo sát (khoanh từ ảnh vệ tinh, kèm trong gói trang: src/assets/songkhoai.json → congtrinh) cho dự án Sông Khoai;
- * dự án khác: không có. Bộ dựng cảnh vẽ chúng đúng hiện trạng (nhiều nhà mỗi lô), trừ lô đã có mô hình GLB đặt sẵn.
+ * Công trình khảo sát (khoanh từ ảnh vệ tinh) của dự án: data/du-an/<id>/khao-sat.json qua readCanh → canh.khaoSat;
+ * dự án không có tệp: null. Bộ dựng cảnh vẽ chúng đúng hiện trạng (nhiều nhà mỗi lô), trừ lô đã có mô hình GLB đặt sẵn.
  */
 function surveyedFor(canh) {
-  const id = String(canh?.duAn?.id || '');
-  return /song-?khoai/i.test(id) || /Sông Khoai/i.test(canh?.duAn?.ten || '') ? songkhoai.congtrinh : null;
+  return canh?.khaoSat ?? null;
 }
 
 function noonToday(lat, lon) {
