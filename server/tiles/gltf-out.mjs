@@ -123,7 +123,8 @@ function toMaterial(doc, m) {
  * Ghi các object THREE (Mesh / InstancedMesh / Group, duyệt con) thành một GLB.
  * Mỗi mesh là một node phẳng dưới scene, mang matrixWorld của nó (không nướng vào đỉnh).
  * opts.features = { name, ids, props }: thuộc tính đỉnh `ids` (chỉ số đối tượng, float) → `_FEATURE_ID_0` + EXT_mesh_features
- * trỏ bảng thuộc tính `props` (EXT_structural_metadata). Không có `features` thì `ids` không được ghi.
+ * trỏ bảng thuộc tính `props` (EXT_structural_metadata). Không có `features` thì `ids` không được ghi. Mesh thiếu `ids` không
+ * mang feature ID; không mesh nào có `ids` → ném Error('features: không object nào có thuộc tính <ids>').
  * Nén: meshopt mức 'high' — POSITION lượng tử 16 bit, COLOR_0 16 bit (unsigned short chuẩn hoá), NORMAL lọc bát diện 8 bit;
  * _AINFO/_AROAD/_FEATURE_ID_0/instancing chỉ nén không mất (filter NONE), vẫn là FLOAT/UNSIGNED_SHORT.
  * Trả { buf, bytes, bbox: { min, max } } — bbox trong hệ cảnh, = Box3.setFromObject gộp mọi object (kể cả instance).
@@ -151,6 +152,7 @@ export async function writeGlb(objects, opts = {}) {
 
   const mats = new Map();
   const meshCache = new Map();
+  let featured = 0; // số primitive nhận _FEATURE_ID_0
   const toMesh = o => {
     const g = o.geometry;
     const key = g.uuid + '|' + o.material.uuid;
@@ -184,6 +186,7 @@ export async function writeGlb(objects, opts = {}) {
       prim.setAttribute('_FEATURE_ID_0', accessor(arr, 1));
       const fid = featureExt.createFeatureID().setFeatureCount(n).setAttribute(0).setPropertyTable(table);
       prim.setExtension('EXT_mesh_features', featureExt.createFeatures().addFeatureID(fid));
+      featured++;
     }
     const mesh = doc.createMesh(o.name).addPrimitive(prim);
     meshCache.set(key, mesh);
@@ -208,6 +211,9 @@ export async function writeGlb(objects, opts = {}) {
     }
     scene.addChild(node);
   }
+  // Mesh thiếu `ids` được bỏ qua (gọi lẫn nhà với hình khác), nhưng không mesh nào có thì là lỗi gọi (sai tên, chọn nhầm mesh):
+  // ném trước khi ghi, Document cục bộ bị bỏ.
+  if (table && featured === 0) throw new Error('features: không object nào có thuộc tính ' + features.ids);
 
   const box = new THREE.Box3();
   for (const root of objects) box.union(new THREE.Box3().setFromObject(root));

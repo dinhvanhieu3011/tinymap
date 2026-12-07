@@ -222,6 +222,28 @@ test('features: cột có kiểu lẫn lộn → ném lỗi rõ', async () => {
   );
 });
 
+test('features: sai tên ids (không mesh nào có) → ném; gọi lẫn → chỉ mesh có ids mang EXT_mesh_features', async () => {
+  const blds = await nhaMau(4);
+  const nha = new THREE.Mesh(buildBuildings(blds).geometry, buildingMaterial());
+  nha.name = 'Nhà';
+  const props = blds.map((_, i) => ({ maLo: `L${i + 1}` }));
+  await assert.rejects(
+    writeGlb([nha], { features: { name: 'nha', ids: 'bIdx', props } }),
+    { message: 'features: không object nào có thuộc tính bIdx' },
+  );
+
+  const tri = triMesh();
+  tri.name = 'Tam giác';
+  const r = await writeGlb([nha, tri], { features: { name: 'nha', ids: 'bIndex', props } });
+  const { doc } = await readBack(r.buf);
+  const byName = Object.fromEntries(meshNodes(doc).map(n => [n.getName(), n.getMesh().listPrimitives()[0]]));
+  assert.deepEqual(Object.keys(byName).sort(), ['Nhà', 'Tam giác']);
+  assert.equal(byName['Nhà'].getExtension('EXT_mesh_features').listFeatureIDs()[0].getFeatureCount(), 4);
+  assert.ok(byName['Nhà'].getAttribute('_FEATURE_ID_0'));
+  assert.equal(byName['Tam giác'].getExtension('EXT_mesh_features'), null);
+  assert.equal(byName['Tam giác'].getAttribute('_FEATURE_ID_0'), null);
+});
+
 function triMesh(mat) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 10, 0, 0, 0, 0, -10], 3));
