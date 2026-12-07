@@ -80,7 +80,7 @@ const u8 = ta => {
 };
 
 /** Bảng thuộc tính EXT_structural_metadata (một hàng cho mỗi props[i]); trả PropertyTable. */
-function writeFeatureTable(doc, { name, props, types = {} }) {
+export function writeFeatureTable(doc, { name, props, types = {} }) {
   if (!IDENT.test(name ?? '')) throw new TypeError(`features.name "${name}" phải là định danh [A-Za-z_][A-Za-z0-9_]*`);
   if (!Array.isArray(props) || props.length === 0) throw new TypeError('features.props phải có ít nhất một hàng');
   const ext = doc.createExtension(EXTStructuralMetadata);
