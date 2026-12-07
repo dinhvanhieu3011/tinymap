@@ -1,7 +1,7 @@
 // Lớp 3D Tiles `cong-trinh` (spec 5.2 bước 2–3, 7; 5.3): mọi GLB đã đặt (`canh.congTrinh`, trừ 'cho-dat') của MỌI loại mẫu
 // (cong-trinh, khac, cay, den — quyết định của chủ trì: một lớp cho mọi chỗ đặt).
 // Cây tile: layer-tiles.mjs (quadtree, lá ≤ LEAF_SIZE m), nguồn 'chunk', refine 'REPLACE':
-// - ô thô = cha trực tiếp của lá (coarseSize 2 × LEAF_SIZE): mỗi chỗ đặt một mesh xám (vật liệu COARSE_MATERIAL) gồm các HỘP THÂN
+// - ô thô = cha trực tiếp của lá (coarseSize 2 × LEAF_SIZE): mỗi chỗ đặt một mesh tô màu thân (COLOR_0; vật liệu COARSE_MATERIAL) gồm các HỘP THÂN
 //   của mẫu (bodyBoxes: khối công trình nhìn thấy, bỏ nền/sân/đường/hàng rào/cây — KHÔNG phải bbox cả mẫu, vì mẫu "cả lô" có bbox
 //   gồm cả khuôn viên), cùng ma trận đặt với mô hình — ghi bằng writeGlb (encodeTile);
 // - lá: GLB đầy đủ của từng chỗ đặt — THAY hộp khi nạp. Ghi bằng gltf-transform (không qua THREE) để giữ nguyên vật liệu PBR
@@ -29,22 +29,67 @@ const Z_LIMIT = 10000; // m: chặn z vô lý, như placement.js
 const FEATURE_NAME = 'cong_trinh';
 const TYPES = { ma_cho_dat: 'STRING', ma_mo_hinh: 'STRING', ten_mo_hinh: 'STRING', loai: 'STRING' };
 /**
- * Quy tắc hộp thân (bodyBoxes), đơn vị mét (đã nhân heSo):
- * - nút có tên (hoặc nút cha có tên) chứa một từ trong BODY_SKIP (tách theo `_`, `-`, khoảng trắng, chữ thường) bị bỏ cả cây con —
- *   mẫu thật của dự án đặt khuôn viên dưới nút `site` (ground, paving, internal_road, fence, trees, lawn_and_hedges…);
- * - mỗi thành phần liên thông (theo chỉ số đỉnh) còn lại: bỏ nếu là mảng phẳng sát đáy mẫu (cao < FLAT_H và đáy < FLAT_H trên đáy
- *   mẫu) — sân, mặt bãi, mặt nước không đặt tên;
- * - gộp các thành phần có hình chiếu bằng chồng nhau hoặc cách nhau ≤ MERGE_GAP thành một hộp; bỏ hộp có đáy < MIN_AREA m²
- *   (cột đèn, biển, cọc) trừ khi đó là hộp duy nhất còn lại.
- * Không còn gì (mẫu chỉ có hình phẳng / mọi thứ bị bỏ theo tên) → một hộp = bbox cả mẫu (như trước đây).
+ * Thân công trình (bodyBoxes) — hộp + màu cho mức thô; đơn vị mét (đã nhân heSo).
+ * Tên nút → TỪ: tách camelCase, rồi theo mọi ký tự không phải chữ/số, chữ thường ('IfcSite' → ifc, site; 'ground_floor' → ground, floor).
+ * - Nút "khuôn viên" (một từ thuộc BODY_SKIP, hoặc `ground` KHÔNG theo sau bởi `floor`/`level`, hoặc `parking` khi cả cây con phẳng —
+ *   cao < FLAT_H) bị bỏ cả cây con; mẫu thật của dự án đặt khuôn viên dưới nút `site` (ground, paving, internal_road, fence, trees…).
+ *   Ngoại lệ — nút CHỨA: nút ở mức đầu của cảnh (con trực tiếp của scene) hoặc nút có một hậu duệ mang từ trong BODY_KEEP (building,
+ *   house, office…): chỉ bỏ hình RIÊNG của nút đó, các con xét theo tên của chính chúng (vd. gốc IFC `Site` › `Building` › …).
+ *   Nút mức đầu tên `scene`/`root`/`model` không có gì đặc biệt (không phải từ khuôn viên).
+ * - Đỉnh hàn theo vị trí (cùng toạ độ = một đỉnh) rồi tìm thành phần liên thông (union-find): O(n) theo số đỉnh/tam giác, kể cả
+ *   lưới không chỉ số. Thành phần phẳng sát đáy mẫu (cao < FLAT_H và đáy < FLAT_H trên đáy mẫu) — sân, mặt bãi không tên — bị bỏ.
+ * - Gộp: hộp của các thành phần nới MERGE_GAP / 2 mỗi phía, vẽ lên lưới đều ≤ MERGE_GRID × MERGE_GRID ô phủ hộp bao mẫu (ô ≥
+ *   MERGE_GAP); thành phần chung một ô → một nhóm (union-find); lặp trên hộp nhóm tới khi ổn định (≤ MERGE_PASSES lượt). Chi phí
+ *   ≤ MERGE_PASSES × (MERGE_CELL_BUDGET + MERGE_GRID²). Hai hộp cách nhau ≤ MERGE_GAP luôn gộp; cách xa hơn (tới ~1 ô) có thể gộp.
+ * - Chặn: hơn MAX_COMPONENTS thành phần sau khi hàn, hoặc vẽ lưới vượt MERGE_CELL_BUDGET ô → KHÔNG gộp, một hộp = hộp bao của MỌI
+ *   thành phần thân đã giữ (không phải bbox cả mẫu).
+ * - Bỏ hộp đáy < MIN_AREA m² (cột đèn, biển, cọc) trừ khi đó là hộp duy nhất. Không còn gì → một hộp = bbox cả mẫu, màu xám COARSE_GREY.
+ * Màu mỗi hộp: trung bình baseColorFactor (tuyến tính) của các primitive trong hộp, trọng số = diện tích mặt hướng lên (mái nhìn từ
+ * trên); hộp không có mặt hướng lên → trọng số theo số tam giác. Kết cấu baseColorTexture KHÔNG được giải (không thêm thư viện): chỉ
+ * dùng hệ số. Rồi tint(): bớt bão hoà TINT_DESAT, sáng thêm TINT_LIGHT (trong sRGB) để hộp đọc như mái ở trang sửa.
  */
-export const BODY_SKIP = ['site', 'ground', 'terrain', 'paving', 'pave', 'road', 'roads', 'fence', 'fences', 'tree', 'trees', 'lawn',
-  'hedge', 'hedges', 'grass', 'gravel', 'landscape', 'parking'];
-export const FLAT_H = 1.5;     // m
-export const MERGE_GAP = 2;    // m
-export const MIN_AREA = 10;    // m²
-const SKIP_WORDS = new Set(BODY_SKIP);
-const skipName = name => String(name ?? '').toLowerCase().split(/[_\-\s.]+/).some(w => SKIP_WORDS.has(w));
+export const BODY_SKIP = ['site', 'terrain', 'paving', 'pave', 'road', 'roads', 'fence', 'fences', 'tree', 'trees', 'lawn',
+  'hedge', 'hedges', 'grass', 'gravel', 'landscape'];
+export const BODY_KEEP = ['building', 'buildings', 'house', 'office', 'factory', 'warehouse', 'workshop', 'hall', 'tower', 'storey',
+  'story', 'floor', 'level', 'shed', 'garage', 'station', 'plant'];
+export const FLAT_H = 1.5;            // m
+export const MERGE_GAP = 2;           // m
+export const MIN_AREA = 10;           // m²
+export const MAX_COMPONENTS = 20000;  // thành phần sau khi hàn — hơn thì không gộp (xem trên)
+export const MERGE_GRID = 256;        // ô mỗi cạnh lưới gộp (tối đa)
+export const MERGE_CELL_BUDGET = 4e6; // tổng số ô được vẽ mỗi lượt gộp
+export const MERGE_PASSES = 8;
+export const COARSE_GREY = '#9e9e9e';
+export const TINT_DESAT = 0.2, TINT_LIGHT = 0.1;
+const SKIP_WORDS = new Set(BODY_SKIP), KEEP_WORDS = new Set(BODY_KEEP);
+const words = name => String(name ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const hasKeep = node => {
+  let found = false;
+  node.traverse(n => { if (!found && n !== node && words(n.getName()).some(w => KEEP_WORDS.has(w))) found = true; });
+  return found;
+};
+
+/**
+ * Tên nút → 'skip' (bỏ cả cây con) | 'container' (chỉ bỏ hình riêng) | null (giữ). top: con trực tiếp của scene; flat: ngưỡng phẳng
+ * theo đơn vị tệp (FLAT_H / heSo).
+ */
+export function siteRole(node, { top = false, flat = FLAT_H } = {}) {
+  const w = words(node.getName());
+  let site = w.some(x => SKIP_WORDS.has(x));
+  if (!site) site = w.some((x, i) => x === 'ground' && !['floor', 'level'].includes(w[i + 1]));
+  if (!site && w.includes('parking')) { const b = getBounds(node); site = !(b.max[1] - b.min[1] >= flat); }
+  if (!site) return null;
+  return top || hasKeep(node) ? 'container' : 'skip';
+}
+
+/** Màu tuyến tính → màu hộp: bớt bão hoà, sáng thêm (trong sRGB), trả tuyến tính [r, g, b]. */
+export function tint([r, g, b]) {
+  const s = new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace).getRGB({}, THREE.SRGBColorSpace);
+  const L = 0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b;
+  const [R, G, B] = [s.r, s.g, s.b].map(v => { const d = v + (L - v) * TINT_DESAT; return Math.min(1, d + (1 - d) * TINT_LIGHT); });
+  const c = new THREE.Color().setRGB(R, G, B, THREE.SRGBColorSpace);
+  return [c.r, c.g, c.b];
+}
 
 /** Phần mở rộng của tệp mẫu KHÔNG chép sang lá (nén/lượng tử do meshopt của lá tự đặt lại). */
 const SKIP_EXT = new Set(['EXT_meshopt_compression', 'KHR_mesh_quantization']);
@@ -79,65 +124,127 @@ export function placementMatrix(ct, proj, bbox, heSo = 1) {
   return m.multiply(new THREE.Matrix4().makeTranslation(0, groundOffset(bbox), 0)).multiply(new THREE.Matrix4().makeScale(h, h, h));
 }
 
+/** Hộp + tổng màu: { min, max, a (diện tích mái), c: [r,g,b]·a, n (số tam giác), cn: [r,g,b]·n }. */
+const growBox = (o, b) => {
+  for (let k = 0; k < 3; k++) { if (b.min[k] < o.min[k]) o.min[k] = b.min[k]; if (b.max[k] > o.max[k]) o.max[k] = b.max[k]; }
+  o.a += b.a; o.n += b.n;
+  for (let k = 0; k < 3; k++) { o.c[k] += b.c[k]; o.cn[k] += b.cn[k]; }
+  return o;
+};
+const copyBox = b => ({ min: [...b.min], max: [...b.max], a: b.a, c: [...b.c], n: b.n, cn: [...b.cn] });
+const colorOf = b => (b.a > 0 ? b.c.map(v => v / b.a) : b.n > 0 ? b.cn.map(v => v / b.n) : null);
+
 /**
- * Hộp thân của mẫu (quy tắc ở BODY_SKIP…), toạ độ TRONG TỆP (chưa nhân heSo); `h` = heSo để đo ngưỡng theo mét.
- * → [{ min:[3], max:[3] }] (≥ 1 hộp; thứ tự tất định theo thứ tự nút/primitive/đỉnh).
+ * Thành phần liên thông (đã hàn theo vị trí) của các nút thân → [hộp + tổng màu] (toạ độ trong tệp). O(n) theo số đỉnh + tam giác.
  */
-function bodyBoxes(scene, bbox, h) {
-  const flat = FLAT_H / h, gap = MERGE_GAP / h, minArea = MIN_AREA / (h * h), base = bbox.min[1];
+function bodyComponents(scene, flat, base) {
   const comps = [];
-  const v = new THREE.Vector3(), e = [];
-  const walk = node => {
-    if (skipName(node.getName())) return;
-    const mesh = node.getMesh();
+  const visit = (node, top) => {
+    const role = siteRole(node, { top, flat });
+    if (role === 'skip') return;
+    const mesh = role === 'container' ? null : node.getMesh();
     if (mesh) {
-      const W = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+      const W = node.getWorldMatrix();
       for (const prim of mesh.listPrimitives()) {
         const pos = prim.getAttribute('POSITION');
-        if (!pos) continue;
-        const n = pos.getCount(), idx = prim.getIndices();
-        // thành phần liên thông theo chỉ số (union-find); không có chỉ số → mỗi tam giác liền kề theo thứ tự
-        const par = new Int32Array(n);
-        for (let i = 0; i < n; i++) par[i] = i;
-        const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
-        const join = (a, b) => { a = find(a); b = find(b); if (a !== b) par[Math.max(a, b)] = Math.min(a, b); };
-        const m = idx ? idx.getCount() : n;
-        for (let i = 0; i + 2 < m; i += 3) {
-          const a = idx ? idx.getScalar(i) : i, b = idx ? idx.getScalar(i + 1) : i + 1, c = idx ? idx.getScalar(i + 2) : i + 2;
-          join(a, b); join(a, c);
+        if (!pos || (prim.getMode() !== 4 && prim.getMode() !== undefined)) continue;
+        const f = prim.getMaterial()?.getBaseColorFactor() ?? [1, 1, 1, 1];
+        const n = pos.getCount();
+        // đỉnh thế giới + hàn theo vị trí (Map khoá chuỗi toạ độ)
+        const P = new Float64Array(n * 3), e = [0, 0, 0];
+        const weld = new Int32Array(n), seen = new Map();
+        for (let i = 0; i < n; i++) {
+          pos.getElement(i, e);
+          const x = W[0] * e[0] + W[4] * e[1] + W[8] * e[2] + W[12], y = W[1] * e[0] + W[5] * e[1] + W[9] * e[2] + W[13], z = W[2] * e[0] + W[6] * e[1] + W[10] * e[2] + W[14];
+          P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
+          const key = x + ',' + y + ',' + z;
+          const j = seen.get(key);
+          if (j === undefined) { seen.set(key, i); weld[i] = i; } else weld[i] = j;
         }
+        const par = new Int32Array(n);
+        for (let i = 0; i < n; i++) par[i] = weld[i];
+        const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+        const join = (a, b) => { a = find(a); b = find(b); if (a !== b) { if (a < b) par[b] = a; else par[a] = b; } };
+        const idx = prim.getIndices(), m = idx ? idx.getCount() : n;
+        const vi = i => (idx ? idx.getScalar(i) : i);
+        for (let t = 0; t + 2 < m; t += 3) { const a = vi(t); join(a, vi(t + 1)); join(a, vi(t + 2)); }
         const box = new Map();
         for (let i = 0; i < n; i++) {
-          v.fromArray(pos.getElement(i, e)).applyMatrix4(W);
           const r = find(i);
-          const b = box.get(r);
-          if (!b) box.set(r, { min: [v.x, v.y, v.z], max: [v.x, v.y, v.z] });
-          else for (let k = 0; k < 3; k++) { const x = v.getComponent(k); if (x < b.min[k]) b.min[k] = x; if (x > b.max[k]) b.max[k] = x; }
+          let b = box.get(r);
+          if (!b) box.set(r, b = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], a: 0, c: [0, 0, 0], n: 0, cn: [0, 0, 0] });
+          for (let k = 0; k < 3; k++) { const v = P[i * 3 + k]; if (v < b.min[k]) b.min[k] = v; if (v > b.max[k]) b.max[k] = v; }
+        }
+        for (let t = 0; t + 2 < m; t += 3) {
+          const a = vi(t), b2 = vi(t + 1), c = vi(t + 2);
+          const up = ((P[b2 * 3 + 2] - P[a * 3 + 2]) * (P[c * 3] - P[a * 3]) - (P[b2 * 3] - P[a * 3]) * (P[c * 3 + 2] - P[a * 3 + 2])) / 2;
+          const bx = box.get(find(a));
+          bx.n++; for (let k = 0; k < 3; k++) bx.cn[k] += f[k];
+          if (up > 0) { bx.a += up; for (let k = 0; k < 3; k++) bx.c[k] += f[k] * up; }
         }
         for (const b of box.values()) if (!(b.max[1] - b.min[1] < flat && b.min[1] - base < flat)) comps.push(b);
       }
     }
-    node.listChildren().forEach(walk);
+    for (const c of node.listChildren()) visit(c, false);
   };
-  scene.listChildren().forEach(walk);
-  // gộp theo hình chiếu bằng (x, z) tới khi ổn định
-  let boxes = comps;
-  for (let changed = true; changed;) {
-    changed = false;
-    const out = [];
-    for (const b of boxes) {
-      const o = out.find(q => b.min[0] - gap <= q.max[0] && q.min[0] - gap <= b.max[0] && b.min[2] - gap <= q.max[2] && q.min[2] - gap <= b.max[2]);
-      if (!o) { out.push({ min: [...b.min], max: [...b.max] }); continue; }
-      for (let k = 0; k < 3; k++) { o.min[k] = Math.min(o.min[k], b.min[k]); o.max[k] = Math.max(o.max[k], b.max[k]); }
-      changed = true;
-    }
+  for (const c of scene.listChildren()) visit(c, true);
+  return comps;
+}
+
+/**
+ * Gộp hộp chạm nhau (nới gap / 2 mỗi phía) qua lưới đều trên hộp bao `ext` (≤ MERGE_GRID² ô, ô ≥ gap) — union-find, lặp tới khi
+ * ổn định (≤ MERGE_PASSES). → hộp đã gộp | null khi vượt MERGE_CELL_BUDGET (người gọi lùi về một hộp).
+ */
+function mergeBoxes(boxes, gap, ext) {
+  const x0 = ext.min[0] - gap, z0 = ext.min[2] - gap;
+  const cell = Math.max(gap, (ext.max[0] - ext.min[0] + 2 * gap) / MERGE_GRID, (ext.max[2] - ext.min[2] + 2 * gap) / MERGE_GRID, 1e-9);
+  const nx = Math.ceil((ext.max[0] - ext.min[0] + 2 * gap) / cell) + 1, nz = Math.ceil((ext.max[2] - ext.min[2] + 2 * gap) / cell) + 1;
+  const owner = new Int32Array(nx * nz);
+  const clampI = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v)));
+  for (let pass = 0; pass < MERGE_PASSES; pass++) {
+    owner.fill(-1);
+    const par = new Int32Array(boxes.length);
+    for (let i = 0; i < par.length; i++) par[i] = i;
+    const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    let visits = 0;
+    boxes.forEach((b, i) => {
+      const i0 = clampI((b.min[0] - gap / 2 - x0) / cell, nx), i1 = clampI((b.max[0] + gap / 2 - x0) / cell, nx);
+      const k0 = clampI((b.min[2] - gap / 2 - z0) / cell, nz), k1 = clampI((b.max[2] + gap / 2 - z0) / cell, nz);
+      visits += (i1 - i0 + 1) * (k1 - k0 + 1);
+      if (visits > MERGE_CELL_BUDGET) return;
+      for (let ix = i0; ix <= i1; ix++) for (let kz = k0; kz <= k1; kz++) {
+        const o = owner[ix * nz + kz];
+        if (o < 0) { owner[ix * nz + kz] = i; continue; }
+        const a = find(o), r = find(i);
+        if (a !== r) { if (a < r) par[r] = a; else par[a] = r; }
+      }
+    });
+    if (visits > MERGE_CELL_BUDGET) return null;
+    const groups = new Map();
+    boxes.forEach((b, i) => { const r = find(i); const g = groups.get(r); if (g) growBox(g, b); else groups.set(r, copyBox(b)); });
+    const out = [...groups.values()];
+    if (out.length === boxes.length) return out;
     boxes = out;
   }
+  return boxes;
+}
+
+/**
+ * Hộp thân của mẫu (quy tắc ở BODY_SKIP…), toạ độ TRONG TỆP (chưa nhân heSo); `h` = heSo để đo ngưỡng theo mét.
+ * → [{ min:[3], max:[3], color: [r,g,b] tuyến tính (đã tint) }] (≥ 1 hộp; thứ tự tất định theo thứ tự nút/primitive/đỉnh).
+ */
+export function bodyBoxes(scene, bbox, h = 1) {
+  const flat = FLAT_H / h, gap = MERGE_GAP / h, minArea = MIN_AREA / (h * h);
+  const comps = bodyComponents(scene, flat, bbox.min[1]);
+  const fallback = () => [{ min: [...bbox.min], max: [...bbox.max], color: new THREE.Color(COARSE_GREY).toArray() }];
+  if (!comps.length) return fallback();
+  const unionAll = () => [comps.slice(1).reduce(growBox, copyBox(comps[0]))];
+  let boxes = comps.length > MAX_COMPONENTS ? null : mergeBoxes(comps, gap, bbox);
+  if (!boxes) boxes = unionAll();
   const area = b => (b.max[0] - b.min[0]) * (b.max[2] - b.min[2]);
-  const big = boxes.filter(b => area(b) >= minArea);
-  if (big.length) return big;
-  if (boxes.length) return [boxes.reduce((x, y) => (area(y) > area(x) ? y : x))];
-  return [{ min: [...bbox.min], max: [...bbox.max] }];
+  let keep = boxes.filter(b => area(b) >= minArea);
+  if (!keep.length) keep = [boxes.reduce((x, y) => (area(y) > area(x) ? y : x))];
+  return keep.map(b => ({ min: b.min, max: b.max, color: tint(colorOf(b) ?? [0.5, 0.5, 0.5]) }));
 }
 
 /**
@@ -171,14 +278,17 @@ async function loadModel(buf) {
 }
 
 /**
- * Mức thô của một chỗ đặt: MỘT Mesh xám gồm các hộp thân của mẫu (cạnh ≥ 0,1 m như placeholderBox), cùng ma trận đặt với mô
+ * Mức thô của một chỗ đặt: MỘT Mesh (vật liệu trắng COARSE_MATERIAL, màu đỉnh COLOR_0 = màu thân) gồm các hộp thân của mẫu (cạnh ≥ 0,1 m như placeholderBox), cùng ma trận đặt với mô
  * hình đầy đủ (toạ độ trong tệp, placementMatrix có heSo); thuộc tính `ctIndex` = 0 (featureRows đánh lại theo ô).
  */
 function coarseBox(u, mat) {
   const minSide = 0.1 / posScale(u.asset.heSo);
   const geos = u.model.bodyFor(u.asset.heSo).map(b => {
     const size = [0, 1, 2].map(k => Math.max(minSide, b.max[k] - b.min[k]));
-    return new THREE.BoxGeometry(...size).translate(...[0, 1, 2].map(k => (b.min[k] + b.max[k]) / 2));
+    const g = new THREE.BoxGeometry(...size).translate(...[0, 1, 2].map(k => (b.min[k] + b.max[k]) / 2));
+    const n = g.getAttribute('position').count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set(b.color, i * 3);
+    return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   });
   const g = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
   g.setAttribute('ctIndex', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count), 1));
@@ -289,7 +399,7 @@ export async function buildCongTrinhLayer(canh, { proj, readModel, outDir, log =
   };
 
   const units = [];
-  const mat = new THREE.MeshStandardMaterial({ color: 0x9e9e9e, roughness: 0.9, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0 });
   mat.name = COARSE_MATERIAL;
   for (const ct of placed) {
     const asset = assets.get(ct.moHinh);

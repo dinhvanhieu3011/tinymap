@@ -10,7 +10,7 @@ import { Document, NodeIO, Logger } from '@gltf-transform/core';
 import { KHRMeshQuantization, EXTMeshoptCompression, EXTMeshGPUInstancing, EXTMeshFeatures, EXTStructuralMetadata } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import * as THREE from 'three';
-import { buildCongTrinhLayer, placementMatrix, COARSE_MATERIAL, FLAT_H, MIN_AREA } from '../server/tiles/layer-cong-trinh.mjs';
+import { buildCongTrinhLayer, placementMatrix, COARSE_MATERIAL, FLAT_H, MIN_AREA, MAX_COMPONENTS, COARSE_GREY, bodyBoxes, siteRole, tint } from '../server/tiles/layer-cong-trinh.mjs';
 import { placeholderBox } from '../src/saban/placement-logic.js';
 import { MAX_LEAF_BYTES } from '../server/tiles/gltf-out.mjs';
 import { LEAF_SIZE } from '../server/tiles/layer-tiles.mjs';
@@ -394,17 +394,19 @@ test('(l) Asset thiếu bbox → nâng đáy theo hình đo trên mẫu × heSo 
  * GLB nhiều nút: parts = [{ name, size: [w,h,d], at: [x,y,z], parent? }] (hộp góc (0,0,0)→(w,h,d) dời tới `at`); parent = tên
  * nút nhóm (tạo nút rỗng tên đó, gốc 0). → { buf, bbox (đơn vị tệp) }.
  */
-async function partsGlb(parts) {
+async function partsGlb(parts, { rootName = 'LOT', colors = {} } = {}) {
   const doc = new Document();
   doc.setLogger(new Logger(Logger.Verbosity.SILENT));
   const buffer = doc.createBuffer();
   const scene = doc.createScene('s');
-  const root = doc.createNode('LOT');
+  const root = doc.createNode(rootName);
   scene.addChild(root);
   const groups = new Map();
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   parts.forEach(({ name, size, at, parent }, i) => {
-    const node = doc.createNode(name).setMesh(addBox(doc, buffer, size, 'm' + i)).setTranslation(at);
+    const mesh = addBox(doc, buffer, size, 'm' + i);
+    if (colors[name]) mesh.listPrimitives()[0].setMaterial(doc.createMaterial(name).setBaseColorFactor([...colors[name], 1]));
+    const node = doc.createNode(name).setMesh(mesh).setTranslation(at);
     if (parent) {
       if (!groups.has(parent)) { const g = doc.createNode(parent); root.addChild(g); groups.set(parent, g); }
       groups.get(parent).addChild(node);
@@ -507,6 +509,127 @@ test('(p) mẫu hộp đơn: ô thô trùng quy ước cũ placeholderBox(bbox) 
   const tol = (10 * heSo * 2) / 32767 * 2;
   assert.equal(verts.length, 24);
   for (const w of want) assert.ok(verts.some(v => v.distanceTo(w) <= tol), `đỉnh ${w.toArray()}`);
+});
+
+/** Cảnh gltf-transform một nút, một primitive KHÔNG chỉ số từ mảng toạ độ tam giác (đơn vị tệp). */
+function rawScene(tris, name = 'body') {
+  const doc = new Document();
+  doc.setLogger(new Logger(Logger.Verbosity.SILENT));
+  const buf = doc.createBuffer();
+  const pos = doc.createAccessor().setType('VEC3').setArray(Float32Array.from(tris)).setBuffer(buf);
+  const mesh = doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute('POSITION', pos));
+  const scene = doc.createScene().addChild(doc.createNode(name).setMesh(mesh));
+  const b = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+  for (let i = 0; i < tris.length; i++) { b.min[i % 3] = Math.min(b.min[i % 3], tris[i]); b.max[i % 3] = Math.max(b.max[i % 3], tris[i]); }
+  return { scene, bbox: b };
+}
+/** Hộp w×h×d không chỉ số (12 tam giác) đặt góc tại (x, y, z), đẩy vào `out`. */
+function pushBox(out, [x, y, z], [w, h, d]) {
+  const c = [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0], [0, 0, d], [w, 0, d], [w, h, d], [0, h, d]];
+  for (const k of [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 3, 7, 6, 3, 6, 2, 0, 1, 5, 0, 5, 4]) out.push(x + c[k][0], y + c[k][1], z + c[k][2]);
+}
+
+test('(q) bodyBoxes chặn độ phức tạp: 100k tam giác không chỉ số; 5000 phần nhỏ; vượt MAX_COMPONENTS → hộp gộp mọi thân (không phải bbox)', () => {
+  // 1) tường lưới 250 × 200 ô × 2 tam giác = 100 000 tam giác KHÔNG chỉ số, đỉnh trùng vị trí → hàn thành MỘT thành phần
+  const wall = [];
+  for (let i = 0; i < 250; i++) for (let j = 0; j < 200; j++) {
+    const x0 = i * 0.2, x1 = x0 + 0.2, y0 = j * 0.1, y1 = y0 + 0.1;
+    wall.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0);
+  }
+  pushBox(wall, [0, 0, 0], [50, 20, 30]); // khối nhà sau tường, chạm tường → cùng hộp
+  assert.equal(wall.length / 9, 100000 + 12);
+  let t = performance.now();
+  const r1 = bodyBoxes(rawScene(wall).scene, rawScene(wall).bbox, 1);
+  const ms1 = performance.now() - t;
+  assert.ok(ms1 < 2000, `100k tam giác: ${ms1.toFixed(0)} ms`);
+  assert.equal(r1.length, 1);
+  assert.deepEqual(r1[0].min.map(v => +v.toFixed(3)), [0, 0, 0]);
+  assert.deepEqual(r1[0].max.map(v => +v.toFixed(3)), [50, 20, 30]);
+  // 2) 5000 hộp nhỏ 1 × 3 × 1 m tách rời, lưới 50 × 100 bước 1,5 m (khe 0,5 ≤ MERGE_GAP) → gộp thành một khối 74 × 149
+  const parts = [];
+  for (let i = 0; i < 50; i++) for (let j = 0; j < 100; j++) pushBox(parts, [i * 1.5, 0, j * 1.5], [1, 3, 1]);
+  t = performance.now();
+  const s2 = rawScene(parts);
+  const r2 = bodyBoxes(s2.scene, s2.bbox, 1);
+  const ms2 = performance.now() - t;
+  assert.ok(ms2 < 2000, `5000 phần: ${ms2.toFixed(0)} ms`);
+  assert.equal(r2.length, 1);
+  near(r2[0].max[0] - r2[0].min[0], 74.5, 1e-3); near(r2[0].max[2] - r2[0].min[2], 149.5, 1e-3);
+  // 3) MAX_COMPONENTS + 1 tam giác đứng rời (mỗi cái một thành phần) + một sân phẳng 500 m xa → KHÔNG gộp: một hộp bao mọi thân
+  //    (tam giác), sân phẳng không vào; không phải bbox cả mẫu
+  const many = [];
+  const n = MAX_COMPONENTS + 1;
+  for (let i = 0; i < n; i++) { const x = (i % 200) * 3, z = Math.floor(i / 200) * 3; many.push(x, 0, z, x + 0.5, 0, z, x, 2, z); }
+  many.push(-500, 0, -500, -400, 0, -500, -400, 0.1, -400);
+  t = performance.now();
+  const s3 = rawScene(many);
+  const r3 = bodyBoxes(s3.scene, s3.bbox, 1);
+  const ms3 = performance.now() - t;
+  assert.ok(ms3 < 2000, `${n} thành phần: ${ms3.toFixed(0)} ms`);
+  assert.equal(r3.length, 1);
+  assert.deepEqual(r3[0].min.map(v => +v.toFixed(3)), [0, 0, 0]);
+  near(r3[0].max[0], 199 * 3 + 0.5, 1e-3); near(r3[0].max[1], 2, 1e-3);
+  assert.ok(s3.bbox.min[0] === -500, 'bbox cả mẫu gồm sân xa');
+});
+
+test('(r) tên nút: gốc `Site` là nút chứa; ground_floor, parking_garage giữ; ground, bãi đỗ phẳng bỏ', async () => {
+  const doc = new Document();
+  const mk = (name, h = 1) => doc.createNode(name).setMesh(addBox(doc, doc.createBuffer(), [10, h, 10], name));
+  const top = doc.createNode('Site');
+  doc.createScene().addChild(top);
+  assert.equal(siteRole(top, { top: true }), 'container', 'gốc tên Site: nút chứa');
+  assert.equal(siteRole(doc.createNode('IfcSite').addChild(doc.createNode('Building_A'))), 'container', 'Site có hậu duệ Building');
+  assert.equal(siteRole(doc.createNode('site')), 'skip');
+  assert.equal(siteRole(mk('ground_floor')), null);
+  assert.equal(siteRole(mk('GroundFloor_walls')), null, 'camelCase tách từ');
+  assert.equal(siteRole(mk('ground_level_slab')), null);
+  assert.equal(siteRole(mk('ground')), 'skip');
+  assert.equal(siteRole(mk('playground_ground_01')), 'skip');
+  assert.equal(siteRole(mk('parking_garage', 9)), null, 'parking cao: nhà để xe');
+  assert.equal(siteRole(mk('parking_lot', 0.2)), 'skip', 'parking phẳng: bãi đỗ');
+  // trọn quy trình: gốc tên `Site` (xuất từ IFC), nhà và nền dưới nó
+  const { buf, bbox } = await partsGlb([
+    { name: 'ground', size: [300, 0.2, 300], at: [-100, -0.2, -200] },
+    { name: 'ground_floor', parent: 'Building', size: [30, 4, 20], at: [0, 0, -20] },
+    { name: 'parking_garage', size: [20, 9, 20], at: [40, 0, -20] },
+    { name: 'parking_lot', size: [60, 0.3, 40], at: [80, 0, -40] },
+  ], { rootName: 'Site' });
+  const a = { id: 'mh-ifc', ten: 'IFC', loai: 'cong-trinh', file: 'ifc.glb', bbox: { x: 300, y: 9.2, z: 300, ...bbox }, heSo: 1 };
+  const info = await buildCongTrinhLayer({ thuVien: [a], congTrinh: [ct('ct-ifc', 'mh-ifc', 0, 0)] }, { proj: P, readModel: reader({ 'ifc.glb': buf }).readModel, outDir: await tmpDir() });
+  // ground_floor (0..30) và parking_garage (40..60) cách 10 m → hai hộp; nâng 0,2
+  const { verts } = (await coarseOf(info))['ct-ifc'];
+  assert.equal(verts.length, 48);
+  const xs = verts.map(v => v.x), ys = verts.map(v => v.y);
+  near(Math.min(...xs), 0, 2e-3); near(Math.max(...xs), 60, 2e-3); near(Math.max(...ys), 9.2, 2e-3);
+});
+
+test('(s) màu hộp thô: trung bình baseColorFactor theo diện tích mái, đã tint; COLOR_0 trong GLB; thiếu thân → xám', async () => {
+  const red = [0.8, 0.05, 0.05], blue = [0.05, 0.05, 0.8];
+  // mái đỏ 30 × 20 (600 m²) và khối xanh 10 × 10 (100 m²) chạm nhau → một hộp, màu = (6 đỏ + 1 xanh) / 7
+  const { buf, bbox } = await partsGlb([
+    { name: 'roof', size: [30, 8, 20], at: [0, 0, -20] },
+    { name: 'annex', size: [10, 4, 10], at: [30, 0, -10] },
+  ], { colors: { roof: red, annex: blue } });
+  const want = tint([0, 1, 2].map(k => (6 * red[k] + blue[k]) / 7));
+  const a = { id: 'mh-c', ten: 'Màu', loai: 'cong-trinh', file: 'c.glb', bbox: { x: 40, y: 8, z: 20, ...bbox }, heSo: 1 };
+  const info = await buildCongTrinhLayer({ thuVien: [a], congTrinh: [ct('ct-c', 'mh-c', 0, 0)] }, { proj: P, readModel: reader({ 'c.glb': buf }).readModel, outDir: await tmpDir() });
+  const { glbs, list } = await checkLayer(info);
+  const coarse = list.find(x => x.t.content && x.t.children).t.content.uri;
+  const { doc } = await rowsOf(glbs.get(coarse));
+  const prim = doc.getRoot().listMeshes()[0].listPrimitives()[0];
+  assert.equal(prim.getMaterial().getName(), COARSE_MATERIAL);
+  const col = prim.getAttribute('COLOR_0');
+  assert.ok(col, 'COLOR_0');
+  for (let i = 0, e = []; i < col.getCount(); i++) { col.getElement(i, e); for (let k = 0; k < 3; k++) near(e[k], want[k], 2e-3, 'màu ' + k); }
+  // tint: bớt bão hoà + sáng thêm; xám giữ xám
+  const g = tint([0.2, 0.2, 0.2]);
+  assert.ok(Math.abs(g[0] - g[1]) < 1e-6 && g[0] > 0.2);
+  const r = tint(red);
+  assert.ok(r[1] > red[1] && r[0] <= 1);
+  // chỉ hình phẳng → bbox, màu xám COARSE_GREY
+  const { scene, bbox: fb } = rawScene([0, 0, 0, 10, 0, 0, 10, 0, 10]);
+  const [only] = bodyBoxes(scene, fb, 1);
+  assert.deepEqual(only.color, new THREE.Color(COARSE_GREY).toArray());
 });
 
 test('dữ liệu thật Sông Khoai (bỏ qua nếu không có data/du-an/songkhoai)', { skip: !existsSync(REAL) }, async () => {
