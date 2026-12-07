@@ -197,6 +197,15 @@ async function runProject({ browser, base, duAn, label, views, lotPick, realMeas
         }
       } else console.log('  (ghi chú) không có nhà trong khung để bấm');
     }
+    // đổi nền bằng nút: Sơ đồ nạp mat-phang + gỡ ảnh; Vệ tinh gỡ mat-phang + nạp ảnh
+    if (!realMeasure) {
+      const other = nen === 've-tinh' ? 'so-do' : 've-tinh';
+      await page.locator(`[data-nen="${other}"]`).click();
+      await settle(page);
+      await idle(page);
+      const st = await page.evaluate(() => ({ nen: window.xem.nen, mp: !!window.xem.tiles['mat-phang'], img: window.xem.imagery.stats.tiles, pressed: document.querySelector('[data-nen][aria-pressed="true"]')?.dataset.nen }));
+      check(st.nen === other && st.pressed === other && st.mp === (other === 'so-do') && (other === 'so-do' ? st.img === 0 : st.img > 0), `bấm nút ${other}: ${JSON.stringify(st)}`);
+    }
     await page.close();
   }
 }

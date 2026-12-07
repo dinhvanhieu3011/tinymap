@@ -94,9 +94,26 @@ async function getJson(url) {
 }
 
 /** Bộ nạp tile: lỗi HTTP ném Error không kèm đường dẫn (thư viện in lỗi tileset gốc kèm URL — có thể mang khoá). */
+// Thứ tự tải: ô lớp cay-den (cây, đèn, xe đỗ — Sông Khoai: 2,2 MB ở mức xa, gấp 5 lần nhà + đường + công trình cộng lại) chờ tới
+// khung hình đầu có nhà (hoặc tối đa DEFER_MS), để băng thông đầu dành cho nhà, đường, nước, công trình. Không đổi dữ liệu.
+const DEFER_MS = 4000;
+let releaseDeferred = null;
+const deferred = new Promise(r => { releaseDeferred = r; });
+setTimeout(() => releaseDeferred(), DEFER_MS);
+const waitDeferred = signal => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(new DOMException('huỷ', 'AbortError')); return; }
+  const onAbort = () => reject(new DOMException('huỷ', 'AbortError'));
+  signal?.addEventListener('abort', onAbort, { once: true });
+  deferred.then(() => { signal?.removeEventListener('abort', onAbort); resolve(); });
+});
 const FETCH_PLUGIN = () => ({
   name: 'XEM_FETCH',
-  fetchData: (url, opts) => fetch(url, { ...opts, credentials: 'omit' }).then(r => { if (!r.ok) throw new Error(`tile: máy chủ trả ${r.status}`); return r; }),
+  fetchData: async (url, opts) => {
+    if (/\/cay-den\/[^/]+\.glb$/.test(String(url))) await waitDeferred(opts?.signal);
+    const r = await fetch(url, { ...opts, credentials: 'omit' });
+    if (!r.ok) throw new Error(`tile: máy chủ trả ${r.status}`);
+    return r;
+  },
 });
 
 // ---------------- nạp ----------------
@@ -200,6 +217,7 @@ let afterDone = false;
 function afterFirstFrame() {
   if (afterDone || !meta) return;
   afterDone = true;
+  releaseDeferred();
   if (!xem.tiles.lo) xem.tiles.lo = makeTiles('lo');
   if (!networkAsked) {
     networkAsked = true;

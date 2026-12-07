@@ -10,6 +10,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SCRIPTS = [
   ['saban.mjs'],
   ['saban-dat.mjs'],
+  ['xem.mjs'],
   ['placement-smoke.mjs'],
   ['library-smoke.mjs'],
   ['card-smoke.mjs'],
