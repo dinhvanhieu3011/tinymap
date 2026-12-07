@@ -1,8 +1,9 @@
 // Lớp 3D Tiles `cong-trinh` (spec 5.2 bước 2–3, 7; 5.3): mọi GLB đã đặt (`canh.congTrinh`, trừ 'cho-dat') của MỌI loại mẫu
 // (cong-trinh, khac, cay, den — quyết định của chủ trì: một lớp cho mọi chỗ đặt).
 // Cây tile: layer-tiles.mjs (quadtree, lá ≤ LEAF_SIZE m), nguồn 'chunk', refine 'REPLACE':
-// - ô thô = cha trực tiếp của lá (coarseSize 2 × LEAF_SIZE): mỗi chỗ đặt một HỘP xám (vật liệu COARSE_MATERIAL) theo bbox của mẫu
-//   (đã gồm heSo) × tiLe, xoay + nâng đáy như mô hình — ghi bằng writeGlb (encodeTile);
+// - ô thô = cha trực tiếp của lá (coarseSize 2 × LEAF_SIZE): mỗi chỗ đặt một mesh xám (vật liệu COARSE_MATERIAL) gồm các HỘP THÂN
+//   của mẫu (bodyBoxes: khối công trình nhìn thấy, bỏ nền/sân/đường/hàng rào/cây — KHÔNG phải bbox cả mẫu, vì mẫu "cả lô" có bbox
+//   gồm cả khuôn viên), cùng ma trận đặt với mô hình — ghi bằng writeGlb (encodeTile);
 // - lá: GLB đầy đủ của từng chỗ đặt — THAY hộp khi nạp. Ghi bằng gltf-transform (không qua THREE) để giữ nguyên vật liệu PBR
 //   và kết cấu PNG/JPEG của mẫu: mẫu được chép vào tài liệu của lá MỘT lần (hình, vật liệu, ảnh dùng chung), mỗi chỗ đặt có
 //   primitive riêng dùng chung accessor của mẫu + thuộc tính `_FEATURE_ID_0` (hằng = số thứ tự chỗ đặt trong lá).
@@ -17,7 +18,8 @@ import { copyToDocument, dedup, dequantize, meshopt } from '@gltf-transform/func
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 import { placementToObject } from '../../src/saban/transform.js';
 import { groundOffset } from '../../src/saban/glb-util.js';
-import { loaiOf, validBbox, placeholderBox } from '../../src/saban/placement-logic.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loaiOf, validBbox } from '../../src/saban/placement-logic.js';
 import { writeLayer, encodeTile, LEAF_SIZE } from './layer-tiles.mjs';
 import { writeFeatureTable, MAX_LEAF_BYTES } from './gltf-out.mjs';
 
@@ -26,6 +28,24 @@ export const COARSE_MATERIAL = 'cong-trinh-tho';
 const Z_LIMIT = 10000; // m: chặn z vô lý, như placement.js
 const FEATURE_NAME = 'cong_trinh';
 const TYPES = { ma_cho_dat: 'STRING', ma_mo_hinh: 'STRING', ten_mo_hinh: 'STRING', loai: 'STRING' };
+/**
+ * Quy tắc hộp thân (bodyBoxes), đơn vị mét (đã nhân heSo):
+ * - nút có tên (hoặc nút cha có tên) chứa một từ trong BODY_SKIP (tách theo `_`, `-`, khoảng trắng, chữ thường) bị bỏ cả cây con —
+ *   mẫu thật của dự án đặt khuôn viên dưới nút `site` (ground, paving, internal_road, fence, trees, lawn_and_hedges…);
+ * - mỗi thành phần liên thông (theo chỉ số đỉnh) còn lại: bỏ nếu là mảng phẳng sát đáy mẫu (cao < FLAT_H và đáy < FLAT_H trên đáy
+ *   mẫu) — sân, mặt bãi, mặt nước không đặt tên;
+ * - gộp các thành phần có hình chiếu bằng chồng nhau hoặc cách nhau ≤ MERGE_GAP thành một hộp; bỏ hộp có đáy < MIN_AREA m²
+ *   (cột đèn, biển, cọc) trừ khi đó là hộp duy nhất còn lại.
+ * Không còn gì (mẫu chỉ có hình phẳng / mọi thứ bị bỏ theo tên) → một hộp = bbox cả mẫu (như trước đây).
+ */
+export const BODY_SKIP = ['site', 'ground', 'terrain', 'paving', 'pave', 'road', 'roads', 'fence', 'fences', 'tree', 'trees', 'lawn',
+  'hedge', 'hedges', 'grass', 'gravel', 'landscape', 'parking'];
+export const FLAT_H = 1.5;     // m
+export const MERGE_GAP = 2;    // m
+export const MIN_AREA = 10;    // m²
+const SKIP_WORDS = new Set(BODY_SKIP);
+const skipName = name => String(name ?? '').toLowerCase().split(/[_\-\s.]+/).some(w => SKIP_WORDS.has(w));
+
 /** Phần mở rộng của tệp mẫu KHÔNG chép sang lá (nén/lượng tử do meshopt của lá tự đặt lại). */
 const SKIP_EXT = new Set(['EXT_meshopt_compression', 'KHR_mesh_quantization']);
 const silent = () => new Logger(Logger.Verbosity.SILENT);
@@ -60,8 +80,70 @@ export function placementMatrix(ct, proj, bbox, heSo = 1) {
 }
 
 /**
- * Đọc một GLB mẫu → { doc, parts: [{ mesh, matrix (thế giới trong tệp, mảng 16) }], bbox (đơn vị tệp, CHƯA nhân heSo) }.
- * Lượng tử của tệp được giải (dequantize) để lá lượng tử lại theo khối của chính nó. Không có hình tam giác → lỗi.
+ * Hộp thân của mẫu (quy tắc ở BODY_SKIP…), toạ độ TRONG TỆP (chưa nhân heSo); `h` = heSo để đo ngưỡng theo mét.
+ * → [{ min:[3], max:[3] }] (≥ 1 hộp; thứ tự tất định theo thứ tự nút/primitive/đỉnh).
+ */
+function bodyBoxes(scene, bbox, h) {
+  const flat = FLAT_H / h, gap = MERGE_GAP / h, minArea = MIN_AREA / (h * h), base = bbox.min[1];
+  const comps = [];
+  const v = new THREE.Vector3(), e = [];
+  const walk = node => {
+    if (skipName(node.getName())) return;
+    const mesh = node.getMesh();
+    if (mesh) {
+      const W = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+      for (const prim of mesh.listPrimitives()) {
+        const pos = prim.getAttribute('POSITION');
+        if (!pos) continue;
+        const n = pos.getCount(), idx = prim.getIndices();
+        // thành phần liên thông theo chỉ số (union-find); không có chỉ số → mỗi tam giác liền kề theo thứ tự
+        const par = new Int32Array(n);
+        for (let i = 0; i < n; i++) par[i] = i;
+        const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+        const join = (a, b) => { a = find(a); b = find(b); if (a !== b) par[Math.max(a, b)] = Math.min(a, b); };
+        const m = idx ? idx.getCount() : n;
+        for (let i = 0; i + 2 < m; i += 3) {
+          const a = idx ? idx.getScalar(i) : i, b = idx ? idx.getScalar(i + 1) : i + 1, c = idx ? idx.getScalar(i + 2) : i + 2;
+          join(a, b); join(a, c);
+        }
+        const box = new Map();
+        for (let i = 0; i < n; i++) {
+          v.fromArray(pos.getElement(i, e)).applyMatrix4(W);
+          const r = find(i);
+          const b = box.get(r);
+          if (!b) box.set(r, { min: [v.x, v.y, v.z], max: [v.x, v.y, v.z] });
+          else for (let k = 0; k < 3; k++) { const x = v.getComponent(k); if (x < b.min[k]) b.min[k] = x; if (x > b.max[k]) b.max[k] = x; }
+        }
+        for (const b of box.values()) if (!(b.max[1] - b.min[1] < flat && b.min[1] - base < flat)) comps.push(b);
+      }
+    }
+    node.listChildren().forEach(walk);
+  };
+  scene.listChildren().forEach(walk);
+  // gộp theo hình chiếu bằng (x, z) tới khi ổn định
+  let boxes = comps;
+  for (let changed = true; changed;) {
+    changed = false;
+    const out = [];
+    for (const b of boxes) {
+      const o = out.find(q => b.min[0] - gap <= q.max[0] && q.min[0] - gap <= b.max[0] && b.min[2] - gap <= q.max[2] && q.min[2] - gap <= b.max[2]);
+      if (!o) { out.push({ min: [...b.min], max: [...b.max] }); continue; }
+      for (let k = 0; k < 3; k++) { o.min[k] = Math.min(o.min[k], b.min[k]); o.max[k] = Math.max(o.max[k], b.max[k]); }
+      changed = true;
+    }
+    boxes = out;
+  }
+  const area = b => (b.max[0] - b.min[0]) * (b.max[2] - b.min[2]);
+  const big = boxes.filter(b => area(b) >= minArea);
+  if (big.length) return big;
+  if (boxes.length) return [boxes.reduce((x, y) => (area(y) > area(x) ? y : x))];
+  return [{ min: [...bbox.min], max: [...bbox.max] }];
+}
+
+/**
+ * Đọc một GLB mẫu → { doc, parts: [{ mesh, matrix (thế giới trong tệp, mảng 16) }], bbox, bodyFor(heSo) } — bbox và hộp thân
+ * (bodyBoxes, tính một lần cho mỗi heSo vì ngưỡng đo bằng mét) theo đơn vị tệp, CHƯA nhân heSo. Lượng tử của tệp được giải
+ * (dequantize) để lá lượng tử lại theo khối của chính nó. Không có hình tam giác → lỗi.
  */
 async function loadModel(buf) {
   const io = await getIO();
@@ -78,18 +160,32 @@ async function loadModel(buf) {
   });
   if (!parts.length) throw new Error('GLB không có hình');
   const b = getBounds(scene);
-  return { doc, parts, bbox: { min: [...b.min], max: [...b.max] } };
+  const bbox = { min: [...b.min], max: [...b.max] };
+  const bodies = new Map();
+  const bodyFor = heSo => {
+    const h = posScale(heSo);
+    if (!bodies.has(h)) bodies.set(h, bodyBoxes(scene, bbox, h));
+    return bodies.get(h);
+  };
+  return { doc, parts, bbox, bodyFor };
 }
 
-/** Hộp mức thô của một chỗ đặt: Mesh xám, ma trận như mô hình, thuộc tính `ctIndex` = 0 (featureRows đánh lại theo ô). */
+/**
+ * Mức thô của một chỗ đặt: MỘT Mesh xám gồm các hộp thân của mẫu (cạnh ≥ 0,1 m như placeholderBox), cùng ma trận đặt với mô
+ * hình đầy đủ (toạ độ trong tệp, placementMatrix có heSo); thuộc tính `ctIndex` = 0 (featureRows đánh lại theo ô).
+ */
 function coarseBox(u, mat) {
-  const { size, center } = placeholderBox(u.bbox);
-  const g = new THREE.BoxGeometry(...size).translate(...center);
+  const minSide = 0.1 / posScale(u.asset.heSo);
+  const geos = u.model.bodyFor(u.asset.heSo).map(b => {
+    const size = [0, 1, 2].map(k => Math.max(minSide, b.max[k] - b.min[k]));
+    return new THREE.BoxGeometry(...size).translate(...[0, 1, 2].map(k => (b.min[k] + b.max[k]) / 2));
+  });
+  const g = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
   g.setAttribute('ctIndex', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count), 1));
   const m = new THREE.Mesh(g, mat);
   m.name = String(u.ct.id);
   m.matrixAutoUpdate = false;
-  m.matrix.copy(placementMatrix(u.ct, u.proj, u.bbox, 1));
+  m.matrix.copy(placementMatrix(u.ct, u.proj, u.bbox, u.asset.heSo));
   m.matrixWorldNeedsUpdate = true; // writeGlb gọi updateWorldMatrix: chỉ chép matrix → matrixWorld khi cờ này bật
   m.userData.congTrinh = [u.row];
   return m;
