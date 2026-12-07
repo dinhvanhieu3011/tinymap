@@ -74,6 +74,33 @@ test('sanitizeLoi: dataRoot, cwd, đường dẫn tuyệt đối Windows/UNC/POS
   }
 });
 
+test('sanitizeLoi: URL file: (POSIX, ổ đĩa, có khoảng trắng, máy chủ chia sẻ) và đường dẫn có khoảng trắng → không lộ mảnh nào', () => {
+  const cases = [
+    ['file:///usr/lib/node_modules/x/index.js', '<…>', ['usr', 'node_modules', 'index.js']],
+    ['tải file:///E:/a/b.js hỏng', 'tải <…> hỏng', ['a/b', 'b.js', 'E:']],
+    ['tải file:///C:/Users/x y/z.js hỏng', 'tải <…> hỏng', ['Users', 'z.js']],
+    ['FILE://may-chu/chia-se/x.mjs', '<…>', ['may-chu', 'chia-se', 'x.mjs']],
+    ['    at Object.<anonymous> (file:///srv/app/server/tiles/kiem.mjs:12:5)', '    at Object.<anonymous> (<…>)', ['srv', 'kiem.mjs', 'tiles']],
+    ["ENOENT: no such file or directory, open 'C:\\Program Files\\x\\y.json'", "ENOENT: no such file or directory, open '<…>'", ['Program', 'Files', 'y.json']],
+    ['EACCES: permission denied, open "/home/a b/data/x.json"', 'EACCES: permission denied, open "<…>"', ['home', 'data', 'x.json']],
+    ["không đọc 'file:///opt/my app/x.glb' được", "không đọc '<…>' được", ['opt', 'my app', 'x.glb']],
+    ['lỗi tại C:\\Program Files\\nodejs\\x.js khi nạp', 'lỗi tại <…> khi nạp', ['Program', 'Files', 'nodejs', 'x.js']],
+    ['lỗi tại /srv/my app/server/x.mjs khi nạp', 'lỗi tại <…> khi nạp', ['srv', 'server', 'x.mjs']],
+  ];
+  for (const [msg, want, frags] of cases) {
+    const got = sanitizeLoi(msg);
+    assert.equal(got, want, msg);
+    for (const f of frags) assert.ok(!got.includes(f), `${msg} → ${got} còn "${f}"`);
+  }
+  // câu có '/' hợp lệ không bị đụng
+  for (const s of ['và/hoặc', 'tỉ lệ 50/50', 'nhà/công trình', 'kiểm tile: 2 lỗi — nha/tileset.json: sai', "open 'du-an/mau/lo.json'"]) {
+    assert.equal(sanitizeLoi(s), s, s);
+  }
+  // cắt độ dài áp SAU khi thay: đường dẫn dài 1000 ký tự thành '<…>'
+  assert.equal(sanitizeLoi(`x file:///${'a/'.repeat(500)}y.js z`), 'x <…> z');
+  assert.equal(sanitizeLoi(`file:///${'a'.repeat(50)} ${'b'.repeat(400)}`).length, MAX_LOI);
+});
+
 test('sanitizeLoi: cắt còn MAX_LOI ký tự; null/undefined → null; kiểu khác → chuỗi', () => {
   const long = 'x'.repeat(1000);
   const r = sanitizeLoi(long);

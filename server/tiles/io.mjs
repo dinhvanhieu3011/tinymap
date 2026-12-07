@@ -67,10 +67,19 @@ const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ABS_WIN = /(?<![\p{L}\p{N}_])[A-Za-z]:[\\/][^\s'"`<>|,;()]*/gu;
 const ABS_UNC = /\\\\[^\s'"`<>|,;()\\]+\\[^\s'"`<>|,;()]*/gu;
 const ABS_POSIX = /(?<![\p{L}\p{N}_.~>:\\/-])\/[^\s'"`<>|,;()/][^\s'"`<>|,;()]*/gu;
+// URL file: mọi dạng (file:///usr/…, file:///E:/…, file://máy/chia-sẻ/…) → bỏ cả URL (ABS_POSIX không bắt vì đứng sau ':' / '/')
+const FILE_URL = /file:\/\/[^\s'"`<>|,;()]*/giu;
+// đường dẫn tuyệt đối trong nháy (dạng `open '…'` của Node): thay tới nháy đóng → đường dẫn có khoảng trắng không lộ phần đuôi
+const QUOTED_ABS = /(['"`])(?:file:\/\/|[A-Za-z]:[\\/]|\\\\|\/)[^'"`\r\n]*\1/giu;
+// đường dẫn không nháy có khoảng trắng (C:\Program Files\nodejs\x.js): các mẫu trên dừng ở khoảng trắng, còn ' Files\nodejs\x.js'
+// → nuốt tiếp mọi từ liền sau '<…>' (cách bằng khoảng trắng) có chứa '\' hoặc '/'. Có thể nuốt thừa một từ như 'và/hoặc' đứng
+// ngay sau đường dẫn — chấp nhận (thừa an toàn hơn lộ).
+const TAIL = /<…>(?:[ \t]+[^\s'"`<>]*[\\/][^\s'"`<>]*)+/gu;
 
 /**
  * Làm sạch `loi` trước khi ra trang-thai.json (danh mục /3d/ công khai nó): mọi gốc trong `roots` (dataRoot, cwd… — cả dạng '/' lẫn
- * '\', không phân biệt hoa thường) và mọi đường dẫn tuyệt đối khác → '<…>'; cắt còn MAX_LOI ký tự. null/undefined → null; kiểu
+ * '\', không phân biệt hoa thường) và mọi đường dẫn tuyệt đối khác (kể cả URL file:, đường dẫn trong nháy tới nháy đóng, phần
+ * đuôi có khoảng trắng của đường dẫn không nháy) → '<…>'; cắt còn MAX_LOI ký tự SAU khi thay. null/undefined → null; kiểu
  * khác → String. Thông điệp đầy đủ vẫn ở nhat-ky-dung.jsonl (chỉ đọc được trên máy chủ).
  */
 export function sanitizeLoi(msg, roots = []) {
@@ -82,6 +91,7 @@ export function sanitizeLoi(msg, roots = []) {
     .filter(r => r.length > 2) // bỏ gốc ổ đĩa trần ('C:') và '/'
     .sort((a, b) => b.length - a.length);
   for (const r of new Set(rs)) s = s.replace(new RegExp(escRe(r), 'gi'), '<…>');
-  s = s.replace(ABS_UNC, '<…>').replace(ABS_WIN, '<…>').replace(ABS_POSIX, '<…>');
+  s = s.replace(QUOTED_ABS, '$1<…>$1').replace(FILE_URL, '<…>');
+  s = s.replace(ABS_UNC, '<…>').replace(ABS_WIN, '<…>').replace(ABS_POSIX, '<…>').replace(TAIL, '<…>');
   return s.length > MAX_LOI ? s.slice(0, MAX_LOI - 1) + '…' : s;
 }
