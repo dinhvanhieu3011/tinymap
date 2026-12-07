@@ -86,7 +86,6 @@ async function glbUsesInstancing(file) {
   }
 }
 
-const exists = p => fs.stat(p).then(() => true, e => { if (e.code === 'ENOENT') return false; throw e; });
 const readJsonOr = async (p, dflt) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return dflt; } };
 
 /** Xoá mọi `.tmp-*` trong thư mục tile của dự án (tiến trình dựng trước bị kill). Thư mục chưa có → không làm gì. */
