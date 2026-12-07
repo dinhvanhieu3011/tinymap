@@ -1,0 +1,120 @@
+// clip.mjs: cắt hình phẳng theo areaRing (thay cho shader uMask của trang sửa).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { clipToRing } from '../server/tiles/clip.mjs';
+import { pointInRing } from '../src/geo.js';
+
+/** Khoảng cách có dấu tới vành (âm = trong). */
+function outside(x, y, ring) {
+  if (pointInRing(x, y, ring)) return 0;
+  let d = Infinity;
+  for (let i = 0, n = ring.length; i < n; i++) {
+    const a = ring[i], b = ring[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    d = Math.min(d, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy));
+  }
+  return d;
+}
+const areaXY = g => {
+  const p = g.getAttribute('position'); let s = 0;
+  for (let i = 0; i < p.count; i += 3) {
+    const ax = p.getX(i), ay = -p.getZ(i), bx = p.getX(i + 1), by = -p.getZ(i + 1), cx = p.getX(i + 2), cy = -p.getZ(i + 2);
+    s += ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2;
+  }
+  return s;
+};
+/** Đa giác (mét cục bộ) → BufferGeometry mặt ngang ở cao y, mặt hướng lên, có màu + aRoad (cờ ở w). */
+function flat(ring, y = 0.03) {
+  const tris = THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p[0], p[1])), []);
+  const pos = [], col = [], road = [];
+  for (const t of tris) for (const i of t) {
+    const [x, yN] = ring[i];
+    pos.push(x, y, -yN); col.push(x / 1000, yN / 1000, 0.5); road.push(x, yN, 1, 5);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aRoad', new THREE.Float32BufferAttribute(road, 4));
+  return g;
+}
+
+// vành lõm (chữ L), không khép, CCW
+const L_RING = [[0, 0], [200, 0], [200, 100], [100, 100], [100, 200], [0, 200]];
+
+test('clipToRing: đa giác tràn ra ngoài bị cắt, mọi đỉnh trong ring (+1e-6), diện tích đúng phần giao', () => {
+  // hình vuông 150×150 lệch: tràn qua cạnh phải và góc lõm
+  const g = flat([[50, -40], [260, -40], [260, 170], [50, 170]]);
+  const c = clipToRing(g, L_RING);
+  const p = c.getAttribute('position');
+  assert.ok(p.count >= 3 && p.count % 3 === 0);
+  for (let i = 0; i < p.count; i++) assert.ok(outside(p.getX(i), -p.getZ(i), L_RING) <= 1e-6, `đỉnh ${i} ngoài ring`);
+  // phần giao: x∈[50,200], y∈[0,100] ∪ x∈[50,100], y∈[100,170] = 150·100 + 50·70 = 18500 m² (trừ dải lùi 5 mm)
+  assert.ok(Math.abs(areaXY(c) - 18500) < 5, `diện tích ${areaXY(c)}`);
+  // giữ cao độ, thuộc tính nội suy đúng (màu = x/1000), cờ aRoad.w giữ nguyên
+  const col = c.getAttribute('color'), road = c.getAttribute('aRoad');
+  for (let i = 0; i < p.count; i++) {
+    assert.ok(Math.abs(p.getY(i) - 0.03) < 1e-6);
+    assert.ok(Math.abs(col.getX(i) - p.getX(i) / 1000) < 1e-5);
+    assert.ok(Math.abs(road.getX(i) - p.getX(i)) < 1e-3);
+    assert.equal(road.getW(i), 5);
+  }
+  // chiều quay giữ nguyên (mặt hướng lên = CCW nhìn từ trên)
+  assert.ok(areaXY(c) > 0);
+});
+
+test('clipToRing: tam giác trọn trong giữ nguyên; trọn ngoài bị bỏ; có index cũng được; hình vào không đổi', () => {
+  const inside = flat([[10, 10], [50, 10], [50, 50], [10, 50]]);
+  const c1 = clipToRing(inside, L_RING);
+  assert.equal(c1.getAttribute('position').count, inside.getAttribute('position').count);
+  assert.ok(Math.abs(areaXY(c1) - 1600) < 1e-6);
+  const out = flat([[300, 300], [400, 300], [400, 400]]);
+  assert.equal(clipToRing(out, L_RING).getAttribute('position').count, 0);
+  // tam giác ở hốc lõm: 3 đỉnh ngoài vành nhưng nằm trong hộp bao
+  assert.equal(clipToRing(flat([[150, 150], [190, 150], [190, 190]]), L_RING).getAttribute('position').count, 0);
+  // đỉnh đều trong vành lõm nhưng cạnh cắt qua hốc → bị cắt
+  const crossing = flat([[10, 10], [150, 90], [90, 150]]);
+  const before = crossing.getAttribute('position').array.slice();
+  const cc = clipToRing(crossing, L_RING);
+  assert.deepEqual(crossing.getAttribute('position').array, before, 'hình vào không bị sửa');
+  const q = cc.getAttribute('position');
+  for (let i = 0; i < q.count; i++) assert.ok(outside(q.getX(i), -q.getZ(i), L_RING) <= 1e-6);
+  assert.ok(areaXY(cc) < areaXY(crossing) - 10, 'phần trong hốc lõm bị bỏ');
+  // có index
+  const ix = new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2).translate(100, 0.5, -100);
+  const ci = clipToRing(ix, L_RING);
+  assert.ok(Math.abs(areaXY(ci) - 30000) < 10, `diện tích ${areaXY(ci)}`);
+  assert.equal(ci.userData.clipFailed, 0);
+  assert.equal(ci.index, null);
+  assert.ok(ci.getAttribute('uv'), 'giữ mọi thuộc tính');
+});
+
+test('clipToRing: thuộc tính ngẫu nhiên — nhiều đa giác vắt qua biên, không đỉnh nào lọt ra ngoài', () => {
+  let s = 12345;
+  const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 2 ** 32);
+  const ring = [];
+  for (let k = 0; k < 17; k++) { const a = (k / 17) * Math.PI * 2, r = 700 + rnd() * 500; ring.push([Math.cos(a) * r + 3000, Math.sin(a) * r - 2000]); }
+  for (let n = 0; n < 40; n++) {
+    const cx = 3000 + (rnd() - 0.5) * 2600, cy = -2000 + (rnd() - 0.5) * 2600, R = 50 + rnd() * 400;
+    const poly = [];
+    for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2; poly.push([cx + Math.cos(a) * R * (0.6 + rnd() * 0.4), cy + Math.sin(a) * R * (0.6 + rnd() * 0.4)]); }
+    const cg = clipToRing(flat(poly), ring);
+    assert.equal(cg.userData.clipFailed, 0);
+    const c = cg.getAttribute('position');
+    for (let i = 0; i < c.count; i++) {
+      // so trên toạ độ đã ghi Float32
+      assert.ok(outside(Math.fround(c.getX(i)), -Math.fround(c.getZ(i)), ring) <= 1e-6, `đa giác ${n} đỉnh ${i}`);
+    }
+  }
+});
+
+test('clipToRing: tam giác đứng (hông khối nền trên đúng ring) giữ lại, kéo vào trong', () => {
+  const ring = [[0, 0], [100, 0], [100, 100], [0, 100]];
+  const g = new THREE.BufferGeometry();
+  // hông trên cạnh y=0 và một hông hoàn toàn ngoài
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, -14, 0, 100, -14, 0, 100, 0, 0, 0, -14, -300, 100, -14, -300, 100, 0, -300], 3));
+  const c = clipToRing(g, ring).getAttribute('position');
+  assert.equal(c.count, 3);
+  for (let i = 0; i < 3; i++) assert.ok(outside(c.getX(i), -c.getZ(i), ring) <= 1e-6);
+  assert.deepEqual([c.getY(0), c.getY(1), c.getY(2)], [-14, -14, 0]);
+});
