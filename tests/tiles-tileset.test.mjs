@@ -146,7 +146,7 @@ test('toTileset: asset, geometricError giảm nghiêm ngặt, hộp con nằm tr
   assert.equal(nút, đếm);
 });
 
-test('toTileset: hộp ENU→glTF cho gốc, giá trị cụ thể', () => {
+test('toTileset: hộp ENU z-up (hệ của tile) cho gốc, giá trị cụ thể', () => {
   const root = partition(
     [{ id: 'a', x: 10, y: 20, bytes: 1, payload: null }],
     { min: [0, 0], max: [100, 40] }, OPTS,
@@ -154,8 +154,8 @@ test('toTileset: hộp ENU→glTF cho gốc, giá trị cụ thể', () => {
   const ts = toTileset(root, {
     zMin: -2, zMax: 8, refine: 'ADD', contentUri: () => 'a.glb', errorOf: () => 7,
   });
-  // cx = 50, cyUp = 3, cz = -20; hx = 50, hy = 5, hz = 20
-  assert.deepEqual(ts.root.boundingVolume.box, [50, 3, -20, 50, 0, 0, 0, 5, 0, 0, 0, 20]);
+  // tâm (Đông 50, Bắc 20, Lên 3); nửa trục Đông 50, Bắc 20, Lên 5
+  assert.deepEqual(ts.root.boundingVolume.box, [50, 20, 3, 50, 0, 0, 0, 20, 0, 0, 0, 5]);
   assert.equal(ts.root.geometricError, 7);
   assert.equal(ts.geometricError, 7);
   assert.equal(ts.root.refine, 'ADD');

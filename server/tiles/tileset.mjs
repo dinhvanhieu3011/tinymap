@@ -50,17 +50,17 @@ export function nodeBytes(node) {
   return s;
 }
 
-// Hộp của tile có nội dung glTF nằm trong khung glTF (y lên, z = −Bắc): 3D Tiles tự áp phép xoay
-// y-up→z-up cho nội dung glTF, nên hộp ghi theo khung glTF chứ không theo ENU z-up.
+// Hộp của tile ghi trong hệ z-up của chính tile (ENU: x Đông, y Bắc, z lên). 3D Tiles chỉ áp phép xoay y-up→z-up cho NỘI DUNG
+// glTF (glTF (x, y, z) → tile (x, −z, y)); boundingVolume thì không — nó ở cùng hệ với `transform` của tile.
 function boxOf(node, zMin, zMax) {
   const { min, max } = node.box;
   const cx = (min[0] + max[0]) / 2;
-  const cyUp = (zMin + zMax) / 2;
-  const cz = -(min[1] + max[1]) / 2;
+  const cy = (min[1] + max[1]) / 2;
+  const cz = (zMin + zMax) / 2;
   const hx = (max[0] - min[0]) / 2;
-  const hy = (zMax - zMin) / 2;
-  const hz = (max[1] - min[1]) / 2;
-  return [cx, cyUp, cz, hx, 0, 0, 0, hy, 0, 0, 0, hz];
+  const hy = (max[1] - min[1]) / 2;
+  const hz = (zMax - zMin) / 2;
+  return [cx, cy, cz, hx, 0, 0, 0, hy, 0, 0, 0, hz];
 }
 
 /**

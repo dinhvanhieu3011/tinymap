@@ -131,7 +131,9 @@ export async function writeLayer(sources, { bounds, dir, features = null, refine
     bytes += r.bytes; files++;
     for (let k = 0; k < 3; k++) { box.min[k] = Math.min(box.min[k], r.bbox.min[k]); box.max[k] = Math.max(box.max[k], r.bbox.max[k]); }
   }
-  // hộp ô = hộp chia ∪ hình của cả cây con (hình vượt ra ngoài ô: nhà vắt cạnh, tán cây, tam giác neo theo trọng tâm)
+  // hộp ô = hộp chia ∪ hình của cả cây con (hình vượt ra ngoài ô: nhà vắt cạnh, tán cây, tam giác neo theo trọng tâm).
+  // n.box ở (Đông, Bắc): bbox hệ cảnh (x Đông, y lên, z = −Bắc) → Đông = x, Bắc = −z; chiều cao (y cảnh) đi riêng qua zMin/zMax,
+  // tileset.mjs ghi hộp theo ENU z-up của tile.
   const grow = n => {
     const b = { min: [...n.box.min], max: [...n.box.max] };
     const add = (x0, y0, x1, y1) => { b.min[0] = Math.min(b.min[0], x0); b.min[1] = Math.min(b.min[1], y0); b.max[0] = Math.max(b.max[0], x1); b.max[1] = Math.max(b.max[1], y1); };

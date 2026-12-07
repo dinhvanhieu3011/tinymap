@@ -10,6 +10,9 @@ import { buildProject, defaultValidate, transformBox, TAT_CA_LAYERS } from '../s
 import { buildEngineLayers } from '../server/tiles/layers.mjs';
 import { enuToEcef, ellipsoidHeight, geodeticToEcef } from '../server/tiles/georef.mjs';
 import { createStore } from '../server/store.mjs';
+import { NodeIO, Logger } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
 
 const FIX = fileURLToPath(new URL('./fixtures/saban/du-an/mau/', import.meta.url));
 const TINY = fileURLToPath(new URL('./fixtures/saban/glb/tiny.glb', import.meta.url));
@@ -290,7 +293,7 @@ test('(h) tat-ca: chỉ 4 lớp, không mat-phang/lo; vị trí ECEF qua tat-ca 
   const uris = tatCa.root.children.map(c => c.content.uri);
   assert.ok(!uris.some(u => /mat-phang|\/lo\//.test(u)));
   assert.deepEqual(uris.map(u => u.split('/')[1]), TAT_CA_LAYERS);
-  const p = [12.5, 3.25, -40]; // điểm cục bộ bất kỳ trong khung glTF (x Đông, y lên, z = −Bắc)
+  const p = [12.5, -40, 3.25]; // điểm cục bộ bất kỳ trong hệ của tile (ENU: x Đông, y Bắc, z lên)
   for (const { file, tile, computed } of out) {
     const direct = (await resolveExternal(file)).ts.root.transform; // tileset lớp nạp thẳng: computed = transform của gốc
     const a = apply(computed, p), b = apply(direct, p);
@@ -306,6 +309,99 @@ test('(h) tat-ca: chỉ 4 lớp, không mat-phang/lo; vị trí ECEF qua tat-ca 
     }
   }
   assert.equal(out.length, 4);
+});
+
+/** Hộp 12 số thẳng trục (nửa trục chéo, kể cả nửa trục 0 — không bỏ qua trục nào) chứa p trong sai số tol? */
+const inAxisBox = (b, p, tol) => {
+  assert.ok([4, 5, 6, 8, 9, 10].every(i => b[i] === 0), `hộp không thẳng trục: ${b}`);
+  return [0, 1, 2].every(k => Math.abs(p[k] - b[k]) <= Math.abs(b[3 + 4 * k]) + tol);
+};
+
+/**
+ * Mọi đỉnh của GLB (ma trận node, instancing nếu có) → toạ độ ENU của tile (glTF (x, y, z) → (x, −z, y)), kèm sai số lượng tử của
+ * POSITION (accessor chuẩn hoá: một bước = cột lớn nhất của ma trận / 32767).
+ */
+async function glbPointsEnu(io, buf) {
+  const doc = await io.readBinary(new Uint8Array(buf));
+  const out = [];
+  const m4 = (m, [x, y, z]) => [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+  const colMax = m => Math.max(...[0, 4, 8].map(c => Math.hypot(m[c], m[c + 1], m[c + 2])));
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const W = node.getWorldMatrix();
+    const inst = node.getExtension('EXT_mesh_gpu_instancing');
+    const mats = [];
+    if (inst) {
+      const T = inst.getAttribute('TRANSLATION'), R = inst.getAttribute('ROTATION'), S = inst.getAttribute('SCALE');
+      const n = (T ?? R ?? S).getCount();
+      for (let i = 0; i < n; i++) {
+        const [tx, ty, tz] = T ? T.getElement(i, []) : [0, 0, 0];
+        const [qx, qy, qz, qw] = R ? R.getElement(i, []) : [0, 0, 0, 1];
+        const [sx, sy, sz] = S ? S.getElement(i, []) : [1, 1, 1];
+        const L = [
+          (1 - 2 * (qy * qy + qz * qz)) * sx, 2 * (qx * qy + qz * qw) * sx, 2 * (qx * qz - qy * qw) * sx, 0,
+          2 * (qx * qy - qz * qw) * sy, (1 - 2 * (qx * qx + qz * qz)) * sy, 2 * (qy * qz + qx * qw) * sy, 0,
+          2 * (qx * qz + qy * qw) * sz, 2 * (qy * qz - qx * qw) * sz, (1 - 2 * (qx * qx + qy * qy)) * sz, 0,
+          tx, ty, tz, 1,
+        ];
+        mats.push(mul(W, L));
+      }
+    } else mats.push(W);
+    for (const p of mesh.listPrimitives()) {
+      const pos = p.getAttribute('POSITION');
+      const e = [0, 0, 0];
+      for (const M of mats) {
+        const tol = 1e-4 + (pos.getNormalized() ? colMax(M) / 32767 : 0);
+        for (let i = 0; i < pos.getCount(); i++) {
+          const [x, y, z] = m4(M, pos.getElement(i, e));
+          out.push({ p: [x, -z, y], tol });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+test('hộp ô (ENU z-up) chứa MỌI đỉnh của nội dung ô và của mọi ô con cháu — mọi lớp, dự án có lô + chỗ đặt', async () => {
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  io.setLogger(new Logger(Logger.Verbosity.SILENT));
+  const root = await makeProject();
+  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  assert.equal(r.loi, undefined, r.loi);
+  const layers = Object.keys((await readJson(path.join(r.dir, 'meta.json'))).layers).sort();
+  for (const lop of ['nha', 'lo', 'cong-trinh']) assert.ok(layers.includes(lop), lop);
+  const tatCa = await readJson(path.join(r.dir, 'tat-ca', 'tileset.json'));
+  for (const lop of layers) {
+    const ts = await readJson(path.join(r.dir, lop, 'tileset.json'));
+    // tat-ca (ECEF): đỉnh qua transform của lớp nằm trong hộp ô con trỏ lớp và hộp gốc tat-ca
+    const child = tatCa.root.children.find(c => c.content.uri === `../${lop}/tileset.json`);
+    const inEcef = async uri => {
+      if (!child) return;
+      for (const { p, tol } of await glbPointsEnu(io, await fs.readFile(path.join(r.dir, lop, uri)))) {
+        const q = apply(ts.root.transform, p);
+        assert.ok(inBox(child.boundingVolume.box, q, tol), `tat-ca/${lop}/${uri}: đỉnh ngoài hộp ô con`);
+        assert.ok(inBox(tatCa.root.boundingVolume.box, q, tol), `tat-ca/${lop}/${uri}: đỉnh ngoài hộp gốc`);
+      }
+    };
+    let checked = 0;
+    const walk = async (t, chain) => {
+      const boxes = [...chain, t.boundingVolume.box];
+      if (t.content?.uri) {
+        const pts = await glbPointsEnu(io, await fs.readFile(path.join(r.dir, lop, t.content.uri)));
+        assert.ok(pts.length > 0, `${lop}/${t.content.uri}: có đỉnh`);
+        for (const { p, tol } of pts) {
+          boxes.forEach((b, d) => assert.ok(inAxisBox(b, p, tol), `${lop}/${t.content.uri}: đỉnh ${p.map(v => v.toFixed(3))} ngoài hộp ${d === boxes.length - 1 ? 'của ô' : `tổ tiên mức ${d}`} [${b.map(v => +v.toFixed(3))}]`));
+          checked++;
+        }
+        await inEcef(t.content.uri);
+      }
+      for (const c of t.children ?? []) await walk(c, boxes);
+    };
+    await walk(ts.root, []);
+    assert.ok(checked > 0, `${lop}: đã kiểm đỉnh`);
+  }
 });
 
 test('(i) builder ném lỗi (khao-sat hỏng) hoặc validate ném → con trỏ giữ nguyên, không .tmp-*, nhật ký có loi', async () => {
