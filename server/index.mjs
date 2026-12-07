@@ -12,6 +12,7 @@ import { createStore, StoreError } from './store.mjs';
 import { modelRoutes } from './routes-models.mjs';
 import { ctRoutes } from './routes-ct.mjs';
 import { tilesRoutes, CORS_3D } from './tiles/routes-3d.mjs';
+import { statusRoutes } from './tiles/routes-status.mjs';
 import { createTilesAuto } from './tiles/auto.mjs';
 
 const gzip = promisify(zlib.gzip);
@@ -284,6 +285,8 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
       handler: (req, res, c, s) => serveModel(req, res, s[2]) },
     ...modelRoutes(ctx),
     ...ctRoutes(ctx),
+    // /api/du-an/<id>/ban-xem: trạng thái bản xem công khai cho trang sửa (chỉ đọc, kể cả khi tắt dựng tile)
+    ...statusRoutes(ctx, { tilesRoot: tilesRoot ?? path.join(dataRoot, 'tiles') }),
     // /3d/…: chỉ GET/HEAD/OPTIONS (lệnh ghi → 405 Allow: GET, HEAD, OPTIONS)
     ...tilesRoutes(ctx, { tilesRoot: tilesRoot ?? path.join(dataRoot, 'tiles'), quyenFile: quyenFile ?? path.join(dataRoot, '3d-quyen.json') }),
     ...extraRoutes,
