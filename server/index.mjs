@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { createStore, StoreError } from './store.mjs';
 import { modelRoutes } from './routes-models.mjs';
 import { ctRoutes } from './routes-ct.mjs';
+import { tilesRoutes, CORS_3D } from './tiles/routes-3d.mjs';
 
 const gzip = promisify(zlib.gzip);
 
@@ -32,7 +33,8 @@ class HttpError extends Error {
 }
 
 const READ_METHODS = ['GET', 'HEAD'];
-const ROUTE_METHODS = new Set(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']);
+// OPTIONS: chỉ route /3d/ khai (preflight CORS); đường dẫn khác không có route OPTIONS nên vẫn 405 như cũ.
+const ROUTE_METHODS = new Set(['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
 const DEFAULT_JSON_LIMIT = 1_048_576;
 
 /**
@@ -160,6 +162,20 @@ async function sendJson(req, res, status, value, { compress = false } = {}) {
   sendBuffer(req, res, status, headers, body);
 }
 
+/**
+ * Đoạn đường dẫn thô (trước ?#) giải mã từng đoạn; đoạn mã hoá sai giữ nguyên. Chỉ dùng để nhận ra /3d/ và che khoá khi in log —
+ * định tuyến vẫn giải mã ở route() và trả 400 khi sai.
+ */
+function rawSegments(url) {
+  return String(url ?? '').split(/[?#]/, 1)[0].split('/').slice(1).map(s => { try { return decodeURIComponent(s); } catch { return s; } });
+}
+/** Đường dẫn để in log: /3d/k/<khoa>/… chỉ giữ 4 ký tự đầu của khoá. */
+export function logPath(url) {
+  const s = rawSegments(url);
+  if (s[0] === '3d' && s[1] === 'k' && s.length > 2) return `/3d/k/${s[2].slice(0, 4)}…/${s.slice(3).join('/')}`;
+  return String(url ?? '').split(/[?#]/, 1)[0];
+}
+
 // Lỗi → { status, loi }. Không lộ stack hay đường dẫn đĩa ra ngoài.
 function describeError(e) {
   if (e instanceof HttpError) return { status: e.status, loi: e.loi, extra: e.extra };
@@ -178,7 +194,7 @@ function describeError(e) {
  * allowedHosts: danh sách tên máy (không cổng) được phép trong Host; mặc định defaultAllowedHosts(process.env).
  * Thiếu Host (HTTP/1.0) → 403 như Host lạ.
  */
-export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [], maxUploadMb, allowedHosts } = {}) {
+export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [], maxUploadMb, allowedHosts, tilesRoot, quyenFile } = {}) {
   if (!dataRoot || !distRoot) throw new TypeError('createServer cần dataRoot và distRoot');
   const allowed = new Set((allowedHosts ?? defaultAllowedHosts()).map(normAllowed).filter(Boolean));
   // Giới hạn tải GLB: tham số, hoặc SABAN_MAX_UPLOAD_MB, mặc định 200 MB.
@@ -259,15 +275,19 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
       handler: (req, res, c, s) => serveModel(req, res, s[2]) },
     ...modelRoutes(ctx),
     ...ctRoutes(ctx),
+    // /3d/…: chỉ GET/HEAD/OPTIONS (lệnh ghi → 405 Allow: GET, HEAD, OPTIONS)
+    ...tilesRoutes(ctx, { tilesRoot: tilesRoot ?? path.join(dataRoot, 'tiles'), quyenFile: quyenFile ?? path.join(dataRoot, '3d-quyen.json') }),
     ...extraRoutes,
   ];
   for (const r of routes) {
     if (!ROUTE_METHODS.has(r.method) || typeof r.match !== 'function' || typeof r.handler !== 'function') {
-      throw new TypeError('route cần method (GET/POST/PATCH/PUT/DELETE), match(seg), handler(req, res, ctx, seg)');
+      throw new TypeError('route cần method (GET/POST/PATCH/PUT/DELETE/OPTIONS), match(seg), handler(req, res, ctx, seg)');
     }
   }
 
   async function route(req, res) {
+    // CORS cho mọi phản hồi /3d/ (kể cả 403/404/405/500): đặt trước mọi kiểm tra, writeHead sau đó gộp vào
+    if (rawSegments(req.url)[0] === '3d') for (const [k, v] of Object.entries(CORS_3D)) res.setHeader(k, v);
     // Trước mọi định tuyến: chống DNS rebinding / CSRF (Host lạ, Origin lạ, Sec-Fetch-Site: cross-site khi ghi).
     const cam = checkRequestOrigin(req, allowed);
     if (cam) throw new HttpError(403, cam, { close: WRITE_METHODS.has(req.method) });
@@ -296,8 +316,7 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
     route(req, res).catch(async e => {
       const { status, loi, extra } = describeError(e);
       if (status >= 500) {
-        const where = String(req.url ?? '').split(/[?#]/, 1)[0];
-        log(`[saban] ${req.method} ${where} → ${status}: ${e?.name ?? 'Error'} ${e?.code ?? ''} ${e?.message ?? e}`);
+        log(`[saban] ${req.method} ${logPath(req.url)} → ${status}: ${e?.name ?? 'Error'} ${e?.code ?? ''} ${e?.message ?? e}`);
       }
       try {
         if (res.headersSent) { res.destroy(); return; }
