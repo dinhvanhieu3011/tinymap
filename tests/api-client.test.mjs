@@ -294,3 +294,64 @@ test('flushWrites: chờ cả hai hàng ghi rỗi (kể cả lệnh thêm vào t
   await assert.rejects(api.patchPlacement('mau', 'ct-1', { xoay: 3 }));
   await api.flushWrites(); // không ném
 });
+
+// ---- getTileStatus (task 12): chỉ đọc, không bao giờ ném, không đụng hàng ghi/rev ----
+
+const NEUTRAL = { rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: null, loiMang: true };
+
+test('getTileStatus: 200 đầy đủ; URL là /api/du-an/<id mã hoá>/ban-xem; GET; không đổi rev', async () => {
+  handler = () => json(200, { rev: 3, ngayDung: '2026-12-01T10:00:00.000Z', dangDung: true, loi: 'x', chuaCoBan: false, thua: 1 });
+  const before = api.getRevs();
+  const r = await api.getTileStatus('mau');
+  assert.deepEqual(r, { rev: 3, ngayDung: '2026-12-01T10:00:00.000Z', dangDung: true, loi: 'x', chuaCoBan: false });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/du-an/mau/ban-xem');
+  assert.equal(calls[0].method, 'GET');
+  assert.deepEqual(api.getRevs(), before);
+  await api.getTileStatus('a/b c');
+  assert.equal(calls[1].url, '/api/du-an/a%2Fb%20c/ban-xem');
+});
+
+test('getTileStatus: chưa có bản → chuaCoBan true, không loiMang', async () => {
+  handler = () => json(200, { rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: true });
+  const r = await api.getTileStatus('mau');
+  assert.deepEqual(r, { rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: true });
+  assert.equal('loiMang' in r, false);
+});
+
+test('getTileStatus: 404 / 500 / 400 → đối tượng trung tính loiMang, không ném', async () => {
+  for (const st of [400, 404, 500]) {
+    handler = () => json(st, { loi: 'x' });
+    assert.deepEqual(await api.getTileStatus('mau'), NEUTRAL, String(st));
+  }
+});
+
+test('getTileStatus: lỗi mạng → trung tính, không ném', async () => {
+  handler = () => { throw new TypeError('fetch failed'); };
+  assert.deepEqual(await api.getTileStatus('mau'), NEUTRAL);
+});
+
+test('getTileStatus: JSON hỏng / không phải đối tượng → trung tính', async () => {
+  handler = () => new Response('{không phải json', { status: 200 });
+  assert.deepEqual(await api.getTileStatus('mau'), NEUTRAL);
+  handler = () => json(200, [1, 2]);
+  assert.deepEqual(await api.getTileStatus('mau'), NEUTRAL);
+  handler = () => json(200, null);
+  assert.deepEqual(await api.getTileStatus('mau'), NEUTRAL);
+});
+
+test('getTileStatus: trường sai kiểu bị chuẩn hoá; không đụng hàng ghi/rev', async () => {
+  handler = () => json(200, { rev: '3', ngayDung: 5, dangDung: 'có', loi: '', chuaCoBan: 1 });
+  assert.deepEqual(await api.getTileStatus('mau'), { rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: false });
+  assert.deepEqual(api.getRevs(), { congTrinh: 5, thuVien: 7 });
+});
+
+test('getTileStatus: không chờ hàng ghi đang treo', async () => {
+  let release;
+  handler = rec => (rec.method === 'POST' ? new Promise(r => { release = () => r(json(200, { ct: {}, rev: 6 })); }) : json(200, { rev: 1, ngayDung: null, dangDung: false, loi: null, chuaCoBan: false }));
+  const w = api.addPlacement('mau', { moHinh: 'mh-1' });
+  const r = await api.getTileStatus('mau'); // phải trả về dù hàng ghi chưa xong
+  assert.equal(r.rev, 1);
+  release();
+  await w;
+});

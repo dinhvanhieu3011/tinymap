@@ -182,3 +182,35 @@ export function deletePlacement(duAnId, ctId) {
 export function batchPlacements(duAnId, viec) {
   return write('congTrinh', rev => request(`${ctUrl(duAnId)}/lo-loat`, { method: 'POST', headers: J, body: jsonBody({ viec }, rev) }));
 }
+
+// ---- Trạng thái bản xem công khai (chỉ đọc) ----
+
+const TILE_STATUS_TIMEOUT = 10_000;
+const TILE_STATUS_NEUTRAL = Object.freeze({ rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: null, loiMang: true });
+
+/**
+ * Trạng thái bản xem 3D công khai của dự án (GET /api/du-an/<id>/ban-xem) → { rev, ngayDung, dangDung, loi, chuaCoBan }.
+ * KHÔNG BAO GIỜ ném: lỗi mạng / HTTP / JSON hỏng / sai hình dạng → { rev:null, ngayDung:null, dangDung:false, loi:null,
+ * chuaCoBan:null, loiMang:true } để giao diện hiện "không rõ" thay vì trạng thái sai. Không qua hàng ghi, không đụng rev.
+ */
+export async function getTileStatus(duAn) {
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), TILE_STATUS_TIMEOUT) : null;
+  try {
+    const res = await fetch(`/api/du-an/${enc(duAn)}/ban-xem`, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: ac?.signal });
+    if (!res.ok) return { ...TILE_STATUS_NEUTRAL };
+    const d = await res.json();
+    if (d === null || typeof d !== 'object' || Array.isArray(d)) return { ...TILE_STATUS_NEUTRAL };
+    return {
+      rev: Number.isInteger(d.rev) ? d.rev : null,
+      ngayDung: typeof d.ngayDung === 'string' ? d.ngayDung : null,
+      dangDung: d.dangDung === true,
+      loi: typeof d.loi === 'string' && d.loi ? d.loi : null,
+      chuaCoBan: d.chuaCoBan === true,
+    };
+  } catch {
+    return { ...TILE_STATUS_NEUTRAL };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
