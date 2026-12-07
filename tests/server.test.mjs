@@ -17,7 +17,7 @@ async function setup() {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-srv-data-'));
   await fs.cp(FIXTURE, dataRoot, { recursive: true });
   const distRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'saban-srv-dist-'));
-  for (const n of ['index', 'saban', 'chitiet']) await fs.writeFile(path.join(distRoot, `${n}.html`), `<html>${n}</html>`);
+  for (const n of ['index', 'saban', 'chitiet', 'xem']) await fs.writeFile(path.join(distRoot, `${n}.html`), `<html>${n}</html>`);
   const server = createServer({ dataRoot, distRoot, log: () => {} });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
@@ -170,7 +170,7 @@ test('/ → 302 /saban.html; ba trang HTML phục vụ từ distRoot', async () 
     const r = await t.call('/');
     assert.equal(r.status, 302);
     assert.equal(r.headers.location, '/saban.html');
-    for (const n of ['index', 'saban', 'chitiet']) {
+    for (const n of ['index', 'saban', 'chitiet', 'xem']) {
       const p = await t.call(`/${n}.html`);
       assert.equal(p.status, 200);
       assert.match(p.headers['content-type'], /^text\/html; charset=utf-8$/);

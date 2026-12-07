@@ -17,7 +17,7 @@ import { createTilesAuto } from './tiles/auto.mjs';
 const gzip = promisify(zlib.gzip);
 
 // Trùng khoá với PAGES trong build.mjs; không import tĩnh để chạy production không cần esbuild.
-const PAGE_NAMES = ['index', 'saban', 'chitiet'];
+const PAGE_NAMES = ['index', 'saban', 'chitiet', 'xem'];
 const MODEL_FILE_RE = /^[0-9a-f]{64}\.(glb|png)$/;
 const MODEL_TYPES = { glb: 'model/gltf-binary', png: 'image/png' };
 const SEC = { 'X-Content-Type-Options': 'nosniff' };

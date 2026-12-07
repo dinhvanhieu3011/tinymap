@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export const PAGES = { index: 'src/main.js', saban: 'src/saban/main.js', chitiet: 'src/chitiet/main.js' };
+export const PAGES = { index: 'src/main.js', saban: 'src/saban/main.js', chitiet: 'src/chitiet/main.js', xem: 'src/xem/main.js' };
 
 // Thoát `</script` để mã nhúng không đóng sớm thẻ <script> (esbuild thường đã thoát, đây là lớp phòng thủ).
 export const escapeInlineScript = js => js.replace(/<\/script/gi, '<\\/script');

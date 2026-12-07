@@ -47,7 +47,7 @@ test('escapeInlineScript thoát </script (mọi kiểu hoa/thường)', () => {
 });
 
 // Không bao giờ ghi vào ./dist của bản checkout (có thể đang chứa bản build nhúng GOONG_KEY): build vào thư mục tạm.
-const distStamp = () => Object.fromEntries(['index', 'saban', 'chitiet'].map(n => {
+const distStamp = () => Object.fromEntries(['index', 'saban', 'chitiet', 'xem'].map(n => {
   const f = path.join(ROOT, 'dist', `${n}.html`);
   return [n, existsSync(f) ? statSync(f).mtimeMs : null];
 }));
@@ -57,7 +57,7 @@ test('node build.mjs --out <tạm> ghi đủ 3 trang, không đụng ./dist', ()
   const out = mkdtempSync(path.join(os.tmpdir(), 'tinymap-build-'));
   try {
     execFileSync(process.execPath, [BUILD, '--out', out], { cwd: out, stdio: 'pipe' });
-    for (const n of ['index', 'saban', 'chitiet']) assert.ok(existsSync(path.join(out, `${n}.html`)), n);
+    for (const n of ['index', 'saban', 'chitiet', 'xem']) assert.ok(existsSync(path.join(out, `${n}.html`)), n);
   } finally { rmSync(out, { recursive: true, force: true }); }
   assert.deepEqual(distStamp(), before);
 });
