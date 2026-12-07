@@ -1,12 +1,9 @@
 // Cảnh OSM trên Stage: dựng mô hình từ OSM/quy hoạch (nhà, cây, đèn, đường, nước, xe), dựng dần theo ô, nhãn, chọn nhà, xem ngầm, xuất GLB.
 import * as THREE from 'three';
-import { makeMask, buildingMaterial, roadMaterial, glowMaterial, trafficMaterial, waterMaterial, flatMaterial, lampMaterial, lampPoolMaterial } from './materials.js';
-import {
-  buildGround, buildBuildings, buildTanks, autoBridges, buildSignals, buildRoads, buildPiers, buildWater, buildGreens, buildBarriers,
-  placeTrees, buildTrees, paintTraffic, placeLamps, buildLamps, buildSolar, buildParked,
-} from './builders.js';
-import { Traffic, congestion, models as vehicleModels } from './traffic.js';
-import { vehicleMaterial } from './materials.js';
+import { makeMask } from './materials.js';
+import { composeStatic, chunkify, composeChunk, makeChunkMaterials } from './compose.js';
+import { Traffic, congestion } from './traffic.js';
+import { paintTraffic } from './builders.js';
 import { buildUtilities } from './utilities.js';
 import { Stage } from './stage.js';
 
@@ -49,58 +46,30 @@ export class World extends Stage {
     let R = 50;
     for (const [x, y] of areaRing) R = Math.max(R, Math.hypot(x, y));
     this.setBounds(R); // radius, tầm xa camera, khung bóng đổ, maxDistance, hộp mưa
-    let a2 = 0; for (let i = 0, n = areaRing.length, j = n - 1; i < n; j = i++) a2 += (areaRing[j][0] - areaRing[i][0]) * (areaRing[j][1] + areaRing[i][1]);
-    const scale = Math.max(1, Math.abs(a2 / 2) / 2e6); // khu lớn hơn 2 km² thì nới giới hạn cây, đèn
 
-    const add = (mesh, { cast = false, receive = true, name } = {}) => {
-      mesh.castShadow = cast; mesh.receiveShadow = receive; if (name) mesh.name = name;
-      this.model.add(mesh); return mesh;
-    };
-
-    const ground = new THREE.Mesh(buildGround(areaRing, 14, data.groundColor), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-    add(ground, { name: 'Nền' });
-    this.groundMesh = ground;    this.util = null;
-    if (data.utilities) {
-      this.util = buildUtilities(data.utilities, data.proj);
-      this.model.add(this.util.group);
+    const st = composeStatic(data);
+    this.util = null;
+    this.glowMesh = null;
+    this.trafficMesh = null;
+    for (const { name, object, cast, receive } of st.items) {
+      if (object.isMesh) { object.castShadow = cast; object.receiveShadow = receive; } // nhóm (đèn giao thông) tự đặt từng mesh
+      this.model.add(object);
+      if (name === 'Nền') {
+        this.groundMesh = object;
+        if (data.utilities) { // hạ tầng ngầm ngay sau nền (giữ thứ tự cũ)
+          this.util = buildUtilities(data.utilities, data.proj);
+          this.model.add(this.util.group);
+        }
+      } else if (name === '_glow') this.glowMesh = object;
+      else if (name === '_traffic') { this.trafficMesh = object; object.visible = this.trafficOn; this.trafficSpans = st.trafficSpans; }
     }
-
-    const greens = buildGreens(osm.greens);
-    if (greens) add(new THREE.Mesh(greens, flatMaterial('green')), { name: 'Mảng xanh' });
-
-    const water = buildWater(osm.waterAreas, osm.waterLines);
-    if (water) add(new THREE.Mesh(water, waterMaterial()), { name: 'Mặt nước' });
-
-    const allRoads = autoBridges(osm.roads, osm.waterAreas, osm.waterLines);
-    const roads = buildRoads(allRoads, osm.rails, areaRing, osm.junctions || []);
-    this.junctions = osm.junctions || [];
-    add(new THREE.Mesh(roads.surface, roadMaterial()), { name: 'Đường' });
-    if (roads.sides) { const m = roadMaterial(); m.side = THREE.DoubleSide; add(new THREE.Mesh(roads.sides, m), { cast: true, name: 'Cầu' }); }
-    if (roads.piers.length) add(buildPiers(roads.piers), { cast: true, name: 'Trụ cầu' });
-    if (roads.signals.length) this.model.add(buildSignals(roads.signals));
-    if (roads.glow) { this.glowMesh = add(new THREE.Mesh(roads.glow, glowMaterial()), { receive: false, name: '_glow' }); this.glowMesh.renderOrder = 2; }
-    if (roads.traffic) {
-      this.trafficMesh = add(new THREE.Mesh(roads.traffic, trafficMaterial()), { receive: false, name: '_traffic' });
-      this.trafficMesh.renderOrder = 3;
-      this.trafficMesh.visible = this.trafficOn;
-      this.trafficSpans = roads.trafficSpans;
-    } else this.trafficMesh = null;
-
-    const barriers = buildBarriers(osm.barriers, areaRing);
-    if (barriers) add(new THREE.Mesh(barriers, new THREE.MeshStandardMaterial({ color: 0xcbc2b0, roughness: 0.9 })), { cast: true, name: 'Tường rào' });
-
-    // cột đèn: đường xe (có cao độ, gồm cả cầu) + lối đi bộ mặt đất
-    // siteOk(x, y) (tuỳ chọn, trang sa bàn): bỏ cây/đèn sinh tự động ngoài khu thật (vùng dựng areaRing rộng hơn ranh)
-    const site = typeof data.siteOk === 'function' ? o => data.siteOk(o.x, o.y) : null;
-    let lamps = data.fixedLamps ? data.fixedLamps : placeLamps({ network: roads.network, paths: osm.roads.filter(rd => rd.path && !(rd.layer > 0)), areaRing, seed, max: Math.round(Math.min(14000, 4000 * scale)) }).concat(data.extraLamps || []);
-    if (site) lamps = lamps.filter(site);
+    this.junctions = st.junctions;
+    const { trees, lamps } = st;
     this.lampCount = lamps.length;
-    let trees = placeTrees({ osm, buildings, areaRing, seed, density: data.treeDensity ?? 0.7, yardOk: data.yardOk, max: Math.round(Math.min(60000, 24000 * scale)) });
-    if (site) trees = trees.filter(site);
     this.treePositions = trees; // kiểm thử (e2e): vị trí cây đã đặt
     this.treeCount = trees.length;
 
-    this.traffic = new Traffic(roads.network, areaRing, seed, data.trafficProfile || 'city');
+    this.traffic = new Traffic(st.network, areaRing, seed, data.trafficProfile || 'city');
     this.traffic.group.name = '_vehicles';
     this.model.add(this.traffic.group);
 
@@ -125,67 +94,27 @@ export class World extends Stage {
 
   // ---------------- dựng dần theo ô ----------------
   _prepareChunks({ buildings, trees, lamps, solar, parked, seed }) {
-    const cs = Math.max(300, Math.min(700, this.radius / 3));
-    this.chunkSize = cs;
-    const map = new Map();
-    const get = (x, y) => {
-      const i = Math.floor(x / cs), j = Math.floor(y / cs), k = i + ',' + j;
-      let c = map.get(k);
-      if (!c) map.set(k, (c = { key: k, cx: (i + 0.5) * cs, cy: (j + 0.5) * cs, buildings: [], trees: [], lamps: [], solar: [], parked: [], built: false }));
-      return c;
-    };
-    for (const b of buildings) get(b.c[0], b.c[1]).buildings.push(b);
-    for (const t of trees) get(t.x, t.y).trees.push(t);
-    for (const l of lamps) get(l.x, l.y).lamps.push(l);
-    for (const p of solar) get(p.x, p.y).solar.push(p);
-    for (const p of parked) get(p.x, p.y).parked.push(p);
-    this.chunks = [...map.values()];
+    const { chunks, chunkSize } = chunkify({ buildings, trees, lamps, solar, parked }, this.radius);
+    this.chunkSize = chunkSize;
+    this.chunks = chunks;
     this.chunkSeed = seed;
     this.treeLite = trees.length > 30000;
     this.chunkRoot = new THREE.Group();
     this.chunkRoot.name = 'Chi tiết';
     this.model.add(this.chunkRoot);
-    this._mats = this._mats || { building: buildingMaterial(), lamp: lampMaterial(), pool: lampPoolMaterial(), vehicle: vehicleMaterial(), carGeo: vehicleModels().car };
+    this._mats = this._mats || makeChunkMaterials();
     this.buildingMeshes = [];
     this._lodAcc = 1;
     this._reportChunks();
   }
 
   _buildChunk(c) {
-    const g = new THREE.Group();
-    g.name = 'Ô ' + c.key;
-    const near = o => { o.userData.near = true; return o; };
-    const rest = c.buildings;
-    if (rest.length) {
-      const bb = buildBuildings(rest);
-      const m = new THREE.Mesh(bb.geometry, this._mats.building);
-      m.castShadow = m.receiveShadow = true; m.name = 'Nhà';
-      m.userData.buildings = rest;
-      g.add(m); this.buildingMeshes.push(m);
-      if (bb.detail) { const d = new THREE.Mesh(bb.detail, this._mats.building); d.castShadow = d.receiveShadow = true; d.name = 'Chi tiết nhà'; d.userData.buildings = rest; g.add(near(d)); this.buildingMeshes.push(d); }
-      if (bb.tanks.length) { const t = buildTanks(bb.tanks); t.name = 'Bồn nước'; g.add(near(t)); }
-    }
-    if (c.trees.length) {
-      // một nửa số cây luôn hiện, nửa còn lại chỉ hiện khi nhìn gần
-      const major = [], minor = [];
-      c.trees.forEach((t, i) => (i % 2 ? minor : major).push(t));
-      const h = hashChunk(c.key) ^ this.chunkSeed;
-      for (const m of buildTrees(major, h, this.treeLite)) { m.name = 'Cây'; g.add(m); }
-      if (minor.length) for (const m of buildTrees(minor, h ^ 0x55, this.treeLite)) { m.name = 'Cây'; g.add(near(m)); }
-    }
-    if (c.lamps.length) {
-      const lg = buildLamps(c.lamps, this._mats.lamp, this._mats.pool);
-      lg.name = 'Đèn đường';
-      for (const o of lg.children) if (o.name === 'Cột đèn') near(o);
-      lg.visible = this.lampsOn;
-      c.lampGroup = lg;
-      g.add(lg);
-    }
-    if (c.solar.length) { const m = buildSolar(c.solar); m.name = 'Pin mặt trời'; g.add(m); }
-    if (c.parked.length) { const m = buildParked(c.parked, this._mats.carGeo, this._mats.vehicle); m.name = 'Xe đỗ'; g.add(near(m)); }
-    c.group = g;
+    const r = composeChunk(c, { mats: this._mats, chunkSeed: this.chunkSeed, treeLite: this.treeLite, lampsOn: this.lampsOn });
+    for (const m of r.buildingMeshes) this.buildingMeshes.push(m);
+    if (r.lampGroup) c.lampGroup = r.lampGroup;
+    c.group = r.group;
     c.built = true;
-    this.chunkRoot.add(g);
+    this.chunkRoot.add(r.group);
     this._lodChunk(c);
   }
 
@@ -364,5 +293,4 @@ export class World extends Stage {
   }
 }
 
-function hashChunk(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

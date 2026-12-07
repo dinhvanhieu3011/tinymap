@@ -791,7 +791,9 @@ export function buildSignals(signals) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
   for (const [geo, hex] of parts) {
     const lit = hex !== '#3c4046' && hex !== '#1d1f23';
-    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.6, emissive: lit ? hex : 0x000000, emissiveIntensity: lit ? 0.6 : 0 }), signals.length);
+    const sigMat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.6, emissive: lit ? hex : 0x000000, emissiveIntensity: lit ? 0.6 : 0 });
+    sigMat.name = 'tin-hieu';
+    const mesh = new THREE.InstancedMesh(geo, sigMat, signals.length);
     // hộp đèn hướng +z cục bộ về phía xe tới: cần vươn theo -z (ra lòng đường, bên trái trụ)
     signals.forEach((s, i) => { q.setFromAxisAngle(up, s.yaw - Math.PI / 2); mesh.setMatrixAt(i, m.compose(p.set(s.x, 0, -s.y), q, one)); });
     mesh.castShadow = !lit;
@@ -843,7 +845,9 @@ function bridgeSides(list, pts, ys, hw, piers, areaRing, thick = 1.1) {
 export function buildPiers(piers) {
   const geo = new THREE.CylinderGeometry(1, 1, 1, 10);
   geo.translate(0, 0.5, 0);
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: PALETTE.pier, roughness: 0.85 }), Math.max(1, piers.length));
+  const pierMat = new THREE.MeshStandardMaterial({ color: PALETTE.pier, roughness: 0.85 });
+  pierMat.name = 'tru-cau';
+  const mesh = new THREE.InstancedMesh(geo, pierMat, Math.max(1, piers.length));
   const m = new THREE.Matrix4();
   piers.forEach((p, i) => { m.makeScale(p.r, p.h, p.r); m.setPosition(p.x, 0, -p.y); mesh.setMatrixAt(i, m); });
   mesh.count = piers.length;
@@ -1103,7 +1107,10 @@ export function buildTrees(trees, seed, lite = trees.length > 30000) {
     groups[k].push(t); rnd.set(t, v);
   }
   const crownMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
-  const trunkMesh = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.9 }), Math.max(1, trees.length));
+  crownMat.name = 'cay';
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.9 });
+  trunkMat.name = 'cay';
+  const trunkMesh = new THREE.InstancedMesh(trunk, trunkMat, Math.max(1, trees.length));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const c = new THREE.Color();
   const meshes = [];
@@ -1230,7 +1237,9 @@ export function buildSolar(list) {
   const panel = new THREE.BoxGeometry(1, 0.08, 1);
   panel.rotateX(0.32); // nghiêng ~18°, mặt hướng Nam
   panel.translate(0, 1.3, 0);
-  const mesh = new THREE.InstancedMesh(panel, new THREE.MeshStandardMaterial({ color: 0x1f3557, metalness: 0.55, roughness: 0.28 }), Math.max(1, list.length));
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0x1f3557, metalness: 0.55, roughness: 0.28 });
+  panelMat.name = 'pin';
+  const mesh = new THREE.InstancedMesh(panel, panelMat, Math.max(1, list.length));
   const m = new THREE.Matrix4();
   list.forEach((p, i) => { m.makeScale(p.len, 1, p.depth); m.setPosition(p.x, 0, -p.y); mesh.setMatrixAt(i, m); });
   mesh.count = list.length;

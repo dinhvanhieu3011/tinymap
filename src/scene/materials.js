@@ -85,6 +85,7 @@ export function patch(mat, key, opts = {}, extra = null) {
 // ---------- Nhà: cửa sổ theo tầng, ban đêm sáng ngẫu nhiên ----------
 export function buildingMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.9 });
+  m.name = 'nha';
   return patch(m, 'building', {
     vertDecl: 'attribute vec4 aInfo; varying vec4 vInfo;\n',
     vertMain: 'vInfo = aInfo;\n',
@@ -154,6 +155,7 @@ export function buildingMaterial() {
 // aRoad = (s dọc đường, offset ngang (m), nửa bề rộng, cờ). Cờ: 1 = không vạch (đĩa nối), 2 = đường ray, 4 = lối đi bộ, 8 = mặt dưới/hông cầu
 export function roadMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.name = 'duong';
   return patch(m, 'road', {
     clip: true,
     vertDecl: 'attribute vec4 aRoad; varying vec4 vRoad;\n',
@@ -245,6 +247,7 @@ export function trafficMaterial() {
 // ---------- Mặt nước: gợn sóng nhẹ ----------
 export function waterMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0x4d92d4, roughness: 0.25, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  m.name = 'nuoc';
   return patch(m, 'water', {
     clip: true,
     fragColor: `
@@ -261,12 +264,14 @@ export function waterMaterial() {
 /** Mảng xanh, quảng trường... (màu theo đỉnh), cắt theo mép khu. */
 export function flatMaterial(key = 'flat') {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  m.name = 'mang-xanh';
   return patch(m, key, { clip: true });
 }
 
 // ---------- Xe: đèn pha/đèn hậu sáng ban đêm ----------
 export function vehicleMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 });
+  m.name = 'xe';
   return patch(m, 'vehicle', {
     vertDecl: 'attribute float aLamp; varying float vLamp;\n',
     vertMain: 'vLamp = aLamp;\n',
@@ -283,6 +288,7 @@ export function vehicleMaterial() {
 // ---------- Cột đèn: bóng đèn tự sáng ban đêm ----------
 export function lampMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 });
+  m.name = 'den';
   return patch(m, 'lamp', {
     vertDecl: 'attribute float aLamp; varying float vLamp;\n',
     vertMain: 'vLamp = aLamp;\n',
