@@ -274,6 +274,65 @@ function triMesh(mat) {
   return new THREE.Mesh(g, mat ?? new THREE.MeshStandardMaterial());
 }
 
+/** Tam giác mang thuộc tính `fid` (feature id = k cho cả 3 đỉnh), k = 0..n−1 lần lượt mỗi tam giác. */
+function triFeatures(n) {
+  return Array.from({ length: n }, (_, k) => {
+    const t = triMesh();
+    t.position.x = 20 * k;
+    t.geometry.setAttribute('fid', new THREE.Float32BufferAttribute([k, k, k], 1));
+    return t;
+  });
+}
+
+test('bảng thuộc tính: byteLength của bufferView ĐÚNG độ dài dữ liệu (INT32/FLOAT32/BOOLEAN/STRING + stringOffsets), byteOffset căn 4', async () => {
+  // 3 hàng: INT32 12 B, FLOAT32 12 B, BOOLEAN 1 B, chuỗi 'A'+'BC'+'DEF' = 6 B, stringOffsets 4×4 = 16 B (bản đệm bội 8 sẽ là 16/16/8/8)
+  const props = [{ ma: 'A', tang: 1, cao: 1.5, co: true }, { ma: 'BC', tang: -2, cao: 2.5, co: false }, { ma: 'DEF', tang: 3, cao: 3.5, co: true }];
+  const r = await writeGlb(triFeatures(3), { features: { name: 'thu', ids: 'fid', props } });
+  const { doc, json } = await readBack(r.buf);
+  const tp = json.extensions.EXT_structural_metadata.propertyTables[0].properties;
+  const len = i => json.bufferViews[i].byteLength;
+  assert.equal(len(tp.tang.values), 12, 'INT32');
+  assert.equal(len(tp.cao.values), 12, 'FLOAT32');
+  assert.equal(len(tp.co.values), 1, 'BOOLEAN');
+  assert.equal(len(tp.ma.values), 6, 'STRING values');
+  assert.equal(len(tp.ma.stringOffsets), 16, 'stringOffsets');
+  const binLen = json.buffers[0].byteLength;
+  for (const p of Object.values(tp)) for (const i of [p.values, p.stringOffsets].filter(v => v !== undefined)) {
+    const bv = json.bufferViews[i];
+    assert.equal(bv.byteOffset % 4, 0, `bufferView ${i} căn 4`);
+    assert.ok(bv.byteLength > 0 && bv.byteOffset + bv.byteLength <= binLen, `bufferView ${i} nằm trong buffer`);
+  }
+  // các view của bảng không chồng nhau
+  const views = Object.values(tp).flatMap(p => [p.values, p.stringOffsets]).filter(v => v !== undefined).map(i => json.bufferViews[i]).sort((a, b) => a.byteOffset - b.byteOffset);
+  for (let i = 1; i < views.length; i++) assert.ok(views[i].byteOffset >= views[i - 1].byteOffset + views[i - 1].byteLength, 'không chồng');
+  // đọc lại vẫn đúng giá trị
+  const t = doc.getRoot().getExtension('EXT_structural_metadata').listPropertyTables()[0];
+  const so = new Uint32Array(t.getProperty('ma').getStringOffsets().slice().buffer);
+  const str = Buffer.from(t.getProperty('ma').getValues());
+  assert.deepEqual([0, 1, 2].map(i => str.subarray(so[i], so[i + 1]).toString('utf8')), ['A', 'BC', 'DEF']);
+  assert.deepEqual([...new Int32Array(t.getProperty('tang').getValues().slice().buffer)], [1, -2, 3]);
+  assert.deepEqual([...new Float32Array(t.getProperty('cao').getValues().slice().buffer)], [1.5, 2.5, 3.5]);
+});
+
+test('bảng thuộc tính: cột chuỗi toàn rỗng → không ghi vào bảng (không bufferView 0 byte), lớp giữ thuộc tính không bắt buộc, mặc định ""', async () => {
+  const props = [{ ma: '', tang: 4 }, { ma: '', tang: 5 }];
+  const r = await writeGlb(triFeatures(2), { features: { name: 'thu', ids: 'fid', props, types: { ma: 'STRING' } } });
+  const { doc, json } = await readBack(r.buf);
+  assert.ok(json.bufferViews.every(bv => bv.byteLength > 0), 'không bufferView 0 byte');
+  const meta = json.extensions.EXT_structural_metadata;
+  assert.deepEqual(meta.schema.classes.thu.properties.ma, { type: 'STRING', default: '' });
+  assert.deepEqual(Object.keys(meta.propertyTables[0].properties), ['tang']);
+  assert.equal(meta.propertyTables[0].count, 2);
+  const t = doc.getRoot().getExtension('EXT_structural_metadata').listPropertyTables()[0];
+  assert.deepEqual([...new Int32Array(t.getProperty('tang').getValues().slice().buffer)], [4, 5]);
+  // cột chuỗi có ít nhất một giá trị khác rỗng vẫn ghi đủ (chuỗi rỗng ở giữa)
+  const r2 = await writeGlb(triFeatures(2), { features: { name: 'thu', ids: 'fid', props: [{ ma: '' }, { ma: 'X' }] } });
+  const j2 = (await readBack(r2.buf)).json;
+  const p2 = j2.extensions.EXT_structural_metadata.propertyTables[0].properties.ma;
+  assert.equal(j2.bufferViews[p2.values].byteLength, 1);
+  assert.equal(j2.bufferViews[p2.stringOffsets].byteLength, 12);
+});
+
 test('rỗng: mảng rỗng / chỉ object 0 đỉnh → ném; object 0 đỉnh bị bỏ qua', async () => {
   await assert.rejects(writeGlb([]), { message: 'Không có hình để ghi' });
   const empty = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)), new THREE.MeshStandardMaterial());

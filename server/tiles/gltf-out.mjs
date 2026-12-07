@@ -72,18 +72,41 @@ function columnType(key, values, forced) {
   return values.every(isInt32) ? 'INT32' : 'FLOAT32';
 }
 
-/** Bytes của mảng, đệm số 0 tới bội 8 (bufferView của bảng thuộc tính nối tiếp nhau; giữ căn lề 8 byte cho view sau). */
+/** Mảng đã đệm (u8) → độ dài thật của dữ liệu (byte). */
+const EXACT = new WeakMap();
+/**
+ * Bytes của mảng, đệm số 0 tới bội 8: gltf-transform nối các bufferView của bảng thuộc tính liền nhau không chèn đệm, nên đệm nằm
+ * trong mảng để view sau giữ căn lề 8 byte. byteLength ghi ra vẫn là độ dài thật (EXACT, xem StructuralMetadataExact).
+ */
 const u8 = ta => {
   const out = new Uint8Array(Math.ceil(ta.byteLength / 8) * 8);
   out.set(new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength));
+  EXACT.set(out, ta.byteLength);
   return out;
 };
 
-/** Bảng thuộc tính EXT_structural_metadata (một hàng cho mỗi props[i]); trả PropertyTable. */
+/**
+ * EXT_structural_metadata ghi `byteLength` của bufferView bảng thuộc tính = độ dài thật (count×4, tổng byte chuỗi, (count+1)×4),
+ * không gồm phần đệm — EXT_structural_metadata / 3d-tiles-validator đòi đúng (METADATA_INVALID_LENGTH). Đệm còn lại nằm giữa các
+ * view trong buffer, byteOffset không đổi.
+ */
+class StructuralMetadataExact extends EXTStructuralMetadata {
+  write(context) {
+    super.write(context);
+    const views = context.jsonDoc.json.bufferViews ?? [];
+    for (const [data, i] of context.otherBufferViewsIndexMap) if (EXACT.has(data)) views[i].byteLength = EXACT.get(data);
+    return this;
+  }
+}
+
+/**
+ * Bảng thuộc tính EXT_structural_metadata (một hàng cho mỗi props[i]); trả PropertyTable.
+ * Cột STRING mà mọi hàng là '' không ghi vào bảng (bufferView 0 byte là sai glTF): thuộc tính lớp không bắt buộc, `default: ''`.
+ */
 export function writeFeatureTable(doc, { name, props, types = {} }) {
   if (!IDENT.test(name ?? '')) throw new TypeError(`features.name "${name}" phải là định danh [A-Za-z_][A-Za-z0-9_]*`);
   if (!Array.isArray(props) || props.length === 0) throw new TypeError('features.props phải có ít nhất một hàng');
-  const ext = doc.createExtension(EXTStructuralMetadata);
+  const ext = doc.createExtension(StructuralMetadataExact);
   const cls = ext.createClass();
   const table = ext.createPropertyTable().setClass(name).setCount(props.length);
   const keys = [...new Set(props.flatMap(p => Object.keys(p)))];
@@ -92,6 +115,10 @@ export function writeFeatureTable(doc, { name, props, types = {} }) {
     const vals = props.map(p => p[key]);
     const type = columnType(key, vals, types[key]);
     const cp = ext.createClassProperty();
+    if (type === 'STRING' && vals.every(v => v === '')) {
+      cls.setProperty(key, cp.setType('STRING').setDefault(''));
+      continue;
+    }
     const tp = ext.createPropertyTableProperty();
     if (type === 'STRING') {
       const bytes = vals.map(v => Buffer.from(v, 'utf8'));

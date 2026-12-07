@@ -168,17 +168,18 @@ test('defaultValidate báo lỗi thật (tileset hỏng) theo tệp', async () =
   assert.ok(kq.errors.every(e => e.startsWith('x/tileset.json: ')), JSON.stringify(kq.errors));
 });
 
-// GHIM hiện trạng: gltf-out.mjs (task 4) đệm bufferView của bảng thuộc tính tới bội 8 → validator thật báo METADATA_INVALID_LENGTH
-// (byteLength phải đúng count×4 / tổng byte chuỗi) ở mọi lớp có bảng thuộc tính (nha, lo, cong-trinh) → không công bố.
-// Sửa task 4 xong thì đổi test này thành: công bố được, kq.errors rỗng.
-test('validator thật chặn công bố: dự án có lô + chỗ đặt (METADATA_INVALID_LENGTH từ gltf-out)', async () => {
+// Bảng thuộc tính (gltf-out.mjs): byteLength đúng độ dài dữ liệu, cột chuỗi toàn rỗng không ghi → validator thật không báo lỗi ở
+// các lớp có bảng thuộc tính (nha, lo, cong-trinh).
+test('validator thật trên dự án có lô + chỗ đặt: công bố được, không lỗi', async () => {
   const root = await makeProject();
   const r = await buildProject({ dataRoot: root, duAn: 'mau' });
-  assert.match(r.loi ?? '', /^kiểm tile: \d+ lỗi — /);
-  assert.equal(await exists(path.join(tilesDir(root), 'hien-hanh.json')), false);
-  assert.deepEqual(await ls(tilesDir(root)), ['nhat-ky-dung.jsonl']);
-  const line = (await logLines(root)).at(-1);
-  assert.ok(line.loiKiem.length > 0 && line.loiKiem.every(e => /^(nha|lo|cong-trinh)\/tileset\.json: .* METADATA_INVALID_LENGTH: /.test(e)), JSON.stringify(line.loiKiem));
+  assert.equal(r.loi, undefined, r.loi);
+  assert.equal(r.rev, 1);
+  assert.equal((await readJson(path.join(tilesDir(root), 'hien-hanh.json'))).rev, 1);
+  const meta = await readJson(path.join(r.dir, 'meta.json'));
+  for (const lop of ['nha', 'lo', 'cong-trinh']) assert.ok(meta.layers[lop], lop);
+  const kq = await defaultValidate(r.dir);
+  assert.deepEqual(kq.errors, []);
 });
 
 test('(b) dựng lại: v2 cạnh v1; sau 4 lần chỉ còn 3 thư mục v*, con trỏ ở bản mới nhất', async () => {
