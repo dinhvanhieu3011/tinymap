@@ -118,3 +118,23 @@ test('clipToRing: tam giác đứng (hông khối nền trên đúng ring) giữ
   for (let i = 0; i < 3; i++) assert.ok(outside(c.getX(i), -c.getZ(i), ring) <= 1e-6);
   assert.deepEqual([c.getY(0), c.getY(1), c.getY(2)], [-14, -14, 0]);
 });
+
+test('(p) clipToRing: tam giác hoá phần giao hỏng → bỏ phần đó, đếm userData.triFailed; cắt hỏng đếm clipFailed', () => {
+  const g = flat([[50, -40], [260, -40], [260, 170], [50, 170]]); // 2 tam giác vắt qua biên L
+  const ok = clipToRing(g, L_RING);
+  assert.equal(ok.userData.triFailed, 0);
+  assert.equal(ok.userData.clipFailed, 0);
+  // ShapeUtils ném lỗi → mọi phần giao bị bỏ, mỗi phần đếm một
+  let calls = 0;
+  const bad = clipToRing(g, L_RING, { triangulate: () => { calls++; throw new Error('hỏng'); } });
+  assert.ok(calls >= 2);
+  assert.equal(bad.userData.triFailed, calls);
+  assert.equal(bad.getAttribute('position').count, 0);
+  // ShapeUtils trả 0 tam giác cho đa giác có diện tích → cũng là hỏng
+  const empty = clipToRing(g, L_RING, { triangulate: () => [] });
+  assert.equal(empty.userData.triFailed, calls);
+  // tam giác trọn trong vành không qua tam giác hoá lại → không đếm
+  const inside = clipToRing(flat([[10, 10], [50, 10], [50, 50], [10, 50]]), L_RING, { triangulate: () => { throw new Error('x'); } });
+  assert.equal(inside.userData.triFailed, 0);
+  assert.ok(Math.abs(areaXY(inside) - 1600) < 1e-6);
+});

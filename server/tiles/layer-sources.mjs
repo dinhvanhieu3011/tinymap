@@ -79,7 +79,7 @@ function triSource(mesh, ring, inRing) {
   }
   const names = Object.keys(g.attributes);
   return {
-    name: mesh.name, kind: 'whole', units, clipFailed: g.userData.clipFailed ?? 0,
+    name: mesh.name, kind: 'whole', units, clipFailed: g.userData.clipFailed ?? 0, triFailed: g.userData.triFailed ?? 0,
     build(us) {
       const out = new THREE.BufferGeometry();
       for (const n of names) {
@@ -160,36 +160,50 @@ function chunkSource(name, lists, ctx, layer) {
   };
 }
 
-/** Lô → nguồn 'whole' (một đơn vị mỗi lô, neo = điểm trong lô); hình = mặt phẳng tô màu loại đất + fIndex + userData.lots. */
+/**
+ * Lô → nguồn 'whole' (một đơn vị mỗi lô, neo = điểm trong lô); hình = mặt phẳng tô màu loại đất + fIndex + userData.lots.
+ * Tam giác hoá ngay lúc lập nguồn: lô không ra tam giác nào (vành suy biến bị lotToLocal bỏ, ba điểm thẳng hàng, ShapeUtils lỗi)
+ * không thành đơn vị, đếm vào `droppedLots`; lô còn mặt nhưng có phần (MultiPolygon) tam giác hoá lỗi → `triFailed`.
+ */
 function loSource(lots, localLots, mauLoaiDat, inRing) {
   const units = [];
-  localLots.forEach((ll, i) => { if (ll.rings.length && inRing(ll.center[0], ll.center[1])) units.push({ x: ll.center[0], y: ll.center[1], lot: lots[i], ll }); });
+  let droppedLots = 0, triFailed = 0;
+  const v2 = p => new THREE.Vector2(p[0], p[1]);
+  localLots.forEach((ll, i) => {
+    const tris = [];
+    let bad = 0;
+    for (const part of ll.rings) {
+      let t;
+      try { t = THREE.ShapeUtils.triangulateShape(part[0].map(v2), part.slice(1).map(r => r.map(v2))); } catch { t = null; }
+      const before = tris.length;
+      const all = part.flat();
+      for (const k of t || []) {
+        let [a, b, c] = k.map(j => all[j]);
+        if (!a || !b || !c) continue;
+        const area2 = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (!(Math.abs(area2) > 1e-6)) continue; // < 0,5 mm²: nhiễu của điểm thẳng hàng sau phép chiếu
+        if (area2 < 0) [b, c] = [c, b];
+        tris.push(a, b, c);
+      }
+      if (tris.length === before) bad++;
+    }
+    if (!tris.length) { droppedLots++; return; }
+    triFailed += bad;
+    if (inRing(ll.center[0], ll.center[1])) units.push({ x: ll.center[0], y: ll.center[1], lot: lots[i], tris });
+  });
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   mat.name = 'lo';
-  const v2 = p => new THREE.Vector2(p[0], p[1]);
   const col = new THREE.Color();
   return {
-    name: 'Lô', kind: 'whole', units,
+    name: 'Lô', kind: 'whole', units, droppedLots, triFailed,
     build(us) {
+      if (!us.length) return [];
       const pos = [], color = [], fid = [], rows = [];
-      for (const u of us) {
-        const k = rows.length;
+      us.forEach((u, k) => {
         col.set(mauLoaiDat?.[u.lot.chiTieu?.phanLop] || LO_GREY);
-        const n0 = pos.length;
-        for (const part of u.ll.rings) {
-          let tris;
-          try { tris = THREE.ShapeUtils.triangulateShape(part[0].map(v2), part.slice(1).map(r => r.map(v2))); } catch { continue; }
-          const all = part.flat();
-          for (const t of tris) {
-            let [a, b, c] = t.map(i => all[i]);
-            if (!a || !b || !c) continue;
-            if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0) [b, c] = [c, b];
-            for (const p of [a, b, c]) { pos.push(p[0], LO_Y, -p[1]); color.push(col.r, col.g, col.b); fid.push(k); }
-          }
-        }
-        if (pos.length > n0) rows.push(u.lot);
-      }
-      if (!pos.length) return [];
+        for (const p of u.tris) { pos.push(p[0], LO_Y, -p[1]); color.push(col.r, col.g, col.b); fid.push(k); }
+        rows.push(u.lot);
+      });
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
@@ -204,7 +218,9 @@ function loSource(lots, localLots, mauLoaiDat, inRing) {
 }
 
 /**
- * Gói canh → { M, st, areaRing, proj, network, sources: { <lop>: Source[] } } — lớp không có đơn vị nào thì không có khoá.
+ * Gói canh → { M, st, areaRing, proj, network, sources: { <lop>: Source[] }, stats } — lớp không có đơn vị nào thì không có khoá.
+ * stats = { clipFailed, triFailed, droppedLots }: tổng số tam giác cắt hỏng / phần đa giác tam giác hoá hỏng (hình phẳng + lô)
+ * / lô không có mặt nào — hình tương ứng bị bỏ khỏi tile; người gọi ghi lại (task 8: meta.json, nhật ký dựng).
  * Tham số như trang sa bàn (src/saban/scene.js construct): surveyed = canh.khaoSat, skipLots = lotsWithModels(canh),
  * density (mặc định 0.7), treeDensity 0.75, cây/đèn ngoài khu bỏ (siteOk).
  */
@@ -246,9 +262,11 @@ export function engineSources(canh, { density = 0.7 } = {}) {
   const lots = canh.lo || [];
   sources.lo.push(loSource(lots, lots.map(l => lotToLocal(l, proj)), canh.duAn?.mauLoaiDat, inRing));
 
+  const stats = { clipFailed: 0, triFailed: 0, droppedLots: 0 };
+  for (const s of Object.values(sources).flat()) for (const k of Object.keys(stats)) stats[k] += s[k] ?? 0;
   for (const lop of Object.keys(sources)) {
     sources[lop] = sources[lop].filter(s => s.units.length);
     if (!sources[lop].length) delete sources[lop];
   }
-  return { M, st, areaRing, proj, network: st.network, sources };
+  return { M, st, areaRing, proj, network: st.network, sources, stats };
 }

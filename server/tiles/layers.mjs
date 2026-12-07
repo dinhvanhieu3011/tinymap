@@ -13,13 +13,15 @@ const FEATURES = { nha: NHA_FEATURES, lo: LO_FEATURES };
 
 /**
  * Dựng các lớp engine của một gói canh vào `outDir/<lop>/` (tileset.json + *.glb).
- * → { layers: { <lop>: { dir, bytes, files, box: { min:[3], max:[3] }, tiles } }, network, areaRing, proj }.
+ * → { layers: { <lop>: { dir, bytes, files, box: { min:[3], max:[3] }, tiles } }, network, areaRing, proj, stats }.
+ * stats = { clipFailed, triFailed, droppedLots } (tổng cả các lớp, xem engineSources): hình bị bỏ vì cắt / tam giác hoá hỏng, lô
+ * không có mặt. Không ném lỗi khi ≠ 0 — một tam giác hỏng không chặn công bố; số đếm là tín hiệu cho nhật ký dựng.
  * Lớp không có đối tượng: không có khoá, không có thư mục. `box` ở hệ cảnh (x Đông, y lên, z = −Bắc).
  * `network`: đồ thị đường cho xe chạy (composeStatic), JSON được. Cùng đầu vào → cùng tệp ra (engine có seed).
  */
 export async function buildEngineLayers(canh, { outDir, density } = {}) {
   if (!outDir) throw new TypeError('buildEngineLayers: thiếu outDir');
-  const { sources, areaRing, proj, network } = engineSources(canh, { density });
+  const { sources, areaRing, proj, network, stats } = engineSources(canh, { density });
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of areaRing) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const bounds = { min: [x0, y0], max: [x1, y1] };
@@ -29,5 +31,5 @@ export async function buildEngineLayers(canh, { outDir, density } = {}) {
     const info = await writeLayer(sources[lop], { bounds, dir: path.join(outDir, lop), features: FEATURES[lop] ?? null });
     if (info) layers[lop] = info;
   }
-  return { layers, network, areaRing, proj };
+  return { layers, network, areaRing, proj, stats };
 }

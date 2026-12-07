@@ -75,10 +75,13 @@ function nearestOnRing(p, ring) {
  * - tam giác đứng (diện tích chiếu ≈ 0, ví dụ hông khối "Nền"): giữ khi trọng tâm nằm trong vành (hoặc cách biên ≤ 1 cm),
  *   đỉnh lòi ra ngoài được kéo về biên.
  * Cắt theo vành lùi vào CLIP_INSET (xem trên) → mọi đỉnh ra nằm trong `ring`. Trả BufferGeometry mới, không index, cùng tên thuộc
- * tính với hình vào (có thể 0 đỉnh), `userData.clipFailed` = số tam giác polygon-clipping không cắt được (bị bỏ). Hình vào không
- * bị sửa.
+ * tính với hình vào (có thể 0 đỉnh). Hình vào không bị sửa. Đếm (tam giác gốc bị bỏ toàn bộ hoặc một phần):
+ * - `userData.clipFailed`: polygon-clipping không cắt được tam giác (cả sau khi xê dịch) → bỏ cả tam giác;
+ * - `userData.triFailed`: phần giao (đa giác diện tích > 1e-6 m²) tam giác hoá lại không được (ném lỗi hoặc ra 0 tam giác) → bỏ
+ *   phần đó.
+ * opts.triangulate (chỉ để kiểm thử): thay THREE.ShapeUtils.triangulateShape.
  */
-export function clipToRing(geometry, ring, { inset = CLIP_INSET } = {}) {
+export function clipToRing(geometry, ring, { inset = CLIP_INSET, triangulate = THREE.ShapeUtils.triangulateShape } = {}) {
   const outer = openCCW(ring);
   // làm tròn 0,1 mm: polygon-clipping hỏng ("Unable to complete output ring") với nhiễu dấu phẩy động của phép lùi
   const snap = v => Math.round(v * 1e4) / 1e4;
@@ -112,7 +115,7 @@ export function clipToRing(geometry, ring, { inset = CLIP_INSET } = {}) {
     });
   };
 
-  let failed = 0;
+  let failed = 0, triFailed = 0;
   const nTri = (index ? index.count : pos.count) / 3;
   for (let t = 0; t < nTri; t++) {
     const ids = [0, 1, 2].map(k => (index ? index.getX(t * 3 + k) : t * 3 + k));
@@ -154,7 +157,13 @@ export function clipToRing(geometry, ring, { inset = CLIP_INSET } = {}) {
       if (!rings[0] || rings[0].length < 3) continue;
       const v2 = p => new THREE.Vector2(p[0], p[1]);
       let tris;
-      try { tris = THREE.ShapeUtils.triangulateShape(rings[0].map(v2), rings.slice(1).map(r => r.map(v2))); } catch { continue; }
+      try { tris = triangulate(rings[0].map(v2), rings.slice(1).map(r => r.map(v2))); } catch { tris = null; }
+      if (!tris?.length) {
+        let a = 0;
+        for (let i = 0, n = rings[0].length, j = n - 1; i < n; j = i++) a += rings[0][j][0] * rings[0][i][1] - rings[0][i][0] * rings[0][j][1];
+        if (!tris || Math.abs(a / 2) > 1e-6) triFailed++;
+        continue;
+      }
       const all = rings.flat();
       for (const tri of tris) {
         let [a, b, c] = tri.map(i => all[i]);
@@ -168,5 +177,6 @@ export function clipToRing(geometry, ring, { inset = CLIP_INSET } = {}) {
   const g = new THREE.BufferGeometry();
   attrs.forEach((a, k) => g.setAttribute(names[k], new THREE.Float32BufferAttribute(out[k], a.itemSize)));
   g.userData.clipFailed = failed;
+  g.userData.triFailed = triFailed;
   return g;
 }

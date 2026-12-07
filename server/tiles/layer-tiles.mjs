@@ -44,6 +44,7 @@ export function planLayer(sources, bounds) {
   const hasChunk = sources.some(s => s.kind === 'chunk');
   const tiles = new Map();
   const put = (n, o, coarse) => {
+    if (!o.length) return; // nguồn không ra hình nào cho ô này → không tạo ô (writeGlb ném lỗi với ô rỗng)
     if (!tiles.has(n)) tiles.set(n, { objects: [], coarse });
     tiles.get(n).objects.push(...o);
   };
@@ -67,13 +68,13 @@ export function planLayer(sources, bounds) {
       if (s.kind === 'whole') { put(n, s.build(us), false); return; }
       const parts = s.build(us, n.id);
       const far = parts.filter(p => !p.near).map(p => p.object), near = parts.filter(p => p.near).map(p => p.object);
-      if (far.length) put(coarseOf.get(n), far, true);
-      if (near.length) put(n, near, false);
+      put(coarseOf.get(n), far, true);
+      put(n, near, false);
     });
   });
   // bỏ cây con không có nội dung nào
   const prune = n => { n.children = n.children.filter(prune); n.hold = tiles.has(n); return n.hold || n.children.length > 0; };
-  prune(root);
+  if (!prune(root)) return null; // mọi ô đều rỗng → lớp không có đối tượng
   return { root, tiles };
 }
 

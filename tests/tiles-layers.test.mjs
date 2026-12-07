@@ -11,7 +11,7 @@ import { KHRMeshQuantization, EXTMeshoptCompression, EXTMeshGPUInstancing, EXTMe
 import { MeshoptDecoder } from 'meshoptimizer';
 import { buildEngineLayers, clipToRing, ENGINE_LAYERS } from '../server/tiles/layers.mjs';
 import { engineSources, STATIC_LAYER, CHUNK_LAYER, FLAT, MISSING, LO_GREY, LO_FEATURES, NHA_FEATURES } from '../server/tiles/layer-sources.mjs';
-import { planLayer, LEAF_SIZE } from '../server/tiles/layer-tiles.mjs';
+import { planLayer, writeLayer, LEAF_SIZE } from '../server/tiles/layer-tiles.mjs';
 import { MAX_LEAF_BYTES } from '../server/tiles/gltf-out.mjs';
 import { composeChunk, makeChunkMaterials } from '../src/scene/compose.js';
 import { pointInRing } from '../src/geo.js';
@@ -301,6 +301,60 @@ test('(d) canh không khaoSat → không có đường nội bộ, không lỗi;
   }
 });
 
+test('(o) stats: ba bộ đếm, bằng 0 trên fixture sạch', async () => {
+  const { res } = await mau();
+  assert.deepEqual(res.stats, { clipFailed: 0, triFailed: 0, droppedLots: 0 });
+});
+
+test('(n) lô suy biến (diện tích 0 / thẳng hàng) không làm sập dựng: lô khác vẫn ghi, stats.droppedLots đếm', async () => {
+  const canh = await canhMau();
+  const [x, y] = [106.8095, 20.9744];
+  canh.lo.push(
+    { id: 'lo-thang', ma: 'THANG', geom: { type: 'Polygon', coordinates: [[[x, y], [x + 0.0002, y + 0.0002], [x + 0.0004, y + 0.0004], [x, y]]] }, chiTieu: { phanLop: 'DAT_SX_Congnghiep_HT' } },
+    { id: 'lo-diem', ma: 'DIEM', geom: { type: 'Polygon', coordinates: [[[x, y], [x, y], [x, y], [x, y]]] }, chiTieu: {} },
+  );
+  const outDir = await tmpDir();
+  const r = await buildEngineLayers(canh, { outDir });
+  assert.equal(r.stats.droppedLots, 2);
+  const { glbs } = await checkLayer(r.layers.lo);
+  const x2 = await io();
+  const ma = [];
+  for (const buf of glbs.values()) {
+    const t = (await x2.readBinary(new Uint8Array(buf))).getRoot().getExtension('EXT_structural_metadata').listPropertyTables()[0];
+    const p = t.getProperty('ma_lo'), v = Buffer.from(p.getValues()), o = new Uint32Array(p.getStringOffsets().slice().buffer, 0, t.getCount() + 1);
+    for (let i = 0; i < t.getCount(); i++) ma.push(v.subarray(o[i], o[i + 1]).toString('utf8'));
+  }
+  assert.deepEqual(ma.sort(), ['CN-01', 'CN-02', 'CXCD-001']);
+  // chỉ còn lô suy biến → lớp lo không có đối tượng: không khoá, không thư mục, không ném lỗi
+  canh.lo = canh.lo.slice(-2);
+  const out2 = await tmpDir();
+  const r2 = await buildEngineLayers(canh, { outDir: out2 });
+  assert.equal(r2.stats.droppedLots, 2);
+  assert.ok(!('lo' in r2.layers));
+  assert.ok(!existsSync(path.join(out2, 'lo')));
+});
+
+test('ô có đơn vị nhưng nguồn không ra hình → không có ô, cây tỉa đúng; mọi ô rỗng → lớp null, không thư mục', async () => {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshStandardMaterial(); mat.name = 'thu';
+  // đơn vị ở (10,10) cho hình, đơn vị ở (1000,1000) không cho hình
+  const src = { name: 'Thử', kind: 'whole', units: [{ x: 10, y: 10 }, { x: 1000, y: 1000 }], build: us => us.filter(u => u.x < 500).map(u => new THREE.Mesh(box, mat).translateX(u.x)) };
+  const bounds = { min: [0, 0], max: [1200, 1200] };
+  const plan = planLayer([src], bounds);
+  assert.equal(plan.tiles.size, 1);
+  const nodes = []; const w = n => { nodes.push(n); n.children.forEach(w); }; w(plan.root);
+  for (const n of nodes) if (!n.children.length) assert.ok(plan.tiles.has(n), 'lá còn lại đều có nội dung');
+  const dir = path.join(await tmpDir(), 'thu');
+  const info = await writeLayer([src], { bounds, dir });
+  assert.equal(info.files, 1);
+  await checkLayer(info);
+  const none = { ...src, build: () => [] };
+  assert.equal(planLayer([none], bounds), null);
+  const dir2 = path.join(await tmpDir(), 'rong');
+  assert.equal(await writeLayer([none], { bounds, dir: dir2 }), null);
+  assert.ok(!existsSync(dir2));
+});
+
 test('(f) không có lô → không có khoá lo, không có thư mục lo', async () => {
   const canh = await canhMau();
   canh.lo = [];
@@ -327,6 +381,7 @@ test('dữ liệu thật Sông Khoai (bỏ qua nếu không có data/du-an/songk
   const canh = await createStore(fileURLToPath(new URL('../data', import.meta.url))).readCanh('songkhoai');
   const outDir = await tmpDir();
   const r = await buildEngineLayers(canh, { outDir });
+  assert.deepEqual(Object.keys(r.stats).sort(), ['clipFailed', 'droppedLots', 'triFailed']);
   assert.deepEqual(Object.keys(r.layers), ENGINE_LAYERS);
   for (const info of Object.values(r.layers)) await checkLayer(info);
   // đường, mảng xanh, nước thật tràn ra ngoài areaRing (trang sửa che bằng uMask) → sau cắt: không đỉnh nào ngoài
