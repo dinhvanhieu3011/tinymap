@@ -1,0 +1,251 @@
+// Dữ liệu engine (buildEngineModel → composeStatic / composeChunk) → "nguồn" của từng lớp tile (spec 5.2, 5.3). Thuần THREE.
+// Một nguồn = danh sách đơn vị có điểm neo (x Đông, y Bắc, mét cục bộ) + hàm dựng hình từ một tập đơn vị; layer-tiles.mjs chia
+// đơn vị vào cây tile rồi gọi hàm dựng cho từng ô. Hai kiểu nguồn:
+// - 'whole': mọi hình đều là mức xa (đường, nước, nền, lô…); build(units) → Object3D[] — gọi cho cả cây con của nút giữ mức xa.
+// - 'chunk': nhà, cây, đèn, pin, xe đỗ — build(units, key) gọi composeChunk một lần cho mỗi lá → [{ object, near }]; hình
+//   `userData.near` (chi tiết nhà, bồn nước, nửa phụ của cây, cột đèn, xe đỗ) ở lá, phần còn lại lên nút giữ mức xa.
+//
+// Phẳng / không phẳng (quy tắc cắt theo areaRing) — theo TÊN mục của composeStatic:
+// - phẳng (FLAT): 'Nền', 'Mảng xanh', 'Mặt nước', 'Đường', 'Đường nội bộ' → clipToRing (không đỉnh nào ra ngoài areaRing);
+// - còn lại là vật 3D: giữ / bỏ nguyên từng đơn vị theo điểm neo trong areaRing — tam giác (Cầu, Tường rào: trọng tâm),
+//   bản sao instancing (Trụ cầu, Đèn giao thông: vị trí), nhà (tâm b.c), cây/đèn/pin/xe (x, y). Không cắt hình.
+import * as THREE from 'three';
+import { buildEngineModel, lotsWithModels } from '../../src/saban/engine-model.js';
+import { composeStatic, composeChunk, makeChunkMaterials } from '../../src/scene/compose.js';
+import { buildSurveyedLotRoads } from '../../src/saban/duong-noi-bo-mesh.js';
+import { lotToLocal } from '../../src/saban/lots.js';
+import { pointInRing } from '../../src/geo.js';
+import { clipToRing } from './clip.mjs';
+
+/** Mục của composeStatic → lớp (null = bỏ: lớp phủ MeshBasic của trang sửa). Tên lạ → lỗi (compose.js đổi thì phải sửa ở đây). */
+export const STATIC_LAYER = {
+  'Nền': 'mat-phang', 'Mảng xanh': 'mat-phang',
+  'Mặt nước': 'duong-nuoc', 'Đường': 'duong-nuoc', 'Cầu': 'duong-nuoc', 'Trụ cầu': 'duong-nuoc', 'Đèn giao thông': 'duong-nuoc',
+  'Tường rào': 'duong-nuoc',
+  '_glow': null, '_traffic': null,
+};
+/** Hình composeChunk → lớp. Nhóm 'Đèn đường' được trải ra; '_lampPool' (quầng sáng đêm, MeshBasic) bỏ. */
+export const CHUNK_LAYER = {
+  'Nhà': 'nha', 'Chi tiết nhà': 'nha', 'Bồn nước': 'nha',
+  'Cây': 'cay-den', 'Cột đèn': 'cay-den', 'Pin mặt trời': 'cay-den', 'Xe đỗ': 'cay-den',
+};
+/** Hình phẳng: cắt theo areaRing. */
+export const FLAT = new Set(['Nền', 'Mảng xanh', 'Mặt nước', 'Đường', 'Đường nội bộ']);
+
+/** Mặt lô: cao hơn mảng xanh/đường (≤ 0,1 m), dưới viền lô trang sửa (0,22). Màu khi loại đất không có trong mauLoaiDat. */
+export const LO_Y = 0.15;
+export const LO_GREY = '#9e9e9e';
+/** Giá trị thay cho chỉ tiêu lô thiếu / không phải số (mat_do, tang_cao). */
+export const MISSING = -1;
+
+/** Bảng thuộc tính nhà: một hàng mỗi bản ghi nhà (userData.buildings[bIndex]). */
+export const NHA_FEATURES = {
+  name: 'nha', ids: 'bIndex',
+  types: { ma_lo: 'STRING', nguon: 'STRING', chieu_cao: 'FLOAT32' },
+  rowsOf: o => o.userData.buildings ?? null,
+  row: b => ({ ma_lo: b.lot == null ? '' : String(b.lot), nguon: b.source === 'survey' ? 'survey' : 'uoc-tinh', chieu_cao: Number.isFinite(b.height) ? b.height : 0 }),
+};
+/** Bảng thuộc tính lô. */
+export const LO_FEATURES = {
+  name: 'lo', ids: 'fIndex',
+  types: { ma_lo: 'STRING', loai_dat: 'STRING', mat_do: 'FLOAT32', tang_cao: 'INT32' },
+  rowsOf: o => o.userData.lots ?? null,
+  row: l => {
+    const ct = l.chiTieu || {};
+    return { ma_lo: l.ma == null ? '' : String(l.ma), loai_dat: ct.loaiDat == null ? '' : String(ct.loaiDat), mat_do: numOr(ct.matDo, MISSING), tang_cao: intOr(ct.tangCao, MISSING) };
+  },
+};
+function numOr(v, d) {
+  const n = typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? n : d;
+}
+/** Số nguyên (chuỗi số được nhận); khoảng '10-40', '-', null → d. */
+function intOr(v, d) { const n = numOr(v, null); return n == null ? d : Math.round(n); }
+
+const ringAnchor = ring => (x, y) => pointInRing(x, y, ring);
+
+/** Hình phẳng/tam giác → nguồn 'whole': mỗi tam giác một đơn vị (neo = trọng tâm). */
+function triSource(mesh, ring, inRing) {
+  const clip = FLAT.has(mesh.name);
+  const g0 = mesh.geometry;
+  const g = clip ? clipToRing(g0, ring) : g0.index ? g0.toNonIndexed() : g0;
+  const pos = g.getAttribute('position');
+  const units = [];
+  for (let t = 0; t < pos.count / 3; t++) {
+    const i = t * 3;
+    const x = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3, y = -(pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+    if (!clip && !inRing(x, y)) continue;
+    units.push({ x, y, t });
+  }
+  const names = Object.keys(g.attributes);
+  return {
+    name: mesh.name, kind: 'whole', units, clipFailed: g.userData.clipFailed ?? 0,
+    build(us) {
+      const out = new THREE.BufferGeometry();
+      for (const n of names) {
+        const a = g.getAttribute(n), k = a.itemSize, arr = new Float32Array(us.length * 3 * k);
+        const src = a.array;
+        us.forEach((u, j) => { arr.set(src.subarray(u.t * 3 * k, (u.t + 1) * 3 * k), j * 3 * k); });
+        out.setAttribute(n, new THREE.BufferAttribute(arr, k));
+      }
+      const m = new THREE.Mesh(out, mesh.material);
+      m.name = mesh.name;
+      return [m];
+    },
+  };
+}
+
+/** InstancedMesh hoặc nhóm InstancedMesh cùng vị trí bản sao (Đèn giao thông) → nguồn 'whole', mỗi bản sao một đơn vị. */
+function instSource(obj, inRing) {
+  const parts = obj.isInstancedMesh ? [obj] : obj.children;
+  if (!parts.length || !parts.every(p => p.isInstancedMesh)) throw new Error(`layers: "${obj.name}" không phải InstancedMesh`);
+  const m = new THREE.Matrix4(), units = [];
+  for (let i = 0; i < parts[0].count; i++) {
+    parts[0].getMatrixAt(i, m);
+    const x = m.elements[12], y = -m.elements[14];
+    if (inRing(x, y)) units.push({ x, y, i });
+  }
+  return {
+    name: obj.name, kind: 'whole', units,
+    build(us) {
+      const meshes = parts.map(p => {
+        const q = new THREE.InstancedMesh(p.geometry, p.material, us.length);
+        us.forEach((u, j) => {
+          p.getMatrixAt(u.i, m); q.setMatrixAt(j, m);
+          if (p.instanceColor) { const c = new THREE.Color(); p.getColorAt(u.i, c); q.setColorAt(j, c); }
+        });
+        q.name = obj.isInstancedMesh ? obj.name : p.name || obj.name;
+        return q;
+      });
+      if (obj.isInstancedMesh) return meshes;
+      const g = new THREE.Group();
+      g.name = obj.name;
+      g.add(...meshes);
+      return [g];
+    },
+  };
+}
+
+/**
+ * Nhà / cây-đèn-pin-xe → nguồn 'chunk'. lists: { buildings, trees, lamps, solar, parked } (đã lọc theo areaRing).
+ * build(units, key): composeChunk trên đúng các đơn vị đó → [{ object, near }], nhóm 'Đèn đường' trải ra, tên '_…' bỏ.
+ */
+function chunkSource(name, lists, ctx, layer) {
+  const units = [];
+  for (const type of ['buildings', 'trees', 'lamps', 'solar', 'parked']) {
+    for (const rec of lists[type] || []) {
+      const [x, y] = type === 'buildings' ? rec.c : [rec.x, rec.y];
+      units.push({ x, y, type, rec });
+    }
+  }
+  return {
+    name, kind: 'chunk', units,
+    build(us, key) {
+      const c = { key, buildings: [], trees: [], lamps: [], solar: [], parked: [] };
+      for (const u of us) c[u.type].push(u.rec);
+      const r = composeChunk(c, ctx);
+      const out = [];
+      const take = o => {
+        if (o.name.startsWith('_')) return;
+        if (CHUNK_LAYER[o.name] !== layer) throw new Error(`layers: hình "${o.name}" của composeChunk không thuộc lớp ${layer}`);
+        out.push({ object: o, near: !!o.userData.near });
+      };
+      for (const o of r.group.children) {
+        if (o.isMesh) take(o);
+        else if (o.name === 'Đèn đường') o.children.forEach(take);
+        else throw new Error(`layers: hình lạ "${o.name}" từ composeChunk`);
+      }
+      return out;
+    },
+  };
+}
+
+/** Lô → nguồn 'whole' (một đơn vị mỗi lô, neo = điểm trong lô); hình = mặt phẳng tô màu loại đất + fIndex + userData.lots. */
+function loSource(lots, localLots, mauLoaiDat, inRing) {
+  const units = [];
+  localLots.forEach((ll, i) => { if (ll.rings.length && inRing(ll.center[0], ll.center[1])) units.push({ x: ll.center[0], y: ll.center[1], lot: lots[i], ll }); });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  mat.name = 'lo';
+  const v2 = p => new THREE.Vector2(p[0], p[1]);
+  const col = new THREE.Color();
+  return {
+    name: 'Lô', kind: 'whole', units,
+    build(us) {
+      const pos = [], color = [], fid = [], rows = [];
+      for (const u of us) {
+        const k = rows.length;
+        col.set(mauLoaiDat?.[u.lot.chiTieu?.phanLop] || LO_GREY);
+        const n0 = pos.length;
+        for (const part of u.ll.rings) {
+          let tris;
+          try { tris = THREE.ShapeUtils.triangulateShape(part[0].map(v2), part.slice(1).map(r => r.map(v2))); } catch { continue; }
+          const all = part.flat();
+          for (const t of tris) {
+            let [a, b, c] = t.map(i => all[i]);
+            if (!a || !b || !c) continue;
+            if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0) [b, c] = [c, b];
+            for (const p of [a, b, c]) { pos.push(p[0], LO_Y, -p[1]); color.push(col.r, col.g, col.b); fid.push(k); }
+          }
+        }
+        if (pos.length > n0) rows.push(u.lot);
+      }
+      if (!pos.length) return [];
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+      g.setAttribute('fIndex', new THREE.Float32BufferAttribute(fid, 1));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat);
+      m.name = 'Lô';
+      m.userData.lots = rows;
+      return [m];
+    },
+  };
+}
+
+/**
+ * Gói canh → { M, st, areaRing, proj, network, sources: { <lop>: Source[] } } — lớp không có đơn vị nào thì không có khoá.
+ * Tham số như trang sa bàn (src/saban/scene.js construct): surveyed = canh.khaoSat, skipLots = lotsWithModels(canh),
+ * density (mặc định 0.7), treeDensity 0.75, cây/đèn ngoài khu bỏ (siteOk).
+ */
+export function engineSources(canh, { density = 0.7 } = {}) {
+  const surveyed = canh.khaoSat?.length ? canh.khaoSat : null;
+  const M = buildEngineModel(canh, { surveyed, skipLots: lotsWithModels(canh), density });
+  const { areaRing, proj } = M;
+  const st = composeStatic({
+    areaRing, osm: M.osm, buildings: M.buildings, seed: M.seed, treeDensity: 0.75,
+    groundColor: M.groundColor, yardOk: M.yardOk, siteOk: M.siteOk, solar: M.solar, parked: M.parked, extraLamps: M.edgeLamps,
+  });
+  const inRing = ringAnchor(areaRing);
+  const sources = { 'duong-nuoc': [], 'nha': [], 'cay-den': [], 'mat-phang': [], 'lo': [] };
+
+  for (const { name, object } of st.items) {
+    if (!(name in STATIC_LAYER)) throw new Error(`layers: mục "${name}" của composeStatic chưa được xếp lớp`);
+    const lop = STATIC_LAYER[name];
+    if (!lop) continue;
+    sources[lop].push(object.isInstancedMesh || object.isGroup ? instSource(object, inRing) : triSource(object, areaRing, inRing));
+  }
+
+  if (surveyed) {
+    const localLots = (canh.lo || []).map(l => lotToLocal(l, proj));
+    const { mesh } = buildSurveyedLotRoads({ M, canh, localLots, surveyed });
+    if (mesh) sources['mat-phang'].push(triSource(mesh, areaRing, inRing));
+  }
+
+  const ctx = { mats: makeChunkMaterials(), chunkSeed: M.seed, treeLite: st.trees.length > 30000, lampsOn: true };
+  const keep = (list, at) => (list || []).filter(o => inRing(...at(o)));
+  const xy = o => [o.x, o.y];
+  sources.nha.push(chunkSource('Nhà', { buildings: keep(M.buildings, b => b.c) }, ctx, 'nha'));
+  sources['cay-den'].push(chunkSource('Cây, đèn', {
+    trees: keep(st.trees, xy), lamps: keep(st.lamps, xy), solar: keep(M.solar, xy), parked: keep(M.parked, xy),
+  }, ctx, 'cay-den'));
+
+  const lots = canh.lo || [];
+  sources.lo.push(loSource(lots, lots.map(l => lotToLocal(l, proj)), canh.duAn?.mauLoaiDat, inRing));
+
+  for (const lop of Object.keys(sources)) {
+    sources[lop] = sources[lop].filter(s => s.units.length);
+    if (!sources[lop].length) delete sources[lop];
+  }
+  return { M, st, areaRing, proj, network: st.network, sources };
+}

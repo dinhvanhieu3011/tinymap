@@ -1,0 +1,342 @@
+// layers.mjs: năm lớp 3D Tiles từ dữ liệu engine (duong-nuoc, nha, cay-den, mat-phang, lo).
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NodeIO, Logger } from '@gltf-transform/core';
+import { KHRMeshQuantization, EXTMeshoptCompression, EXTMeshGPUInstancing, EXTMeshFeatures, EXTStructuralMetadata } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
+import { buildEngineLayers, clipToRing, ENGINE_LAYERS } from '../server/tiles/layers.mjs';
+import { engineSources, STATIC_LAYER, CHUNK_LAYER, FLAT, MISSING, LO_GREY, LO_FEATURES } from '../server/tiles/layer-sources.mjs';
+import { planLayer, LEAF_SIZE } from '../server/tiles/layer-tiles.mjs';
+import { MAX_LEAF_BYTES } from '../server/tiles/gltf-out.mjs';
+import { composeChunk, makeChunkMaterials } from '../src/scene/compose.js';
+import { pointInRing } from '../src/geo.js';
+import { createStore } from '../server/store.mjs';
+import * as THREE from 'three';
+
+const FIX = fileURLToPath(new URL('./fixtures/saban/du-an/mau/', import.meta.url));
+const REAL = fileURLToPath(new URL('../data/du-an/songkhoai/', import.meta.url));
+async function canhMau() {
+  const r = async f => JSON.parse(await fs.readFile(FIX + f, 'utf8'));
+  const duAn = await r('du-an.json'), lo = await r('lo.json'), nen = await r('nen.json');
+  return { duAn: { ...duAn, id: 'mau' }, lo: lo.lo ?? lo, nen, congTrinh: [], thuVien: [], khaoSat: null };
+}
+const TMP = [];
+async function tmpDir() { const d = await fs.mkdtemp(path.join(os.tmpdir(), 'tiles-layers-')); TMP.push(d); return d; }
+after(() => Promise.all(TMP.map(d => fs.rm(d, { recursive: true, force: true }))));
+
+let ioP = null;
+function io() {
+  ioP ??= MeshoptDecoder.ready.then(() => {
+    const x = new NodeIO()
+      .registerExtensions([KHRMeshQuantization, EXTMeshoptCompression, EXTMeshGPUInstancing, EXTMeshFeatures, EXTStructuralMetadata])
+      .registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+    x.setLogger(new Logger(Logger.Verbosity.SILENT));
+    return x;
+  });
+  return ioP;
+}
+const glbJson = buf => JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
+const tilesOf = ts => { const out = []; const w = t => { out.push(t); (t.children || []).forEach(w); }; w(ts.root); return out; };
+
+/** Cấu trúc tileset hợp lệ + mọi content.uri trỏ file có thật + mọi .glb trong thư mục đều được trỏ tới; trả { ts, glbs }. */
+async function checkLayer(info) {
+  const ts = JSON.parse(await fs.readFile(path.join(info.dir, 'tileset.json'), 'utf8'));
+  assert.equal(ts.asset.version, '1.1');
+  assert.equal(ts.geometricError, ts.root.geometricError);
+  assert.equal(ts.root.transform, undefined, 'transform do task 8 đặt');
+  const tiles = tilesOf(ts);
+  assert.equal(tiles.length, info.tiles);
+  const uris = [];
+  const walk = (t, parentErr) => {
+    assert.equal(t.refine, 'ADD');
+    assert.equal(t.boundingVolume.box.length, 12);
+    if (parentErr !== undefined) assert.ok(t.geometricError < parentErr, 'geometricError giảm dần');
+    if (!t.children) assert.equal(t.geometricError, 0, 'lá: error 0');
+    if (t.content) uris.push(t.content.uri);
+    (t.children || []).forEach(c => walk(c, t.geometricError));
+  };
+  walk(ts.root);
+  const files = (await fs.readdir(info.dir)).filter(f => f.endsWith('.glb')).sort();
+  assert.deepEqual([...uris].sort(), files, 'content.uri ↔ tệp .glb');
+  assert.equal(files.length, info.files);
+  let bytes = 0;
+  const glbs = new Map();
+  for (const f of files) {
+    const buf = await fs.readFile(path.join(info.dir, f));
+    assert.equal(buf.readUInt32LE(0), 0x46546c67, `${f} là GLB`);
+    assert.ok(buf.length <= MAX_LEAF_BYTES, `${f} ≤ MAX_LEAF_BYTES`);
+    bytes += buf.length;
+    glbs.set(f, buf);
+  }
+  assert.equal(bytes, info.bytes);
+  for (let k = 0; k < 3; k++) assert.ok(info.box.min[k] <= info.box.max[k]);
+  return { ts, glbs };
+}
+/** Khoảng cách tới vành (0 nếu trong). */
+function outsideRing(x, y, ring) {
+  if (pointInRing(x, y, ring)) return 0;
+  let d = Infinity;
+  for (let i = 0, n = ring.length; i < n; i++) {
+    const a = ring[i], b = ring[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
+    d = Math.min(d, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy));
+  }
+  return d;
+}
+/** Số đỉnh của các hình phẳng (theo nguồn) nằm ngoài vành quá 1e-6. */
+function flatOutside(sources, ring) {
+  const out = {};
+  for (const s of Object.values(sources).flat()) {
+    if (!FLAT.has(s.name)) continue;
+    let n = 0;
+    for (const m of s.build(s.units)) { const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) if (outsideRing(p.getX(i), -p.getZ(i), ring) > 1e-6) n++; }
+    out[s.name] = n;
+  }
+  return out;
+}
+const matNames = buf => new Set((glbJson(buf).materials || []).map(m => m.name));
+
+let mauP = null;
+/** Một lần dựng chung cho các test đọc kết quả của fixture mẫu. */
+function mau() {
+  mauP ??= (async () => { const outDir = await tmpDir(); return { outDir, res: await buildEngineLayers(await canhMau(), { outDir }) }; })();
+  return mauP;
+}
+
+test('(h) compose: tên + thứ tự mục composeStatic và hình composeChunk mà layers dựa vào', async () => {
+  const canh = await canhMau();
+  const { st, M } = engineSources(canh);
+  assert.deepEqual(st.items.map(i => i.name), ['Nền', 'Mảng xanh', 'Mặt nước', 'Đường', '_glow', '_traffic', 'Tường rào']);
+  for (const i of st.items) assert.ok(i.name in STATIC_LAYER, i.name);
+  assert.equal(STATIC_LAYER._glow, null);
+  assert.equal(STATIC_LAYER._traffic, null);
+  // composeChunk: nhà (khối + chi tiết near), cây (nửa near), nhóm đèn (cột near + quầng '_lampPool'), pin, xe (near)
+  const c = { key: 'k', buildings: M.buildings, trees: st.trees.slice(0, 40), lamps: st.lamps.slice(0, 4), solar: [{ x: 0, y: 0, len: 4, depth: 2 }], parked: [{ x: 1, y: 1, yaw: 0 }] };
+  const g = composeChunk(c, { mats: makeChunkMaterials(), chunkSeed: 1, treeLite: false, lampsOn: true }).group;
+  const flat = [];
+  for (const o of g.children) (o.name === 'Đèn đường' ? o.children : [o]).forEach(k => flat.push([k.name, !!k.userData.near]));
+  const names = [...new Set(flat.map(([n, near]) => n + (near ? '*' : '')))];
+  assert.deepEqual(names, ['Nhà', 'Chi tiết nhà*', 'Cây', 'Cây*', 'Cột đèn*', '_lampPool', 'Pin mặt trời', 'Xe đỗ*']);
+  for (const [n] of flat) if (!n.startsWith('_')) assert.ok(n in CHUNK_LAYER, n);
+  assert.equal(CHUNK_LAYER['Bồn nước'], 'nha');
+});
+
+test('(a)(g) cả 5 lớp: tileset.json hợp lệ, content.uri trỏ file có thật, mọi GLB ≤ MAX_LEAF_BYTES; lá ≤ 350 m', async () => {
+  const { outDir, res } = await mau();
+  assert.deepEqual(Object.keys(res.layers), ENGINE_LAYERS);
+  assert.deepEqual((await fs.readdir(outDir)).sort(), [...ENGINE_LAYERS].sort());
+  for (const lop of ENGINE_LAYERS) {
+    const info = res.layers[lop];
+    assert.equal(info.dir, path.join(outDir, lop));
+    const { ts } = await checkLayer(info);
+    for (const t of tilesOf(ts)) if (!t.children) assert.ok(t.content, `${lop}: lá có nội dung`);
+  }
+  // vật liệu đúng lớp
+  const mats = async lop => { const s = new Set(); for (const f of (await fs.readdir(res.layers[lop].dir)).filter(f => f.endsWith('.glb'))) matNames(await fs.readFile(path.join(res.layers[lop].dir, f))).forEach(m => s.add(m)); return s; };
+  assert.deepEqual([...await mats('duong-nuoc')].sort(), ['duong', 'nuoc', 'rao']);
+  assert.deepEqual([...await mats('nha')].sort(), ['nha']);
+  assert.deepEqual([...await mats('cay-den')].sort(), ['cay', 'den']);
+  assert.deepEqual([...await mats('mat-phang')].sort(), ['mang-xanh', 'nen']);
+  assert.deepEqual([...await mats('lo')].sort(), ['lo']);
+  // network + areaRing + proj
+  assert.ok(Array.isArray(res.network) && res.network.length > 0);
+  assert.equal(JSON.parse(JSON.stringify(res.network)).length, res.network.length);
+  assert.ok(res.areaRing.length >= 3 && typeof res.proj.toXY === 'function');
+  // cây chia: lá đúng LEAF_SIZE một cạnh
+  const canh = await canhMau();
+  const { sources, areaRing } = engineSources(canh);
+  const xs = areaRing.map(p => p[0]), ys = areaRing.map(p => p[1]);
+  const plan = planLayer(sources['duong-nuoc'], { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] });
+  const leaves = []; const w = n => (n.children.length ? n.children.forEach(w) : leaves.push(n)); w(plan.root);
+  for (const n of leaves) assert.ok(Math.abs(n.box.max[0] - n.box.min[0] - LEAF_SIZE) < 1e-6);
+});
+
+test('(b) lớp nha: bảng thuộc tính ma_lo / nguon / chieu_cao, feature id 0..n−1 mỗi GLB; lớp lo: ma_lo / loai_dat / mat_do / tang_cao', async () => {
+  const { res } = await mau();
+  const canh = await canhMau();
+  const x = await io();
+  let rows = 0;
+  for (const [lop, keys] of [['nha', ['chieu_cao', 'ma_lo', 'nguon']], ['lo', ['loai_dat', 'ma_lo', 'mat_do', 'tang_cao']]]) {
+    const { glbs } = await checkLayer(res.layers[lop]);
+    let seen = 0;
+    for (const [f, buf] of glbs) {
+      const j = glbJson(buf);
+      const meta = j.extensions?.EXT_structural_metadata;
+      if (!meta) continue;
+      seen++;
+      const cls = meta.schema.classes[lop];
+      assert.deepEqual(Object.keys(cls.properties).sort(), keys, `${lop}/${f}`);
+      const doc = await x.readBinary(new Uint8Array(buf));
+      const table = doc.getRoot().getExtension('EXT_structural_metadata').listPropertyTables()[0];
+      const n = table.getCount();
+      const str = k => { const p = table.getProperty(k); const v = Buffer.from(p.getValues()); const o = new Uint32Array(p.getStringOffsets().slice().buffer, 0, n + 1); return [...Array(n)].map((_, i) => v.subarray(o[i], o[i + 1]).toString('utf8')); };
+      const ids = new Set();
+      for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) {
+        const a = p.getAttribute('_FEATURE_ID_0');
+        if (!a) continue;
+        for (let i = 0; i < a.getCount(); i++) ids.add(a.getScalar(i));
+      }
+      assert.deepEqual([...ids].sort((a, b) => a - b), [...Array(n).keys()], `${lop}/${f}: id 0..n−1 đều được dùng`);
+      const ma = str('ma_lo');
+      if (lop === 'nha') {
+        assert.ok(str('nguon').every(s => s === 'uoc-tinh'), 'fixture không khảo sát');
+        assert.ok(ma.every(m => ['CN-01', 'CN-02', 'CXCD-001'].includes(m)), ma.join());
+        const h = new Float32Array(table.getProperty('chieu_cao').getValues().slice().buffer, 0, n);
+        assert.ok([...h].every(v => v > 2 && v < 60));
+      } else {
+        rows += n;
+        const td = new Int32Array(table.getProperty('tang_cao').getValues().slice().buffer, 0, n);
+        const md = new Float32Array(table.getProperty('mat_do').getValues().slice().buffer, 0, n);
+        ma.forEach((m, i) => {
+          const lot = canh.lo.find(l => l.ma === m);
+          assert.equal(td[i], lot.chiTieu.tangCao);
+          assert.equal(md[i], lot.chiTieu.matDo);
+          assert.equal(str('loai_dat')[i], lot.chiTieu.loaiDat);
+        });
+      }
+    }
+    assert.ok(seen >= 1, `${lop}: có GLB mang bảng thuộc tính`);
+  }
+  assert.equal(rows, canh.lo.length, 'mỗi lô đúng một đối tượng');
+});
+
+test('lo: màu theo mauLoaiDat, loại đất lạ → xám; chỉ tiêu thiếu / khoảng → MISSING', async () => {
+  const canh = await canhMau();
+  canh.lo[0].chiTieu = { ...canh.lo[0].chiTieu, tangCao: '10-40', matDo: null, phanLop: 'KHONG_CO' };
+  canh.lo[1].chiTieu = { ...canh.lo[1].chiTieu, tangCao: '7', matDo: '55' };
+  const { sources } = engineSources(canh);
+  const [src] = sources.lo;
+  const [mesh] = src.build(src.units);
+  const rows = mesh.userData.lots;
+  const col = mesh.geometry.getAttribute('color'), fid = mesh.geometry.getAttribute('fIndex');
+  const colorOf = k => { for (let i = 0; i < fid.count; i++) if (fid.getX(i) === k) return new THREE.Color(col.getX(i), col.getY(i), col.getZ(i)).getHexString(); };
+  assert.equal(rows.length, canh.lo.length);
+  assert.ok(rows.includes(canh.lo[0]));
+  rows.forEach((lot, k) => {
+    const want = lot === canh.lo[0] ? LO_GREY : canh.duAn.mauLoaiDat[lot.chiTieu.phanLop] ?? LO_GREY;
+    assert.equal(colorOf(k), new THREE.Color(want).getHexString(), lot.ma);
+  });
+  assert.deepEqual(LO_FEATURES.row(canh.lo[0]), { ma_lo: 'CN-01', loai_dat: canh.lo[0].chiTieu.loaiDat, mat_do: MISSING, tang_cao: MISSING });
+  assert.equal(LO_FEATURES.row(canh.lo[1]).tang_cao, 7);
+  assert.equal(LO_FEATURES.row(canh.lo[1]).mat_do, 55);
+  assert.equal(LO_FEATURES.row({ ma: 7, chiTieu: {} }).ma_lo, '7');
+});
+
+test('(i)(j) nha/cay-den: mỗi nhà đúng một ô (khối chính); ô xa không có hình userData.near; chi tiết chỉ ở lá', async () => {
+  const canh = await canhMau();
+  const { sources, areaRing, M } = engineSources(canh);
+  const xs = areaRing.map(p => p[0]), ys = areaRing.map(p => p[1]);
+  const bounds = { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] };
+  for (const lop of ['nha', 'cay-den']) {
+    const { root, tiles } = planLayer(sources[lop], bounds);
+    const count = new Map();
+    let coarseTiles = 0, nearObjs = 0;
+    for (const [n, t] of tiles) {
+      if (t.coarse) {
+        coarseTiles++;
+        assert.ok(n.children.length > 0, 'ô xa không phải lá');
+        for (const o of t.objects) o.traverse(k => assert.ok(!k.userData.near, `${lop}: ${k.name} near ở ô xa`));
+      } else {
+        assert.equal(n.children.length, 0, 'ô gần là lá');
+        for (const o of t.objects) { assert.ok(o.userData.near, `${lop}: ${o.name} ở lá phải là near`); nearObjs++; }
+      }
+      for (const o of t.objects) if (o.name === 'Nhà') for (const b of o.userData.buildings) count.set(b, (count.get(b) || 0) + 1);
+    }
+    assert.ok(coarseTiles >= 1 && nearObjs >= 1, `${lop}: có cả ô xa và lá`);
+    assert.equal(root.coarse, true);
+    if (lop === 'nha') {
+      const inRing = M.buildings.filter(b => pointInRing(b.c[0], b.c[1], areaRing));
+      assert.ok(inRing.length >= 2);
+      assert.equal(count.size, inRing.length);
+      for (const b of inRing) assert.equal(count.get(b), 1, `nhà ${b.id}`);
+    }
+  }
+});
+
+test('(c)(k) hình phẳng không có đỉnh ngoài areaRing; vật 3D giữ theo điểm neo; clipToRing được xuất từ layers.mjs', async () => {
+  assert.equal(typeof clipToRing, 'function');
+  const canh = await canhMau();
+  const { sources, areaRing } = engineSources(canh);
+  const all = Object.values(sources).flat();
+  const flat = all.filter(s => FLAT.has(s.name));
+  assert.deepEqual(flat.map(s => s.name).sort(), ['Mảng xanh', 'Mặt nước', 'Nền', 'Đường']);
+  const outside = (x, y) => outsideRing(x, y, areaRing);
+  for (const s of flat) {
+    assert.equal(s.clipFailed, 0, s.name);
+    for (const m of s.build(s.units)) {
+      const p = m.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) assert.ok(outside(p.getX(i), -p.getZ(i)) <= 1e-6, `${s.name} đỉnh ${i}`);
+    }
+  }
+  // vật 3D: mọi điểm neo trong areaRing
+  for (const s of all.filter(x => !FLAT.has(x.name))) for (const u of s.units) assert.ok(s.name === 'Lô' || pointInRing(u.x, u.y, areaRing), s.name);
+});
+
+test('(d) canh không khaoSat → không có đường nội bộ, không lỗi; (e) không nước → duong-nuoc vẫn dựng, không mesh nước', async () => {
+  const { res } = await mau();
+  for (const f of (await fs.readdir(res.layers['mat-phang'].dir)).filter(f => f.endsWith('.glb'))) {
+    const j = glbJson(await fs.readFile(path.join(res.layers['mat-phang'].dir, f)));
+    assert.ok(!(j.meshes || []).some(m => m.name === 'Đường nội bộ'));
+  }
+  const canh = await canhMau();
+  canh.khaoSat = [];
+  assert.ok(!engineSources(canh).sources['mat-phang'].some(s => s.name === 'Đường nội bộ'), 'khaoSat rỗng');
+  // fixture có nước (nen.nuoc) → biến thể bỏ nước
+  assert.ok(engineSources(canh).sources['duong-nuoc'].some(s => s.name === 'Mặt nước'));
+  const dry = await canhMau();
+  delete dry.nen.nuoc;
+  const outDir = await tmpDir();
+  const r = await buildEngineLayers(dry, { outDir });
+  assert.ok(r.layers['duong-nuoc'], 'vẫn có duong-nuoc');
+  const { glbs } = await checkLayer(r.layers['duong-nuoc']);
+  for (const [f, buf] of glbs) {
+    assert.ok(!matNames(buf).has('nuoc'), `${f}: không có vật liệu nước`);
+    assert.ok(!(glbJson(buf).meshes || []).some(m => m.name === 'Mặt nước'));
+  }
+});
+
+test('(f) không có lô → không có khoá lo, không có thư mục lo', async () => {
+  const canh = await canhMau();
+  canh.lo = [];
+  const outDir = await tmpDir();
+  const r = await buildEngineLayers(canh, { outDir });
+  assert.ok(!('lo' in r.layers));
+  assert.ok(!existsSync(path.join(outDir, 'lo')));
+  assert.deepEqual((await fs.readdir(outDir)).sort(), Object.keys(r.layers).sort());
+  for (const info of Object.values(r.layers)) await checkLayer(info);
+});
+
+test('(l) tất định: hai lần dựng cùng canh → tileset.json và GLB giống từng byte', async () => {
+  const { outDir: a } = await mau();
+  const b = await tmpDir();
+  await buildEngineLayers(await canhMau(), { outDir: b });
+  for (const lop of ENGINE_LAYERS) {
+    const fa = (await fs.readdir(path.join(a, lop))).sort(), fb = (await fs.readdir(path.join(b, lop))).sort();
+    assert.deepEqual(fa, fb);
+    for (const f of fa) assert.ok((await fs.readFile(path.join(a, lop, f))).equals(await fs.readFile(path.join(b, lop, f))), `${lop}/${f}`);
+  }
+});
+
+test('dữ liệu thật Sông Khoai (bỏ qua nếu không có data/du-an/songkhoai)', { skip: !existsSync(REAL) }, async () => {
+  const canh = await createStore(fileURLToPath(new URL('../data', import.meta.url))).readCanh('songkhoai');
+  const outDir = await tmpDir();
+  const r = await buildEngineLayers(canh, { outDir });
+  assert.deepEqual(Object.keys(r.layers), ENGINE_LAYERS);
+  for (const info of Object.values(r.layers)) await checkLayer(info);
+  // đường, mảng xanh, nước thật tràn ra ngoài areaRing (trang sửa che bằng uMask) → sau cắt: không đỉnh nào ngoài
+  const { st, sources, areaRing } = engineSources(canh);
+  for (const name of ['Đường', 'Mảng xanh', 'Mặt nước']) {
+    const p = st.items.find(i => i.name === name).object.geometry.getAttribute('position');
+    let n = 0; for (let i = 0; i < p.count; i++) if (outsideRing(p.getX(i), -p.getZ(i), areaRing) > 1e-6) n++;
+    assert.ok(n > 0, `${name} gốc có đỉnh ngoài areaRing`);
+  }
+  for (const [name, n] of Object.entries(flatOutside(sources, areaRing))) assert.equal(n, 0, `${name} sau cắt`);
+  if (canh.khaoSat?.length) {
+    assert.ok(sources['mat-phang'].some(s => s.name === 'Đường nội bộ'), 'có khảo sát → có đường nội bộ');
+    for (const s of Object.values(sources).flat()) if (FLAT.has(s.name)) assert.equal(s.clipFailed, 0, s.name);
+  }
+});
