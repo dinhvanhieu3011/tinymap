@@ -11,13 +11,15 @@
     "saban:dev": "node server/index.mjs --dev",
     "saban:seed": "node scripts/saban/seed-models.mjs",
     "saban:seed-khao-sat": "node scripts/saban/seed-khao-sat.mjs",
-    "saban:demo": "node scripts/saban/auto-fill.mjs --du-an songkhoai --don-thu-vien"
+    "saban:demo": "node scripts/saban/auto-fill.mjs --du-an songkhoai --don-thu-vien",
+    "tiles:build": "node server/tiles/worker.mjs"
   },
   "license": "ISC",
   "dependencies": {
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",
+    "3d-tiles-validator": "0.6.1",
     "hyparquet": "1.31.2",
     "hyparquet-compressors": "1.1.2",
     "leaflet": "1.9.4",
