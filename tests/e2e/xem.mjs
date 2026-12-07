@@ -222,7 +222,9 @@ try {
   const r = await buildProject({ dataRoot, duAn: 'mau', validate: async () => ({ errors: [], warnings: [] }) });
   check(r.rev === 1, `dựng tile mau: ${JSON.stringify(r.loi ?? r.rev)} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
   const quyenFile = path.join(dataRoot, '3d-quyen.json');
-  await fs.writeFile(quyenFile, JSON.stringify({ congKhai: { mau: ALL } }));
+  // khoá thử (giả, chỉ trong thư mục tạm): chỉ đọc tat-ca → lớp lo, mat-phang thiếu quyền
+  const KHOA_TAT_CA = 'thu-e2e-chi-tat-ca-' + 'x'.repeat(24);
+  await fs.writeFile(quyenFile, JSON.stringify({ congKhai: { mau: ALL }, khoa: { [KHOA_TAT_CA]: { donVi: 'e2e', lop: { mau: ['tat-ca'] }, hetHan: null } } }));
   const { server, base } = await startServer(dataRoot, quyenFile);
   try {
     const duAn = JSON.parse(await fs.readFile(path.join(ROOT, 'tests/fixtures/saban/du-an/mau/du-an.json'), 'utf8'));
@@ -251,6 +253,34 @@ try {
     await pb.waitForSelector('.xm-status.is-error', { timeout: 30_000 });
     check(/khoá xem không hợp lệ/.test(await pb.locator('#status-msg').textContent()) && nb.reqs === 0, 'khoá sai dạng: báo lỗi, không gọi /3d/');
     await pb.close();
+
+    // khoá chỉ đọc tat-ca: trang vẫn chạy (nhà, thẻ nhà), tắt nền Sơ đồ + chọn lô, một băng báo — không sập
+    console.log('== khoa-chi-tat-ca ==');
+    {
+      const { page: pt, net: nt } = await openPage(browser, `${base}/xem.html?du-an=mau&khoa=${KHOA_TAT_CA}&nen=so-do`);
+      await pt.waitForFunction(() => window.xem?.ready === true || window.xem?.error, null, { timeout: 60_000 });
+      await pt.waitForFunction(() => window.xem.firstBuildingFrame != null, null, { timeout: 120_000, polling: 100 });
+      await idle(pt);
+      const toastAt = await pt.evaluate(() => (document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent));
+      const st = await pt.evaluate(() => ({
+        error: window.xem.error, nen: window.xem.nen, degraded: window.xem.degraded, statusHidden: document.getElementById('status').hidden,
+        soDoDisabled: document.querySelector('[data-nen="so-do"]').disabled,
+        lo: window.xem.tiles.lo ?? null, mp: window.xem.tiles['mat-phang'] ?? null,
+        roots: Object.values(window.xem.tiles).filter(Boolean).map(t => t.rootURL),
+      }));
+      check(st.error === null && st.statusHidden, `khoá chỉ tat-ca: trang không báo lỗi (${st.error})`);
+      check(st.nen === 've-tinh' && st.soDoDisabled, `nút Sơ đồ bị tắt, nền về Vệ tinh (${st.nen})`);
+      check(st.lo === null && st.mp === null && st.degraded.includes('lo') && st.degraded.includes('mat-phang'), `không tạo lớp lo/mat-phang (${st.degraded})`);
+      check(/Khóa này không có quyền xem lớp/.test(toastAt) && !toastAt.includes(KHOA_TAT_CA), `băng báo: ${toastAt}`);
+      check(st.roots.length > 0 && st.roots.every(u => u.includes('/3d/k/<khoa>/') && !u.includes(KHOA_TAT_CA)), `rootURL không chứa khoá: ${st.roots}`);
+      check(nt.log.length > 0 && nt.log.every(([, , p]) => !/\/(lo|mat-phang)\//.test(p)), 'không yêu cầu lớp lo/mat-phang');
+      const bs = await buildingStats(pt);
+      check(bs.n > 0 && bs.minY > -0.05 && bs.minY < 0.6, `nhà vẫn hiện, đứng trên mặt đất (${bs.n} mesh, y thấp nhất ${bs.minY.toFixed(3)})`);
+      await pt.locator('[data-nen="so-do"]').click({ force: true }).catch(() => {});
+      check(await pt.evaluate(() => window.xem.nen) === 've-tinh', 'bấm Sơ đồ (đã tắt): không đổi nền');
+      await pt.screenshot({ path: path.join(OUT, 'xem-mau-khoa-chi-tat-ca.png') });
+      await pt.close();
+    }
   } finally {
     await stopServer(server);
   }

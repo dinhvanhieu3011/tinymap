@@ -49,7 +49,7 @@ export function cardOf(f) {
   if (f.cls === 'nha') {
     return {
       title: missing(r.ma_lo) ? 'Nhà' : `Nhà — lô ${r.ma_lo}`,
-      lines: [['Nguồn', NGUON[r.nguon] ?? show(r.nguon)], ['Chiều cao', show(r.chieu_cao, ' m')]],
+      lines: [['Nguồn', NGUON[r.nguon] ?? show(r.nguon)], ['Chiều cao', r.chieu_cao > 0 ? show(r.chieu_cao, ' m') : '—']], // bộ dựng ghi 0 khi thiếu
     };
   }
   if (f.cls === 'lo') {
@@ -67,7 +67,15 @@ export function cardOf(f) {
   return { title: String(f.cls), lines: Object.entries(r).map(([k, v]) => [k, show(v)]) };
 }
 
-const vkey = (p, i) => `${Math.round(p.getX(i) * 100)},${Math.round(p.getY(i) * 100)},${Math.round(p.getZ(i) * 100)}`;
+// Khoá đỉnh = giá trị LƯU của POSITION (không giải lượng tử, không làm tròn). Tile thật: Int16 chuẩn hoá, phép giải lượng tử nằm ở
+// ma trận nút (thang 195–1260 m) — làm tròn getX()·100 như thể mét là lưới 2–13 m: gộp nhầm đỉnh, mất ~65 % viền lô. Cùng giá trị
+// lưu ⇔ cùng vị trí (writeGlb đã weld), nên so chính xác là đủ.
+function vkeyOf(p) {
+  const k = p.itemSize;
+  const inter = p.isInterleavedBufferAttribute;
+  const a = inter ? p.data.array : p.array, st = inter ? p.data.stride : k, o = inter ? p.offset : 0;
+  return i => { const b = i * st + o; let s = String(a[b]); for (let c = 1; c < k; c++) s += ',' + a[b + c]; return s; };
+}
 const triIndex = g => (g.index ? k => g.index.getX(k) : k => k);
 
 /**
@@ -77,13 +85,14 @@ const triIndex = g => (g.index ? k => g.index.getX(k) : k => k);
 export function boundaryEdges(g) {
   const p = g.getAttribute('position'), f = g.getAttribute(FID);
   const at = triIndex(g);
+  const vkey = vkeyOf(p);
   const n = g.index ? g.index.count : p.count;
   const seen = new Map();
   for (let t = 0; t < n; t += 3) {
     const id = f ? f.getX(at(t)) : 0;
     for (let e = 0; e < 3; e++) {
       const i = at(t + e), j = at(t + (e + 1) % 3);
-      const a = vkey(p, i), b = vkey(p, j);
+      const a = vkey(i), b = vkey(j);
       const k = `${id}|${a < b ? a + '|' + b : b + '|' + a}`;
       const s = seen.get(k);
       if (s) s.n++; else seen.set(k, { n: 1, i, j });

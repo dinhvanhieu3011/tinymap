@@ -106,8 +106,13 @@ const waitDeferred = signal => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', onAbort, { once: true });
   deferred.then(() => { signal?.removeEventListener('abort', onAbort); resolve(); });
 });
+// Khoá không nằm trong rootURL của TilesRenderer (đọc được qua window.xem.tiles, có trong sự kiện load-error của thư viện): dựng
+// bằng chỗ giữ `<khoa>`, chỉ thay bằng khoá thật ngay trước khi tải (preprocessURL).
+const KHOA_HOLDER = '<khoa>';
+let khoaThat = null;
 const FETCH_PLUGIN = () => ({
   name: 'XEM_FETCH',
+  preprocessURL: url => (khoaThat && typeof url === 'string' ? url.replace(`/3d/k/${KHOA_HOLDER}/`, `/3d/k/${encodeURIComponent(khoaThat)}/`) : url),
   fetchData: async (url, opts) => {
     if (/\/cay-den\/[^/]+\.glb$/.test(String(url))) await waitDeferred(opts?.signal);
     const r = await fetch(url, { ...opts, credentials: 'omit' });
@@ -124,7 +129,7 @@ let homePts = [];
 const pending = { building: false };
 
 function makeTiles(lop, { metadata = true } = {}) {
-  const t = new TilesRenderer(`${base}/${lop}/tileset.json`);
+  const t = new TilesRenderer(`${khoaThat ? `/3d/k/${KHOA_HOLDER}/${encodeURIComponent(xem.duAn)}` : base}/${lop}/tileset.json`);
   t.registerPlugin(FETCH_PLUGIN());
   // autoDispose: false — không có DRACO/KTX2 (bản 0.5.4 gọi dispose() trên loader null khi gỡ plugin)
   t.registerPlugin(new GLTFExtensionsPlugin({ meshoptDecoder: MeshoptDecoder, metadata, rtc: false, autoDispose: false }));
@@ -145,7 +150,10 @@ function makeTiles(lop, { metadata = true } = {}) {
   });
   t.addEventListener('load-tileset', ({ tileset, url }) => onTileset(tileset, url));
   t.addEventListener('load-error', ({ tile }) => {
-    if (!tile) failLoad(new Error('không nạp được tileset'));
+    if (tile) return;
+    // gốc tileset hỏng: tat-ca là bắt buộc; lớp phụ (lo, mat-phang) chỉ tắt tính năng của nó
+    if (lop === 'tat-ca') failLoad(new Error('không nạp được tileset'));
+    else degrade([lop], { dispose: true });
   });
   if (lop === 'tat-ca') {
     t.addEventListener('tile-visibility-change', ({ scene, visible }) => {
@@ -218,12 +226,38 @@ function afterFirstFrame() {
   if (afterDone || !meta) return;
   afterDone = true;
   releaseDeferred();
-  if (!xem.tiles.lo) xem.tiles.lo = makeTiles('lo');
+  if (!xem.tiles.lo && layerOk('lo')) xem.tiles.lo = makeTiles('lo');
   if (!networkAsked) {
     networkAsked = true;
     getJson(`${base}/mang-duong.json`).then(n => { network = Array.isArray(n) ? n : []; maybeTraffic(); })
       .catch(() => toast('Không tải được mạng đường — tắt xe chạy.', { error: true }));
   }
+}
+
+// ---------------- lớp phụ không đọc được (khoá/quyền công khai thiếu lớp, hoặc gốc lớp hỏng) ----------------
+// meta.json của máy chủ chỉ liệt kê lớp người gọi đọc được (routes-3d.mjs). lo, mat-phang không thuộc tat-ca: thiếu thì trang vẫn
+// chạy, chỉ tắt viền + chọn lô (lo) hoặc nền Sơ đồ (mat-phang). Thông báo không bao giờ chứa khoá.
+const TEN_LOP = { lo: 'lô đất', 'mat-phang': 'mặt phẳng (nền Sơ đồ)' };
+xem.degraded = [];
+const layerOk = lop => !!meta?.layers?.[lop] && !xem.degraded.includes(lop);
+function degrade(lops, { dispose = false } = {}) {
+  const fresh = lops.filter(l => !xem.degraded.includes(l));
+  if (!fresh.length) return;
+  xem.degraded.push(...fresh);
+  for (const l of fresh) {
+    const t = xem.tiles[l];
+    if (dispose && t) { stage.scene.remove(t.group); queueMicrotask(() => t.dispose()); }
+    if (t !== undefined) xem.tiles[l] = null;
+  }
+  if (fresh.includes('lo')) { clearHilite(); if (xem.picked?.cls === 'lo') { xem.picked = null; showCard(null); } }
+  if (fresh.includes('mat-phang')) {
+    const b = document.querySelector('[data-nen="so-do"]');
+    b.disabled = true;
+    b.title = 'Không có quyền xem lớp mặt phẳng';
+    if (xem.nen === 'so-do') setNen('ve-tinh');
+  }
+  const ai = khoaThat ? 'Khóa này' : 'Bản xem công khai';
+  toast(`${ai} không có quyền xem lớp ${fresh.map(l => TEN_LOP[l]).join(', ')} — ${fresh.map(l => (l === 'lo' ? 'tắt viền và chọn lô' : 'tắt nền Sơ đồ')).join(', ')}.`);
 }
 
 function failLoad(e) {
@@ -255,6 +289,7 @@ function paintNen() {
 }
 async function setNen(v) {
   if (v !== 've-tinh' && v !== 'so-do') return;
+  if (v === 'so-do' && meta && !layerOk('mat-phang')) return; // nút đã tắt (degrade)
   xem.nen = v;
   paintNen();
   if (!stage || !meta) return;
@@ -284,8 +319,9 @@ async function setNen(v) {
 }
 function onNenError() {
   if (xem.nen !== 've-tinh') return;
-  if (!nenWarned) { nenWarned = true; toast('Không tải được ảnh vệ tinh (mất mạng hoặc máy chủ ảnh từ chối) — chuyển về nền Sơ đồ.', { error: true }); }
-  setNen('so-do');
+  const soDo = layerOk('mat-phang');
+  if (!nenWarned) { nenWarned = true; toast(`Không tải được ảnh vệ tinh (mất mạng hoặc máy chủ ảnh từ chối)${soDo ? ' — chuyển về nền Sơ đồ' : ''}.`, { error: true }); }
+  if (soDo) setNen('so-do');
 }
 for (const b of document.querySelectorAll('[data-nen]')) b.addEventListener('click', () => setNen(b.dataset.nen));
 xem.setNen = setNen;
@@ -431,7 +467,8 @@ async function load() {
   if (!p.duAn || !ID_RE.test(p.duAn) || p.duAn === 'k') { failLoad(new Error('thiếu hoặc sai mã dự án (?du-an=…)')); return; }
   if (p.khoa !== null && !KHOA_RE.test(p.khoa)) { failLoad(new Error('khoá xem không hợp lệ')); return; }
   xem.duAn = p.duAn;
-  base = p.khoa ? `/3d/k/${encodeURIComponent(p.khoa)}/${encodeURIComponent(p.duAn)}` : `/3d/${encodeURIComponent(p.duAn)}`;
+  khoaThat = p.khoa;
+  base =p.khoa ? `/3d/k/${encodeURIComponent(p.khoa)}/${encodeURIComponent(p.duAn)}` : `/3d/${encodeURIComponent(p.duAn)}`;
   $('ten-du-an').textContent = p.duAn;
   document.title = `${p.duAn} — Sa bàn 3D`;
   try {
@@ -467,7 +504,9 @@ async function load() {
   groupMatrix = sceneFromGoc(meta.goc, heightOf(meta.caoDo));
   xem.frame = groupMatrix.toArray();
   xem.tiles['tat-ca'] = makeTiles('tat-ca');
-  setNen(xem.nen);
+  const thieu = ['lo', 'mat-phang'].filter(l => !meta.layers?.[l]);
+  if (thieu.length) degrade(thieu);
+  setNen(xem.nen === 'so-do' && !layerOk('mat-phang') ? 've-tinh' : xem.nen);
   bindPicking();
   $('status').hidden = true;
   xem.ready = true;

@@ -132,3 +132,80 @@ test('featureIdAt: chọn đỉnh gần nhất theo barycoord', () => {
   assert.equal(featureIdAt({ object: o, face: { a: 0, b: 1, c: 2 }, barycoord: new THREE.Vector3(0.1, 0.2, 0.7) }), 5);
   assert.equal(featureIdAt({ object: o, face: { a: 0, b: 1, c: 2 }, barycoord: new THREE.Vector3(0.9, 0.05, 0.05) }), 3);
 });
+
+// ---- tile lượng tử cỡ thật: POSITION Int16 chuẩn hoá, phép giải lượng tử nằm ở ma trận nút (thang 1000 m → lưới ~3 cm/đơn vị) ----
+/**
+ * Hai lô kề nhau trải ~1000 m (cả mảnh sau phải xa để thang lượng tử lớn), biên răng cưa nhiều đỉnh cách nhau 0,5–3 m, CHUNG một
+ * cạnh răng cưa. Tam giác hoá kiểu quạt quanh tâm (mỗi đỉnh biên dùng chung giữa hai tam giác của cùng lô). → { geo, exact, shared }.
+ */
+function jaggedLots() {
+  // cạnh chung x = 400 (lệch ngang ±0,4 m xen kẽ — răng cưa), bước dọc 0,5…3 m, từ y = 0 lên y = 105 m
+  const sharedEdge = [[400, 0]];
+  for (let i = 1; i < 60; i++) sharedEdge.push([400 + (i % 2 ? 0.4 : -0.4) * (i < 59 ? 1 : 0), sharedEdge[i - 1][1] + 0.5 + (i % 6) * 0.5]);
+  const top = sharedEdge[sharedEdge.length - 1][1];
+  const ringA = [[0, 0], [400, 0], ...sharedEdge.slice(1), [0, top]]; // lô A: trái cạnh chung (CCW)
+  // lô B: phải cạnh chung, CCW: (400,0) → (1000,0) → (1000,top) → (400,top) → xuống theo cạnh chung
+  const ringB = [[400, 0], [1000, 0], [1000, top], ...sharedEdge.slice(1).reverse()];
+  const rings = [ringA, ringB];
+  const pos = [], ids = [];
+  rings.forEach((ring, id) => {
+    const c = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length], [0, 0]);
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      for (const p of [c, a, b]) { pos.push(p[0], 0.15, -p[1]); ids.push(id); }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('ids', new THREE.Float32BufferAttribute(ids, 1));
+  g.computeVertexNormals();
+  const perim = r => r.reduce((s, p, i) => s + Math.hypot(r[(i + 1) % r.length][0] - p[0], r[(i + 1) % r.length][1] - p[1]), 0);
+  let shared = 0;
+  for (let i = 1; i < sharedEdge.length; i++) shared += Math.hypot(sharedEdge[i][0] - sharedEdge[i - 1][0], sharedEdge[i][1] - sharedEdge[i - 1][1]);
+  return { geo: g, exact: perim(rings[0]) + perim(rings[1]), shared, rings };
+}
+
+const edgeLength = (e, m) => {
+  let s = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let i = 0; i < e.length; i += 6) s += a.set(e[i], e[i + 1], e[i + 2]).applyMatrix4(m).distanceTo(b.set(e[i + 3], e[i + 4], e[i + 5]).applyMatrix4(m));
+  return s;
+};
+
+test('viền lô trên tile lượng tử cỡ thật (~1000 m, đỉnh cách nhau 0,5–3 m): đủ chiều dài biên; cạnh chung vẽ cho mỗi lô đúng một lần', async () => {
+  const { geo, exact, shared } = jaggedLots();
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+  m.material.name = 'lo';
+  const rows = [{ ma_lo: 'A', loai_dat: 'x', mat_do: 1, tang_cao: 1 }, { ma_lo: 'B', loai_dat: 'y', mat_do: 2, tang_cao: 2 }];
+  const scene = await parse((await writeGlb([m], { features: { name: 'lo', ids: 'ids', props: rows, types: LO_FEATURES.types } })).buf);
+  const mesh = meshes(scene)[0];
+  const p = mesh.geometry.getAttribute('position');
+  assert.equal(p.normalized, true, 'POSITION lượng tử chuẩn hoá (như tile thật)');
+  assert.ok(Math.abs(mesh.matrixWorld.elements[0]) > 100, `thang giải lượng tử lớn (${mesh.matrixWorld.elements[0]})`);
+  const got = edgeLength(boundaryEdges(mesh.geometry), mesh.matrixWorld);
+  assert.ok(Math.abs(got - exact) < 0.005 * exact, `chiều dài viền ${got.toFixed(2)} m ≈ biên thật ${exact.toFixed(2)} m (cạnh chung ${shared.toFixed(1)} m × 2)`);
+  // cạnh chung x = 400: mỗi lô vẽ đúng một lần → tổng 2 × shared (không 0, không 4×)
+  const e = boundaryEdges(mesh.geometry);
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  let onShared = 0;
+  for (let i = 0; i < e.length; i += 6) {
+    a.set(e[i], e[i + 1], e[i + 2]).applyMatrix4(mesh.matrixWorld); b.set(e[i + 3], e[i + 4], e[i + 5]).applyMatrix4(mesh.matrixWorld);
+    if (Math.abs(a.x - 400) < 0.45 && Math.abs(b.x - 400) < 0.45 && Math.abs(a.y - b.y) < 0.01) onShared += a.distanceTo(b);
+  }
+  assert.ok(Math.abs(onShared - 2 * shared) < 0.01 * shared, `cạnh chung ${onShared.toFixed(2)} m = 2 × ${shared.toFixed(2)} m`);
+  // viền của MỘT lô (lớp phủ chọn): tam giác của lô B → viền = chu vi B
+  const tris = featureTriangles(mesh.geometry, 1);
+  const fill = new THREE.BufferGeometry();
+  fill.setAttribute('position', new THREE.BufferAttribute(tris, 3));
+  const perimB = (() => { const r = jaggedLots().rings[1]; return r.reduce((s, q, i) => s + Math.hypot(r[(i + 1) % r.length][0] - q[0], r[(i + 1) % r.length][1] - q[1]), 0); })();
+  const gotB = edgeLength(boundaryEdges(fill), mesh.matrixWorld);
+  assert.ok(Math.abs(gotB - perimB) < 0.005 * perimB, `viền lô chọn ${gotB.toFixed(2)} m ≈ chu vi B ${perimB.toFixed(2)} m`);
+});
+
+test('thẻ nhà: chiều cao 0 (mặc định của bộ dựng khi thiếu) hoặc không phải số → "—"', () => {
+  for (const h of [0, NaN, -1, null]) {
+    const c = cardOf({ cls: 'nha', id: 0, row: { ma_lo: 'CN-01', nguon: 'survey', chieu_cao: h } });
+    assert.deepEqual(c.lines[1], ['Chiều cao', '—'], `chieu_cao ${h}`);
+  }
+  assert.deepEqual(cardOf({ cls: 'nha', id: 0, row: { ma_lo: '', nguon: 'survey', chieu_cao: 12.5 } }).lines[1], ['Chiều cao', '12,5 m']);
+});

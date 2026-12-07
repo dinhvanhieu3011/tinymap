@@ -38,6 +38,7 @@ button { cursor: pointer; }
 .xm-seg__b { height: 100%; padding: 0 11px; border: 0; background: transparent; font-weight: 500; font-size: 12px; }
 .xm-seg__b + .xm-seg__b { border-left: 1px solid var(--line); }
 .xm-seg__b:hover { background: var(--raise); }
+.xm-seg__b:disabled { color: var(--muted); opacity: 0.5; cursor: not-allowed; background: transparent; }
 .xm-seg__b[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 .xm-hour { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-solid); color: var(--muted); font-size: 12px; }
 .xm-hour input { width: 96px; accent-color: var(--accent); margin: 0; }
