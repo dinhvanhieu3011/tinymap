@@ -229,7 +229,10 @@ export function engineSources(canh, { density = 0.7 } = {}) {
   if (surveyed) {
     const localLots = (canh.lo || []).map(l => lotToLocal(l, proj));
     const { mesh } = buildSurveyedLotRoads({ M, canh, localLots, surveyed });
-    if (mesh) sources['mat-phang'].push(triSource(mesh, areaRing, inRing));
+    if (mesh) {
+      mesh.material.name ||= 'duong-noi-bo'; // vật liệu riêng của lần gọi này; duong-noi-bo-mesh.js không đặt tên
+      sources['mat-phang'].push(triSource(mesh, areaRing, inRing));
+    }
   }
 
   const ctx = { mats: makeChunkMaterials(), chunkSeed: M.seed, treeLite: st.trees.length > 30000, lampsOn: true };

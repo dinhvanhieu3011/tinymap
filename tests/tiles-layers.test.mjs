@@ -10,7 +10,7 @@ import { NodeIO, Logger } from '@gltf-transform/core';
 import { KHRMeshQuantization, EXTMeshoptCompression, EXTMeshGPUInstancing, EXTMeshFeatures, EXTStructuralMetadata } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { buildEngineLayers, clipToRing, ENGINE_LAYERS } from '../server/tiles/layers.mjs';
-import { engineSources, STATIC_LAYER, CHUNK_LAYER, FLAT, MISSING, LO_GREY, LO_FEATURES } from '../server/tiles/layer-sources.mjs';
+import { engineSources, STATIC_LAYER, CHUNK_LAYER, FLAT, MISSING, LO_GREY, LO_FEATURES, NHA_FEATURES } from '../server/tiles/layer-sources.mjs';
 import { planLayer, LEAF_SIZE } from '../server/tiles/layer-tiles.mjs';
 import { MAX_LEAF_BYTES } from '../server/tiles/gltf-out.mjs';
 import { composeChunk, makeChunkMaterials } from '../src/scene/compose.js';
@@ -224,6 +224,8 @@ test('lo: màu theo mauLoaiDat, loại đất lạ → xám; chỉ tiêu thiếu
   assert.equal(LO_FEATURES.row(canh.lo[1]).tang_cao, 7);
   assert.equal(LO_FEATURES.row(canh.lo[1]).mat_do, 55);
   assert.equal(LO_FEATURES.row({ ma: 7, chiTieu: {} }).ma_lo, '7');
+  assert.deepEqual(NHA_FEATURES.row({ source: 'survey', lot: 'CN-M-08', height: 25 }), { ma_lo: 'CN-M-08', nguon: 'survey', chieu_cao: 25 });
+  assert.deepEqual(NHA_FEATURES.row({ source: 'plan', lot: null, height: 16.6 }), { ma_lo: '', nguon: 'uoc-tinh', chieu_cao: 16.6 });
 });
 
 test('(i)(j) nha/cay-den: mỗi nhà đúng một ô (khối chính); ô xa không có hình userData.near; chi tiết chỉ ở lá', async () => {
@@ -336,7 +338,9 @@ test('dữ liệu thật Sông Khoai (bỏ qua nếu không có data/du-an/songk
   }
   for (const [name, n] of Object.entries(flatOutside(sources, areaRing))) assert.equal(n, 0, `${name} sau cắt`);
   if (canh.khaoSat?.length) {
-    assert.ok(sources['mat-phang'].some(s => s.name === 'Đường nội bộ'), 'có khảo sát → có đường nội bộ');
+    const noiBo = sources['mat-phang'].find(s => s.name === 'Đường nội bộ');
+    assert.ok(noiBo, 'có khảo sát → có đường nội bộ');
+    assert.equal(noiBo.build(noiBo.units.slice(0, 3))[0].material.name, 'duong-noi-bo');
     for (const s of Object.values(sources).flat()) if (FLAT.has(s.name)) assert.equal(s.clipFailed, 0, s.name);
   }
 });
