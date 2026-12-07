@@ -10,6 +10,9 @@ import { createStore, renameWithRetry, ID_RE } from '../store.mjs';
 import { buildEngineLayers } from './layers.mjs';
 import { buildCongTrinhLayer } from './layer-cong-trinh.mjs';
 import { enuToEcef, ellipsoidHeight } from './georef.mjs';
+import { DANG_DUNG, inputMtimes, writeJsonAtomic } from './io.mjs';
+
+export { DANG_DUNG, inputMtimes, writeJsonAtomic };
 
 /** Lớp `tat-ca` tham chiếu (theo thứ tự này); `mat-phang`, `lo` không bao giờ nằm trong `tat-ca`. */
 export const TAT_CA_LAYERS = ['duong-nuoc', 'nha', 'cay-den', 'cong-trinh'];
@@ -19,8 +22,6 @@ export const CAO_DO_MAC_DINH = Object.freeze({ geoidN: 0, sanNen: 0, nguon: 'm�
 export const MAX_CANH_BAO = 20;
 /** Thời gian tối đa của validator (tiến trình con bị SIGKILL khi quá). */
 export const VALIDATE_TIMEOUT_MS = 10 * 60_000;
-/** `loi` khi dự án đang có lần dựng khác giữ khoá. */
-export const DANG_DUNG = 'đang dựng';
 /** Khoá hỏng/rỗng (không đọc được pid) trẻ hơn mức này coi như đang giữ (tiến trình kia vừa tạo, chưa ghi xong). */
 export const LOCK_FRESH_MS = 30_000;
 /** Khoá có pid còn sống nhưng ghi thời điểm cũ hơn mức này coi như mồ côi (pid đã bị tái dùng sau khi tiến trình dựng chết đột ngột). */
@@ -165,29 +166,6 @@ async function listRevs(tilesDir) {
   let names;
   try { names = await fs.readdir(tilesDir, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
   return names.filter(d => d.isDirectory() && /^v[1-9]\d*$/.test(d.name)).map(d => Number(d.name.slice(1))).sort((a, b) => a - b);
-}
-
-/** Ghi JSON nguyên tử: tệp tạm cùng thư mục + rename (thử lại EPERM/EBUSY của Windows như store.mjs). */
-export async function writeJsonAtomic(file, value) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  try {
-    await fs.writeFile(tmp, JSON.stringify(value, null, 2));
-    await renameWithRetry(tmp, file);
-  } catch (e) {
-    await fs.rm(tmp, { force: true }).catch(() => {});
-    throw e;
-  }
-}
-
-/** mtimeMs của các tệp đầu vào (khoá: đường dẫn tương đối dataRoot, '/'); tệp không có bị bỏ. */
-async function inputMtimes(dataRoot, duAn) {
-  const rels = ['du-an.json', 'nen.json', 'lo.json', 'cong-trinh.json', 'khao-sat.json'].map(f => `du-an/${duAn}/${f}`).concat('mo-hinh/thu-vien.json');
-  const out = {};
-  for (const rel of rels) {
-    try { out[rel] = (await fs.stat(path.join(dataRoot, ...rel.split('/')))).mtimeMs; } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  }
-  return out;
 }
 
 /**

@@ -492,6 +492,8 @@ test('(m) worker.mjs: CLI thoát 0 + tóm tắt + trang-thai.json; dự án hỏ
   assert.equal(st2.dangDung, false);
   assert.match(st2.loi, /không có dự án/);
   assert.equal(st2.rev, null);
+  assert.equal(st2.chuaCoBan, true, 'chưa từng công bố');
+  assert.equal(st.chuaCoBan, undefined, 'đã công bố v1');
 
   const noArg = spawnSync(process.execPath, [WORKER], { encoding: 'utf8', env });
   assert.equal(noArg.status, 1);
@@ -663,4 +665,19 @@ test('worker.mjs: khoá đang bị giữ → thoát 1 "đang dựng", không đ�
   assert.equal(r2.status, 1);
   assert.ok(await exists(path.join(cwd, 'data', 'tiles', 'khong-co', 'trang-thai.json')));
   assert.equal(await exists(path.join(cwd, 'tiles')), false);
+});
+
+test('worker.mjs: loi trong trang-thai.json không lộ đường dẫn tuyệt đối (sanitizeLoi); nhật ký dựng giữ bản đầy đủ', async () => {
+  const root = await makeProject({ ct: false, noLots: true });
+  // hien-hanh.json là thư mục → bước đổi con trỏ hỏng với thông điệp chứa đường dẫn tuyệt đối dưới root
+  await fs.mkdir(path.join(tilesDir(root), 'hien-hanh.json'), { recursive: true });
+  const run = spawnSync(process.execPath, [WORKER, '--du-an', 'mau', '--data', root], { encoding: 'utf8', env: { ...process.env, SABAN_DATA: '' } });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  const full = (await logLines(root)).at(-1).loi;
+  assert.ok(full.includes(root), `nhật ký giữ đường dẫn đầy đủ: ${full}`);
+  const st = await readJson(path.join(tilesDir(root), 'trang-thai.json'));
+  assert.equal(st.dangDung, false);
+  assert.ok(st.loi.includes('<…>'), st.loi);
+  assert.ok(!st.loi.includes(root) && !/[A-Za-z]:[\/]/.test(st.loi), st.loi);
+  assert.ok(st.loi.length <= 300);
 });

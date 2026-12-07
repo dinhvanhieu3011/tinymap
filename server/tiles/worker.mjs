@@ -2,18 +2,21 @@
 // Thư mục dữ liệu mặc định: SABAN_DATA (rỗng = không đặt) hoặc `data`. In một dòng tóm tắt ra stdout; nhật ký dựng ra stderr.
 // Ghi data/tiles/<duAn>/trang-thai.json: { dangDung: true, batDau } khi bắt đầu, { dangDung: false, loi, rev, ketThuc } khi xong —
 // CHỈ khi lấy được khoá dựng (lần dựng đang giữ khoá sở hữu tệp này; không lấy được khoá → thoát 1, không đụng trang-thai.json).
+// `loi` trong trang-thai.json đã qua sanitizeLoi (danh mục /3d/ công khai nó: không lộ đường dẫn máy chủ, tối đa 300 ký tự); thông
+// điệp đầy đủ ở nhat-ky-dung.jsonl và stdout. Chưa có phiên bản công bố → thêm `chuaCoBan: true` (writeTrangThai).
 // Dọn `.tmp-*` còn sót do buildProject làm, bên trong khoá.
 // Thoát 0 khi công bố được, 1 khi lỗi; chạy dưới fork thì gửi { rev } | { loi } trước khi thoát.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildProject, writeJsonAtomic } from './publish.mjs';
+import { buildProject } from './publish.mjs';
+import { writeTrangThai, sanitizeLoi } from './io.mjs';
 import { ID_RE } from '../store.mjs';
 
 const fmtMb = b => (b / 1048576).toFixed(1) + ' MB';
 
-async function writeStatus(file, value) {
-  try { await writeJsonAtomic(file, value); } catch (e) { console.error(`không ghi được ${file}: ${e.message}`); }
+async function writeStatus(dataRoot, duAn, value) {
+  try { await writeTrangThai(dataRoot, duAn, value); } catch (e) { console.error(`không ghi được trang-thai.json: ${e.message}`); }
 }
 
 async function main(argv) {
@@ -26,18 +29,17 @@ async function main(argv) {
   const duAn = args['du-an'];
   if (!duAn || !ID_RE.test(duAn)) return { loi: 'dùng: node server/tiles/worker.mjs --du-an <id> [--data <dir>]' };
   const dataRoot = args.data || process.env.SABAN_DATA || 'data';
-  const status = path.join(dataRoot, 'tiles', duAn, 'trang-thai.json');
   let locked = false;
   let r;
   try {
     r = await buildProject({
       dataRoot, duAn, log: m => console.error(m),
-      hooks: { onLocked: async () => { locked = true; await writeStatus(status, { dangDung: true, batDau: new Date().toISOString() }); } },
+      hooks: { onLocked: async () => { locked = true; await writeStatus(dataRoot, duAn, { dangDung: true, batDau: new Date().toISOString() }); } },
     });
   } catch (e) {
     r = { loi: e?.message ?? String(e) };
   }
-  if (locked) await writeStatus(status, { dangDung: false, loi: r.loi ?? null, rev: r.rev ?? null, ketThuc: new Date().toISOString() });
+  if (locked) await writeStatus(dataRoot, duAn, { dangDung: false, loi: sanitizeLoi(r.loi, [dataRoot, process.cwd()]), rev: r.rev ?? null, ketThuc: new Date().toISOString() });
   if (r.loi) return r;
   // đã công bố: tóm tắt hỏng không làm lần dựng thất bại
   try {
