@@ -17,16 +17,24 @@ export const TAT_CA_LAYERS = ['duong-nuoc', 'nha', 'cay-den', 'cong-trinh'];
 export const CAO_DO_MAC_DINH = Object.freeze({ geoidN: 0, sanNen: 0, nguon: 'mặc định' });
 /** Số cảnh báo của validator giữ trong meta.canhBao (tổng số vẫn ghi). */
 export const MAX_CANH_BAO = 20;
+/** Thời gian tối đa của validator (tiến trình con bị SIGKILL khi quá). */
+export const VALIDATE_TIMEOUT_MS = 10 * 60_000;
+/** `loi` khi dự án đang có lần dựng khác giữ khoá. */
+export const DANG_DUNG = 'đang dựng';
+/** Khoá hỏng/rỗng (không đọc được pid) trẻ hơn mức này coi như đang giữ (tiến trình kia vừa tạo, chưa ghi xong). */
+export const LOCK_FRESH_MS = 30_000;
 const SKIP_PREFIX = 'cong-trinh: bỏ chỗ đặt';
 const KIEM = fileURLToPath(new URL('./kiem.mjs', import.meta.url));
 
 /**
  * Kiểm mặc định: chạy `kiem.mjs` (3d-tiles-validator) trong tiến trình con — xem lý do ở đầu kiem.mjs.
+ * Quá `timeoutMs` → tiến trình con bị SIGKILL, ném Error('kiểm tile: validator quá thời gian (… ms)'). `script` chỉ cho test.
  * → { errors: string[], warnings: string[] } (chỉ mức ERROR / WARNING; mọi tileset.json dưới `dir`).
  */
-export function defaultValidate(dir) {
+export function defaultValidate(dir, { timeoutMs = VALIDATE_TIMEOUT_MS, script = KIEM } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(process.execPath, [KIEM, dir], { maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(process.execPath, [script, dir], { maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: timeoutMs, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
+      if (err?.killed) { reject(new Error(`kiểm tile: validator quá thời gian (${timeoutMs} ms)`)); return; }
       if (err) { reject(new Error(`kiểm tile: validator hỏng (${String(stderr || err.message).trim().split('\n')[0]})`)); return; }
       try { resolve(JSON.parse(stdout.trim().split('\n').pop())); } catch { reject(new Error('kiểm tile: validator trả kết quả không đọc được')); }
     });
@@ -97,6 +105,51 @@ export async function cleanTmp(tilesDir) {
   return gone;
 }
 
+/** pid còn sống? (EPERM: có tiến trình nhưng không được phép báo hiệu → còn sống.) */
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+/**
+ * Khoá dựng của dự án: `<tilesDir>/.khoa` = { pid, batDau, token }, tạo bằng open 'wx' (nguyên tử). Đã có khoá:
+ * - pid trong khoá còn sống → đang giữ (dù cũ bao lâu: một lần dựng có thể kéo dài nhiều phút) → null;
+ * - pid đã chết → khoá mồ côi, cướp (xoá nếu nội dung chưa đổi kể từ lúc đọc, rồi tạo lại);
+ * - không đọc được pid (rỗng / hỏng): trẻ hơn LOCK_FRESH_MS → đang giữ (tiến trình kia đang ghi), cũ hơn → cướp.
+ * → { release() } | null. release chỉ xoá khoá còn mang token của chính mình.
+ * Còn một khe hẹp: hai tiến trình cùng cướp một khoá mồ côi trong cùng vài micro giây — chấp nhận (cần tiến trình chết + hai lần
+ * dựng khởi động cùng lúc).
+ */
+export async function acquireLock(tilesDir) {
+  await fs.mkdir(tilesDir, { recursive: true });
+  const file = path.join(tilesDir, '.khoa');
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let fh;
+    try {
+      fh = await fs.open(file, 'wx');
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let text, st;
+      try { [text, st] = await Promise.all([fs.readFile(file, 'utf8'), fs.stat(file)]); } catch (e2) { if (e2.code === 'ENOENT') continue; throw e2; }
+      let held;
+      try { held = pidAlive(JSON.parse(text).pid); } catch { held = Date.now() - st.mtimeMs < LOCK_FRESH_MS; }
+      if (held) return null;
+      const again = await fs.readFile(file, 'utf8').catch(() => null);
+      if (again === text) await fs.rm(file, { force: true });
+      continue;
+    }
+    try { await fh.writeFile(JSON.stringify({ pid: process.pid, batDau: new Date().toISOString(), token })); } finally { await fh.close(); }
+    return {
+      async release() {
+        const cur = await fs.readFile(file, 'utf8').catch(() => null);
+        try { if (cur && JSON.parse(cur).token === token) await fs.rm(file, { force: true }); } catch { /* khoá hỏng: không phải của mình */ }
+      },
+    };
+  }
+  return null;
+}
+
 /** Số phiên bản có thư mục `v<N>` (kể cả thư mục mồ côi chưa từng được con trỏ trỏ tới), tăng dần. */
 async function listRevs(tilesDir) {
   let names;
@@ -132,14 +185,28 @@ async function inputMtimes(dataRoot, duAn) {
  * rev = max(hien-hanh.rev, mọi thư mục v<N> có sẵn) + 1 — thư mục `v<N>` mồ côi (dựng bị ngắt giữa rename và đổi con trỏ) không
  * bao giờ bị ghi đè.
  * `validate(dir) → { errors: string[], warnings?: string[] }` (mặc định: 3d-tiles-validator); có lỗi → không công bố.
+ * `validateTimeoutMs`: trần thời gian của validator mặc định (bỏ qua khi tiêm `validate`).
  * `hooks.afterRename()` (chỉ cho test): gọi ngay sau rename `.tmp-<rev>` → `v<rev>`, trước khi đổi con trỏ.
- * Không được chạy hai lần dựng cùng dự án cùng lúc (bước dọn `.tmp-*` xoá thư mục tạm của lần kia) — lịch dựng (task 10) bảo đảm.
- * → { rev, dir } | { loi }. Không ném lỗi (trừ khi chính việc ghi nhật ký hỏng).
+ * `hooks.onLocked()`: gọi ngay sau khi lấy được khoá, trước mọi việc khác (worker ghi trang-thai.json ở đây).
+ * Khoá dựng `<tiles>/<duAn>/.khoa` (acquireLock) lấy TRƯỚC khi dọn `.tmp-*` và chọn rev, nhả trong finally ở mọi nhánh. Lần dựng
+ * khác đang giữ khoá → { loi: DANG_DUNG } ngay, không đụng `.tmp-*`, con trỏ hay nhật ký.
+ * → { rev, dir } | { loi }. Không ném lỗi (trừ khi chính việc ghi nhật ký / tạo khoá hỏng).
  */
-export async function buildProject({ dataRoot, duAn, log = () => {}, keep = 3, validate = defaultValidate, hooks = {} } = {}) {
+export async function buildProject({ dataRoot, duAn, log = () => {}, keep = 3, validate, validateTimeoutMs = VALIDATE_TIMEOUT_MS, hooks = {} } = {}) {
   if (typeof duAn !== 'string' || !ID_RE.test(duAn)) return { loi: `id dự án không hợp lệ: ${duAn}` };
-  const t0 = Date.now();
   const tilesDir = path.join(dataRoot, 'tiles', duAn);
+  const lock = await acquireLock(tilesDir);
+  if (!lock) return { loi: DANG_DUNG };
+  try {
+    await hooks.onLocked?.();
+    return await buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate: validate ?? (dir => defaultValidate(dir, { timeoutMs: validateTimeoutMs })), hooks });
+  } finally {
+    await lock.release();
+  }
+}
+
+async function buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate, hooks }) {
+  const t0 = Date.now();
   const logFile = path.join(tilesDir, 'nhat-ky-dung.jsonl');
   const appendLog = async entry => {
     await fs.mkdir(tilesDir, { recursive: true });

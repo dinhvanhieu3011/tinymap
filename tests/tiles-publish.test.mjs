@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, fork } from 'node:child_process';
-import { buildProject, defaultValidate, transformBox, TAT_CA_LAYERS } from '../server/tiles/publish.mjs';
+import { buildProject, defaultValidate, transformBox, acquireLock, TAT_CA_LAYERS, DANG_DUNG } from '../server/tiles/publish.mjs';
 import { buildEngineLayers } from '../server/tiles/layers.mjs';
 import { enuToEcef, ellipsoidHeight, geodeticToEcef } from '../server/tiles/georef.mjs';
 import { createStore } from '../server/store.mjs';
@@ -510,4 +510,120 @@ test('(m) worker.mjs: CLI thoát 0 + tóm tắt + trang-thai.json; dự án hỏ
   assert.equal(f2.code, 1);
   assert.equal(f2.msgs.length, 1);
   assert.match(f2.msgs[0].loi, /không có dự án/);
+});
+
+const pidAlive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+/** pid chắc chắn đã chết: một tiến trình node vừa chạy xong. */
+const deadPid = () => spawnSync(process.execPath, ['-e', '0']).pid;
+/** Validator giả không bao giờ thoát; ghi pid của nó vào `pidFile` để test kiểm nó đã bị giết. */
+async function hangingValidator(pidFile) {
+  const d = await fs.mkdtemp(path.join(os.tmpdir(), 'tiles-publish-'));
+  TMP.push(d);
+  const script = path.join(d, 'treo.mjs');
+  await fs.writeFile(script, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);\n`);
+  return script;
+}
+
+test('(n) hai buildProject cùng lúc trên một dự án → đúng một công bố, lần kia "đang dựng"; bản công bố đủ, không .tmp-*', async () => {
+  const root = await makeProject({ ct: false });
+  const rs = await Promise.all([buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), buildProject({ dataRoot: root, duAn: 'mau', validate: ok })]);
+  const won = rs.filter(r => r.rev), lost = rs.filter(r => r.loi);
+  assert.equal(won.length, 1, JSON.stringify(rs));
+  assert.deepEqual(lost, [{ loi: DANG_DUNG }]);
+  assert.equal(won[0].rev, 1);
+  assert.deepEqual(await ls(tilesDir(root)), ['hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1'], 'khoá đã nhả, không .tmp-*');
+  assert.deepEqual(await ls(won[0].dir), ['cay-den', 'duong-nuoc', 'lo', 'mang-duong.json', 'mat-phang', 'meta.json', 'nha', 'tat-ca']);
+  // lần thua không ghi nhật ký
+  assert.deepEqual((await logLines(root)).map(l => [l.rev, l.ok]), [[1, true]]);
+
+  // khoá do tiến trình khác còn sống giữ (pid của chính test) → "đang dựng", không đụng .tmp-*, con trỏ, nhật ký
+  await fs.mkdir(path.join(tilesDir(root), '.tmp-5'));
+  await fs.writeFile(path.join(tilesDir(root), '.khoa'), JSON.stringify({ pid: process.pid, batDau: '2026-01-01T00:00:00.000Z', token: 'khac' }));
+  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+  assert.deepEqual(await ls(tilesDir(root)), ['.khoa', '.tmp-5', 'hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1']);
+  assert.equal((await logLines(root)).length, 1);
+  // khoá rỗng/hỏng vừa tạo (tiến trình kia chưa ghi xong) → đang giữ
+  await fs.writeFile(path.join(tilesDir(root), '.khoa'), '');
+  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+});
+
+test('(o) khoá mồ côi (pid đã chết) bị cướp, lần dựng chạy tiếp; release không xoá khoá của người khác', async () => {
+  const root = await makeProject({ ct: false });
+  await fs.mkdir(tilesDir(root), { recursive: true });
+  const pid = deadPid();
+  assert.equal(pidAlive(pid), false);
+  await fs.writeFile(path.join(tilesDir(root), '.khoa'), JSON.stringify({ pid, batDau: new Date().toISOString(), token: 'chet' }));
+  await fs.mkdir(path.join(tilesDir(root), '.tmp-4'));
+  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  assert.equal(r.rev, 1, r.loi);
+  assert.deepEqual(await ls(tilesDir(root)), ['hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1'], '.tmp-4 dọn trong khoá, khoá nhả');
+  // khoá hỏng đã cũ (> 30 s) cũng bị cướp
+  const f = path.join(tilesDir(root), '.khoa');
+  await fs.writeFile(f, 'hỏng');
+  const old = new Date(Date.now() - 60_000);
+  await fs.utimes(f, old, old);
+  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 2);
+  // release chỉ xoá khoá còn mang token của mình
+  const lock = await acquireLock(tilesDir(root));
+  assert.ok(lock);
+  assert.equal(await acquireLock(tilesDir(root)), null, 'chính tiến trình này giữ → lần lấy thứ hai bị từ chối');
+  await fs.writeFile(f, JSON.stringify({ pid: process.pid, token: 'nguoi-khac' }));
+  await lock.release();
+  assert.equal(await fs.readFile(f, 'utf8'), JSON.stringify({ pid: process.pid, token: 'nguoi-khac' }));
+});
+
+test('(p) khoá được nhả sau lần dựng lỗi và sau validator quá giờ', async () => {
+  const root = await makeProject({ ct: false });
+  const r1 = await buildProject({ dataRoot: root, duAn: 'mau', validate: async () => ({ errors: ['x/tileset.json: lỗi'] }) });
+  assert.match(r1.loi, /kiểm tile: 1 lỗi/);
+  assert.equal(await exists(path.join(tilesDir(root), '.khoa')), false);
+  const r2 = await buildProject({ dataRoot: root, duAn: 'mau', validate: async () => { throw new Error('sập'); } });
+  assert.equal(r2.loi, 'sập');
+  assert.equal(await exists(path.join(tilesDir(root), '.khoa')), false);
+  // validator mặc định với trần 1 ms: tiến trình kiem.mjs bị giết trước khi kịp nạp validator
+  const r3 = await buildProject({ dataRoot: root, duAn: 'mau', validateTimeoutMs: 1 });
+  assert.equal(r3.loi, 'kiểm tile: validator quá thời gian (1 ms)');
+  assert.deepEqual(await ls(tilesDir(root)), ['nhat-ky-dung.jsonl']);
+  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 1, 'khoá đã nhả');
+});
+
+test('(q) validator treo → giết sau timeoutMs; buildProject dọn .tmp, ghi loi, con trỏ giữ nguyên', async () => {
+  const root = await makeProject({ ct: false });
+  await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const before = await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8');
+  const pidFile = path.join(root, 'pid-treo.txt');
+  const script = await hangingValidator(pidFile);
+  const t = Date.now();
+  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: dir => defaultValidate(dir, { timeoutMs: 300, script }) });
+  assert.equal(r.loi, 'kiểm tile: validator quá thời gian (300 ms)');
+  assert.ok(Date.now() - t < 20_000);
+  const pid = Number(await fs.readFile(pidFile, 'utf8'));
+  assert.ok(pid > 0);
+  assert.equal(pidAlive(pid), false, 'tiến trình validator đã bị giết');
+  assert.equal(await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8'), before);
+  assert.deepEqual(await ls(tilesDir(root)), ['hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1']);
+  const line = (await logLines(root)).at(-1);
+  assert.deepEqual([line.rev, line.loi], [2, 'kiểm tile: validator quá thời gian (300 ms)']);
+});
+
+test('worker.mjs: khoá đang bị giữ → thoát 1 "đang dựng", không đụng trang-thai.json/.tmp-*; SABAN_DATA rỗng → mặc định data', async () => {
+  const root = await makeProject({ ct: false });
+  await fs.mkdir(path.join(tilesDir(root), '.tmp-3'), { recursive: true });
+  const st = JSON.stringify({ dangDung: true, batDau: '2026-12-08T00:00:00.000Z' });
+  await fs.writeFile(path.join(tilesDir(root), 'trang-thai.json'), st);
+  await fs.writeFile(path.join(tilesDir(root), '.khoa'), JSON.stringify({ pid: process.pid, token: 'test' }));
+  const env = { ...process.env, SABAN_DATA: '' };
+  const run = spawnSync(process.execPath, [WORKER, '--du-an', 'mau', '--data', root], { encoding: 'utf8', env });
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout.trim(), `lỗi: ${DANG_DUNG}`);
+  assert.equal(await fs.readFile(path.join(tilesDir(root), 'trang-thai.json'), 'utf8'), st);
+  assert.deepEqual(await ls(tilesDir(root)), ['.khoa', '.tmp-3', 'trang-thai.json']);
+
+  // không --data, SABAN_DATA='' → thư mục `data` dưới cwd (không phải chính cwd)
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'tiles-publish-'));
+  TMP.push(cwd);
+  const r2 = spawnSync(process.execPath, [WORKER, '--du-an', 'khong-co'], { encoding: 'utf8', env, cwd });
+  assert.equal(r2.status, 1);
+  assert.ok(await exists(path.join(cwd, 'data', 'tiles', 'khong-co', 'trang-thai.json')));
+  assert.equal(await exists(path.join(cwd, 'tiles')), false);
 });

@@ -1,10 +1,13 @@
 // Điểm vào dựng tile (spec 5.4): CLI `node server/tiles/worker.mjs --du-an <id> [--data <dir>]` hoặc tiến trình con (fork).
-// Thư mục dữ liệu mặc định: SABAN_DATA hoặc `data`. In một dòng tóm tắt ra stdout; nhật ký dựng ra stderr.
-// Ghi data/tiles/<duAn>/trang-thai.json: { dangDung: true, batDau } khi bắt đầu, { dangDung: false, loi, rev, ketThuc } khi xong.
+// Thư mục dữ liệu mặc định: SABAN_DATA (rỗng = không đặt) hoặc `data`. In một dòng tóm tắt ra stdout; nhật ký dựng ra stderr.
+// Ghi data/tiles/<duAn>/trang-thai.json: { dangDung: true, batDau } khi bắt đầu, { dangDung: false, loi, rev, ketThuc } khi xong —
+// CHỈ khi lấy được khoá dựng (lần dựng đang giữ khoá sở hữu tệp này; không lấy được khoá → thoát 1, không đụng trang-thai.json).
+// Dọn `.tmp-*` còn sót do buildProject làm, bên trong khoá.
 // Thoát 0 khi công bố được, 1 khi lỗi; chạy dưới fork thì gửi { rev } | { loi } trước khi thoát.
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildProject, cleanTmp, writeJsonAtomic } from './publish.mjs';
+import { buildProject, writeJsonAtomic } from './publish.mjs';
 import { ID_RE } from '../store.mjs';
 
 const fmtMb = b => (b / 1048576).toFixed(1) + ' MB';
@@ -22,23 +25,29 @@ async function main(argv) {
   }
   const duAn = args['du-an'];
   if (!duAn || !ID_RE.test(duAn)) return { loi: 'dùng: node server/tiles/worker.mjs --du-an <id> [--data <dir>]' };
-  const dataRoot = args.data ?? process.env.SABAN_DATA ?? 'data';
-  const tilesDir = path.join(dataRoot, 'tiles', duAn);
-  const status = path.join(tilesDir, 'trang-thai.json');
-  for (const n of await cleanTmp(tilesDir)) console.error(`dọn ${n} còn sót`);
-  await writeStatus(status, { dangDung: true, batDau: new Date().toISOString() });
+  const dataRoot = args.data || process.env.SABAN_DATA || 'data';
+  const status = path.join(dataRoot, 'tiles', duAn, 'trang-thai.json');
+  let locked = false;
   let r;
   try {
-    r = await buildProject({ dataRoot, duAn, log: m => console.error(m) });
+    r = await buildProject({
+      dataRoot, duAn, log: m => console.error(m),
+      hooks: { onLocked: async () => { locked = true; await writeStatus(status, { dangDung: true, batDau: new Date().toISOString() }); } },
+    });
   } catch (e) {
     r = { loi: e?.message ?? String(e) };
   }
-  await writeStatus(status, { dangDung: false, loi: r.loi ?? null, rev: r.rev ?? null, ketThuc: new Date().toISOString() });
+  if (locked) await writeStatus(status, { dangDung: false, loi: r.loi ?? null, rev: r.rev ?? null, ketThuc: new Date().toISOString() });
   if (r.loi) return r;
-  const meta = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(r.dir, 'meta.json'), 'utf8'));
-  const lops = Object.entries(meta.layers).map(([l, x]) => `${l} ${fmtMb(x.bytes)}/${x.files} tệp`).join(', ');
-  const peak = process.resourceUsage().maxRSS * 1024;
-  console.log(`${duAn}: v${r.rev} — ${(meta.thoiGianMs / 1000).toFixed(1)} s, RSS đỉnh ${fmtMb(peak)}; ${lops}; bỏ ${meta.boQua} chỗ đặt; cảnh báo ${meta.canhBao.length}`);
+  // đã công bố: tóm tắt hỏng không làm lần dựng thất bại
+  try {
+    const meta = JSON.parse(await fs.readFile(path.join(r.dir, 'meta.json'), 'utf8'));
+    const lops = Object.entries(meta.layers).map(([l, x]) => `${l} ${fmtMb(x.bytes)}/${x.files} tệp`).join(', ');
+    const peak = process.resourceUsage().maxRSS * 1024;
+    console.log(`${duAn}: v${r.rev} — ${(meta.thoiGianMs / 1000).toFixed(1)} s, RSS đỉnh ${fmtMb(peak)}; ${lops}; bỏ ${meta.boQua} chỗ đặt; cảnh báo ${meta.canhBao.length}`);
+  } catch (e) {
+    console.log(`${duAn}: v${r.rev} (không đọc được meta.json để tóm tắt: ${e.message})`);
+  }
   return { rev: r.rev };
 }
 
