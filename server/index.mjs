@@ -12,6 +12,7 @@ import { createStore, StoreError } from './store.mjs';
 import { modelRoutes } from './routes-models.mjs';
 import { ctRoutes } from './routes-ct.mjs';
 import { tilesRoutes, CORS_3D } from './tiles/routes-3d.mjs';
+import { createTilesAuto } from './tiles/auto.mjs';
 
 const gzip = promisify(zlib.gzip);
 
@@ -193,14 +194,22 @@ function describeError(e) {
 /**
  * allowedHosts: danh sách tên máy (không cổng) được phép trong Host; mặc định defaultAllowedHosts(process.env).
  * Thiếu Host (HTTP/1.0) → 403 như Host lạ.
+ * tiles: bật dựng tile tự động (tiles/auto.mjs) — true/false; không truyền → theo SABAN_TILES === '1'. Tắt (mặc định): không lịch,
+ * không tiến trình con, không hẹn giờ. Bật: mỗi lần ghi JSON của store lên lịch dựng; `server.tiles = { scheduler, start, stop,
+ * idle }` — lịch chỉ chạy sau `server.tiles.start()` (CLI gọi khi đã lắng nghe), dừng và giết worker khi server 'close'.
+ * tilesQuietMs / tilesPollMs: thời gian gộp / chu kỳ poll (mặc định 90 s / 5 phút); tilesRun(duAn): thay worker thật (test).
  */
-export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [], maxUploadMb, allowedHosts, tilesRoot, quyenFile } = {}) {
+export function createServer({ dataRoot, distRoot, dev = false, log = console.error, extraRoutes = [], maxUploadMb, allowedHosts, tilesRoot, quyenFile,
+  tiles, tilesQuietMs, tilesPollMs, tilesRun } = {}) {
   if (!dataRoot || !distRoot) throw new TypeError('createServer cần dataRoot và distRoot');
   const allowed = new Set((allowedHosts ?? defaultAllowedHosts()).map(normAllowed).filter(Boolean));
   // Giới hạn tải GLB: tham số, hoặc SABAN_MAX_UPLOAD_MB, mặc định 200 MB.
   const uploadMb = maxUploadMb ?? Number(process.env.SABAN_MAX_UPLOAD_MB || 200);
   if (!Number.isFinite(uploadMb) || uploadMb <= 0) throw new TypeError(`maxUploadMb/SABAN_MAX_UPLOAD_MB phải là số dương, nhận ${uploadMb}`);
-  const store = createStore(dataRoot);
+  const tilesOn = tiles === undefined ? process.env.SABAN_TILES === '1' : tiles === true;
+  let auto = null;
+  const store = createStore(dataRoot, tilesOn ? { onWrite: p => auto?.touch(p) } : {});
+  if (tilesOn) auto = createTilesAuto({ dataRoot, distRoot, store, log, run: tilesRun, quietMs: tilesQuietMs, pollMs: tilesPollMs });
   const modelDir = path.resolve(dataRoot, 'mo-hinh');
 
   async function servePage(req, res, name) {
@@ -344,6 +353,10 @@ export function createServer({ dataRoot, distRoot, dev = false, log = console.er
       socket.destroy();
     }
   });
+  if (auto) {
+    server.tiles = { scheduler: auto.scheduler, start: auto.start, stop: auto.stop, idle: auto.idle };
+    server.on('close', () => auto.stop());
+  }
   return server;
 }
 
@@ -371,6 +384,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   });
   server.listen(port, host, () => {
+    if (server.tiles) {
+      server.tiles.start();
+      console.log('Dựng tile tự động: bật (SABAN_TILES=1)');
+    }
     const wild = host === '0.0.0.0' || host === '::';
     const shown = wild ? 'localhost' : host;
     console.log(`Sa bàn: http://${shown}:${server.address().port}  (${dev ? 'dev' : 'dist'}, dữ liệu: ${dataRoot}, HOST=${host} — đặt biến HOST để đổi địa chỉ lắng nghe)`);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -172,5 +173,46 @@ test('appendLog: id sai → BAD_ID; dự án không có → NOT_FOUND (không t�
     await assert.rejects(s.appendLog('../x', { lenh: 'x' }), { code: 'BAD_ID' });
     await assert.rejects(s.appendLog('khong-co', { lenh: 'x' }), { code: 'NOT_FOUND' });
     await assert.rejects(fs.stat(path.join(dir, 'du-an/khong-co')), { code: 'ENOENT' });
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('onWrite: gọi với relPath "/" sau updateDoc và writeJson thành công; không sau appendLog/writeBytes/mutate ném/ghi hỏng', async () => {
+  const dir = await tmpCopy();
+  try {
+    const seen = [];
+    const s = createStore(dir, { onWrite: p => seen.push(p) });
+    await s.updateDoc('du-an/mau/cong-trinh.json', d => { d.ct = []; }, { defaults: { ct: [] } });
+    assert.deepEqual(seen, ['du-an/mau/cong-trinh.json'], 'gọi sau khi ghi xong');
+    await s.writeJson('mo-hinh/thu-vien.json', { rev: 1, mh: [] });
+    assert.deepEqual(seen, ['du-an/mau/cong-trinh.json', 'mo-hinh/thu-vien.json']);
+    await s.writeJson(path.join('du-an', 'mau', 'lo-x.json'), {}); // dấu phân cách của hệ điều hành ('\' trên Windows)
+    assert.equal(seen.at(-1), 'du-an/mau/lo-x.json', 'luôn dạng "/"');
+    seen.length = 0;
+    await s.appendLog('mau', { lenh: 'x' });
+    await s.writeBytes('mo-hinh/abc.glb', Buffer.from('x'));
+    await assert.rejects(s.updateDoc('du-an/mau/cong-trinh.json', () => { throw new Error('không'); }), /không/);
+    await assert.rejects(s.updateDoc('du-an/mau/cong-trinh.json', d => d, { rev: 99 }), { code: 'CONFLICT' });
+    await assert.rejects(s.writeJson('../ngoai.json', {}), { code: 'BAD_PATH' });
+    assert.deepEqual(seen, []);
+    // onWrite được gọi khi tệp đã có nội dung mới
+    const s2 = createStore(dir, { onWrite: p => { seen.push(JSON.parse(readFileSync(path.join(dir, p), "utf8")).rev); } });
+    await s2.updateDoc('du-an/mau/cong-trinh.json', d => d);
+    assert.deepEqual(seen, [2]);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('onWrite ném / promise từ chối → lần ghi vẫn thành công, kết quả không đổi', async () => {
+  const dir = await tmpCopy();
+  try {
+    let n = 0;
+    const s = createStore(dir, { onWrite: () => { n++; throw new Error('lịch hỏng'); } });
+    assert.deepEqual(await s.updateDoc('du-an/mau/cong-trinh.json', d => { d.ct = [1]; }, { defaults: {} }), { doc: { ct: [1], rev: 1 }, rev: 1 });
+    assert.equal(await s.writeJson('x.json', { a: 1 }), undefined);
+    assert.deepEqual(await rd(dir, 'x.json'), { a: 1 });
+    const s2 = createStore(dir, { onWrite: async () => { n++; throw new Error('bất đồng bộ'); } });
+    await s2.updateDoc('du-an/mau/cong-trinh.json', d => d);
+    assert.equal(n, 3);
+    assert.deepEqual(await rd(dir, 'du-an/mau/cong-trinh.json'), { ct: [1], rev: 2 });
+    assert.deepEqual(await noTmp(path.join(dir, 'du-an', 'mau')), []);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

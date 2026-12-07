@@ -65,9 +65,21 @@ function checkNen(n) {
   }
 }
 
-export function createStore(root, { renameSleep } = {}) {
+/**
+ * `onWrite(relPath)`: gọi sau mỗi lần ghi JSON thành công (writeJson, updateDoc) với đường dẫn tương đối root dạng '/'
+ * (vd. 'du-an/mau/cong-trinh.json') — máy chủ dùng để lên lịch dựng tile. Không gọi cho writeBytes / appendLog, không gọi khi ghi hỏng
+ * hay mutate ném. onWrite ném lỗi (kể cả promise bị từ chối) → nuốt, lần ghi vẫn thành công như cũ.
+ */
+export function createStore(root, { renameSleep, onWrite } = {}) {
   const base = path.resolve(root);
   const queues = new Map(); // đường dẫn tuyệt đối → promise cuối hàng đợi
+  const notify = abs => {
+    if (typeof onWrite !== 'function') return;
+    try {
+      const r = onWrite(path.relative(base, abs).split(path.sep).join('/'));
+      if (typeof r?.catch === 'function') r.catch(() => {});
+    } catch { /* lịch dựng hỏng không được làm hỏng lần ghi */ }
+  };
 
   function checkId(id) {
     if (typeof id !== 'string' || !ID_RE.test(id)) throw new StoreError('BAD_ID', `id không hợp lệ: ${id}`);
@@ -194,7 +206,7 @@ export function createStore(root, { renameSleep } = {}) {
   function writeJson(relPath, value) {
     let abs;
     try { abs = resolveInside(relPath); } catch (e) { return Promise.reject(e); }
-    return enqueue(abs, () => atomicWrite(abs, JSON.stringify(value, null, 2)));
+    return enqueue(abs, async () => { await atomicWrite(abs, JSON.stringify(value, null, 2)); notify(abs); });
   }
 
   function writeBytes(relPath, buf) {
@@ -240,6 +252,7 @@ export function createStore(root, { renameSleep } = {}) {
       if (!isObj(out)) throw new StoreError('BAD_DOC', 'mutate phải trả object');
       out.rev = cur + 1;
       await atomicWrite(abs, JSON.stringify(out, null, 2));
+      notify(abs);
       return { doc: out, rev: out.rev };
     });
   }
