@@ -19,6 +19,7 @@
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",
+    "3d-tiles-renderer": "0.5.4",
     "3d-tiles-validator": "0.6.1",
     "hyparquet": "1.31.2",
     "hyparquet-compressors": "1.1.2",
