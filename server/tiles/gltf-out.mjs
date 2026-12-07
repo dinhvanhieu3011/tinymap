@@ -1,0 +1,224 @@
+// Ghi GLB từ hình THREE (spec 5.2 bước 4, 6, 7): Mesh / InstancedMesh / Group → glTF PBR + COLOR_0, thuộc tính riêng
+// _AINFO/_AROAD (float32, KHÔNG lượng tử hoá), EXT_mesh_gpu_instancing, EXT_mesh_features + EXT_structural_metadata;
+// nén meshopt. Chạy trong Node thuần. Toạ độ giữ nguyên như cảnh (x Đông, y lên, z = −Bắc), không đổi trục ở đây.
+import * as THREE from 'three';
+import { NodeIO, Logger, Document } from '@gltf-transform/core';
+import { KHRMeshQuantization, EXTMeshoptCompression, EXTMeshGPUInstancing, EXTMeshFeatures, EXTStructuralMetadata } from '@gltf-transform/extensions';
+import { weld, meshopt } from '@gltf-transform/functions';
+import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
+
+/** Dung lượng tối đa của một GLB lá; tileset.mjs tách ô khi vượt. */
+export const MAX_LEAF_BYTES = 8 * 1024 * 1024;
+
+/** Thuộc tính đỉnh riêng → tên glTF (tiền tố `_`). Thuộc tính THREE khác (uv, aLamp, aQuad…) không ghi. */
+const CUSTOM = { aInfo: '_AINFO', aRoad: '_AROAD' };
+const TYPE = { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4' };
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+let ioPromise = null;
+/** NodeIO dùng chung, cùng kiểu server/models.mjs (meshopt cần `ready` một lần), thêm instancing + feature/metadata. */
+function getIO() {
+  ioPromise ??= (async () => {
+    await MeshoptEncoder.ready;
+    await MeshoptDecoder.ready;
+    const io = new NodeIO()
+      .registerExtensions([KHRMeshQuantization, EXTMeshoptCompression, EXTMeshGPUInstancing, EXTMeshFeatures, EXTStructuralMetadata])
+      .registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
+    io.setLogger(new Logger(Logger.Verbosity.SILENT));
+    return io;
+  })();
+  return ioPromise;
+}
+
+/** BufferAttribute (kể cả interleaved/normalized) → Float32Array, `count` phần tử đầu. */
+function toFloat32(attr, count = attr.count) {
+  const n = attr.itemSize;
+  if (attr.array instanceof Float32Array && !attr.isInterleavedBufferAttribute && !attr.normalized) return attr.array.slice(0, count * n);
+  const get = ['getX', 'getY', 'getZ', 'getW'];
+  const out = new Float32Array(count * n);
+  for (let i = 0; i < count; i++) for (let k = 0; k < n; k++) out[i * n + k] = attr[get[k]](i);
+  return out;
+}
+
+/** Số đỉnh vẽ được: 0 → object bị bỏ qua. */
+function drawable(o) {
+  const pos = o.geometry?.getAttribute('position');
+  if (!pos || pos.count === 0) return false;
+  if (o.geometry.index && o.geometry.index.count === 0) return false;
+  return !o.isInstancedMesh || o.count > 0;
+}
+
+/** Kiểu cột của bảng thuộc tính theo giá trị; trộn kiểu → lỗi lập trình. */
+function columnType(key, values) {
+  const kinds = new Set(values.map(v => (typeof v === 'number' && Number.isFinite(v) ? 'number' : typeof v)));
+  if (kinds.size !== 1 || !['string', 'number', 'boolean'].some(k => kinds.has(k))) {
+    throw new TypeError(`features.props: thuộc tính "${key}" có kiểu không thống nhất hoặc thiếu (${[...kinds].join(', ')})`);
+  }
+  if (kinds.has('string')) return 'STRING';
+  if (kinds.has('boolean')) return 'BOOLEAN';
+  return values.every(v => Number.isInteger(v) && v >= -(2 ** 31) && v < 2 ** 31) ? 'INT32' : 'FLOAT32';
+}
+
+/** Bytes của mảng, đệm số 0 tới bội 8 (bufferView của bảng thuộc tính nối tiếp nhau; giữ căn lề 8 byte cho view sau). */
+const u8 = ta => {
+  const out = new Uint8Array(Math.ceil(ta.byteLength / 8) * 8);
+  out.set(new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength));
+  return out;
+};
+
+/** Bảng thuộc tính EXT_structural_metadata (một hàng cho mỗi props[i]); trả PropertyTable. */
+function writeFeatureTable(doc, { name, props }) {
+  if (!IDENT.test(name ?? '')) throw new TypeError(`features.name "${name}" phải là định danh [A-Za-z_][A-Za-z0-9_]*`);
+  if (!Array.isArray(props) || props.length === 0) throw new TypeError('features.props phải có ít nhất một hàng');
+  const ext = doc.createExtension(EXTStructuralMetadata);
+  const cls = ext.createClass();
+  const table = ext.createPropertyTable().setClass(name).setCount(props.length);
+  const keys = [...new Set(props.flatMap(p => Object.keys(p)))];
+  for (const key of keys) {
+    if (!IDENT.test(key)) throw new TypeError(`features.props: tên thuộc tính "${key}" phải là định danh`);
+    const vals = props.map(p => p[key]);
+    const type = columnType(key, vals);
+    const cp = ext.createClassProperty();
+    const tp = ext.createPropertyTableProperty();
+    if (type === 'STRING') {
+      const bytes = vals.map(v => Buffer.from(v, 'utf8'));
+      const offs = new Uint32Array(bytes.length + 1);
+      bytes.forEach((b, i) => { offs[i + 1] = offs[i] + b.length; });
+      cp.setType('STRING');
+      tp.setValues(u8(Buffer.concat(bytes))).setStringOffsets(u8(offs)).setStringOffsetType('UINT32');
+    } else if (type === 'BOOLEAN') {
+      const bits = new Uint8Array(Math.ceil(vals.length / 8));
+      vals.forEach((v, i) => { if (v) bits[i >> 3] |= 1 << (i & 7); });
+      cp.setType('BOOLEAN');
+      tp.setValues(u8(bits));
+    } else {
+      cp.setType('SCALAR').setComponentType(type);
+      tp.setValues(u8(type === 'INT32' ? Int32Array.from(vals) : Float32Array.from(vals)));
+    }
+    cls.setProperty(key, cp);
+    table.setProperty(key, tp);
+  }
+  const meta = ext.createStructuralMetadata().setSchema(ext.createSchema().setId('tinymap').setClass(name, cls)).addPropertyTable(table);
+  doc.getRoot().setExtension('EXT_structural_metadata', meta);
+  return table;
+}
+
+/** Vật liệu THREE → glTF PBR (màu tuyến tính, roughness, metalness, emissive, hai mặt, trong suốt → BLEND). */
+function toMaterial(doc, m) {
+  if (Array.isArray(m)) throw new TypeError('gltf-out: chưa hỗ trợ mesh nhiều vật liệu');
+  const c = m.color ?? new THREE.Color(1, 1, 1);
+  const e = m.emissive ?? new THREE.Color(0, 0, 0);
+  const k = m.emissiveIntensity ?? 1;
+  const clamp = v => Math.min(1, Math.max(0, v));
+  return doc.createMaterial(m.name ?? '')
+    .setBaseColorFactor([c.r, c.g, c.b, m.transparent ? m.opacity : 1])
+    .setRoughnessFactor(m.roughness ?? 1)
+    .setMetallicFactor(m.metalness ?? 0)
+    .setEmissiveFactor([clamp(e.r * k), clamp(e.g * k), clamp(e.b * k)])
+    .setDoubleSided(m.side === THREE.DoubleSide)
+    .setAlphaMode(m.transparent ? 'BLEND' : 'OPAQUE');
+}
+
+/**
+ * Ghi các object THREE (Mesh / InstancedMesh / Group, duyệt con) thành một GLB.
+ * Mỗi mesh là một node phẳng dưới scene, mang matrixWorld của nó (không nướng vào đỉnh).
+ * opts.features = { name, ids, props }: thuộc tính đỉnh `ids` (chỉ số đối tượng, float) → `_FEATURE_ID_0` + EXT_mesh_features
+ * trỏ bảng thuộc tính `props` (EXT_structural_metadata). Không có `features` thì `ids` không được ghi.
+ * Nén: meshopt mức 'high' — POSITION lượng tử 16 bit, COLOR_0 16 bit (unsigned short chuẩn hoá), NORMAL lọc bát diện 8 bit;
+ * _AINFO/_AROAD/_FEATURE_ID_0/instancing chỉ nén không mất (filter NONE), vẫn là FLOAT/UNSIGNED_SHORT.
+ * Trả { buf, bytes, bbox: { min, max } } — bbox trong hệ cảnh, = Box3.setFromObject gộp mọi object (kể cả instance).
+ * Không còn hình nào (mảng rỗng hoặc mọi object 0 đỉnh) → ném Error('Không có hình để ghi').
+ */
+export async function writeGlb(objects, opts = {}) {
+  const meshes = [];
+  for (const root of objects ?? []) {
+    root.updateWorldMatrix(true, true);
+    root.traverse(o => { if (o.isMesh && drawable(o)) meshes.push(o); });
+  }
+  if (!meshes.length) throw new Error('Không có hình để ghi');
+
+  const doc = new Document();
+  doc.setLogger(new Logger(Logger.Verbosity.SILENT));
+  const buffer = doc.createBuffer();
+  const scene = doc.createScene();
+  doc.getRoot().setDefaultScene(scene);
+  const accessor = (array, n) => doc.createAccessor().setType(TYPE[n]).setArray(array).setBuffer(buffer);
+
+  const features = opts.features ?? null;
+  const table = features ? writeFeatureTable(doc, features) : null;
+  const featureExt = table ? doc.createExtension(EXTMeshFeatures) : null;
+  const instExt = meshes.some(o => o.isInstancedMesh) ? doc.createExtension(EXTMeshGPUInstancing).setRequired(true) : null;
+
+  const mats = new Map();
+  const meshCache = new Map();
+  const toMesh = o => {
+    const g = o.geometry;
+    const key = g.uuid + '|' + o.material.uuid;
+    if (meshCache.has(key)) return meshCache.get(key);
+    if (!mats.has(o.material)) mats.set(o.material, toMaterial(doc, o.material));
+    const prim = doc.createPrimitive().setMaterial(mats.get(o.material));
+    const pos = g.getAttribute('position');
+    prim.setAttribute('POSITION', accessor(toFloat32(pos), 3));
+    const nor = g.getAttribute('normal');
+    if (nor) prim.setAttribute('NORMAL', accessor(toFloat32(nor), 3));
+    const col = g.getAttribute('color');
+    if (col) prim.setAttribute('COLOR_0', accessor(toFloat32(col), col.itemSize));
+    for (const [src, dst] of Object.entries(CUSTOM)) {
+      const a = g.getAttribute(src);
+      if (a) prim.setAttribute(dst, accessor(toFloat32(a), a.itemSize));
+    }
+    if (g.index) {
+      const idx = g.index.array;
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setBuffer(buffer)
+        .setArray(idx instanceof Uint16Array ? idx.slice(0, g.index.count) : Uint32Array.from(idx.subarray(0, g.index.count))));
+    }
+    const ids = table ? g.getAttribute(features.ids) : null;
+    if (ids) {
+      const n = features.props.length;
+      const arr = n <= 65535 ? new Uint16Array(ids.count) : new Float32Array(ids.count);
+      for (let i = 0; i < ids.count; i++) {
+        const v = ids.getX(i);
+        if (!Number.isInteger(v) || v < 0 || v >= n) throw new RangeError(`features: ${features.ids}[${i}] = ${v} ngoài [0, ${n})`);
+        arr[i] = v;
+      }
+      prim.setAttribute('_FEATURE_ID_0', accessor(arr, 1));
+      const fid = featureExt.createFeatureID().setFeatureCount(n).setAttribute(0).setPropertyTable(table);
+      prim.setExtension('EXT_mesh_features', featureExt.createFeatures().addFeatureID(fid));
+    }
+    const mesh = doc.createMesh(o.name).addPrimitive(prim);
+    meshCache.set(key, mesh);
+    return mesh;
+  };
+
+  const m = new THREE.Matrix4(), t = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  for (const o of meshes) {
+    const node = doc.createNode(o.name).setMatrix(o.matrixWorld.toArray()).setMesh(toMesh(o));
+    if (o.isInstancedMesh) {
+      const n = Math.min(o.count, o.instanceMatrix.count);
+      const T = new Float32Array(n * 3), R = new Float32Array(n * 4), S = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        o.getMatrixAt(i, m);
+        m.decompose(t, q, s);
+        t.toArray(T, i * 3); q.toArray(R, i * 4); s.toArray(S, i * 3);
+      }
+      const batch = instExt.createInstancedMesh()
+        .setAttribute('TRANSLATION', accessor(T, 3)).setAttribute('ROTATION', accessor(R, 4)).setAttribute('SCALE', accessor(S, 3));
+      if (o.instanceColor) batch.setAttribute('_COLOR', accessor(toFloat32(o.instanceColor, n), o.instanceColor.itemSize));
+      node.setExtension('EXT_mesh_gpu_instancing', batch);
+    }
+    scene.addChild(node);
+  }
+
+  const box = new THREE.Box3();
+  for (const root of objects) box.union(new THREE.Box3().setFromObject(root));
+
+  await doc.transform(
+    weld(),
+    // 'high': lượng tử chỉ POSITION/COLOR (+TEXCOORD/JOINTS/WEIGHTS); thuộc tính `_*` không đụng tới. FILTER: NORMAL bát diện,
+    // còn lại (kể cả _AINFO/_AROAD) nén meshopt không mất.
+    meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: 16, quantizeColor: 16 }),
+  );
+  const io = await getIO();
+  const buf = Buffer.from(await io.writeBinary(doc));
+  return { buf, bytes: buf.length, bbox: { min: box.min.toArray(), max: box.max.toArray() } };
+}
