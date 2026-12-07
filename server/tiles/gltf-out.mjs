@@ -48,15 +48,28 @@ function drawable(o) {
   return !o.isInstancedMesh || o.count > 0;
 }
 
-/** Kiểu cột của bảng thuộc tính theo giá trị; trộn kiểu → lỗi lập trình. */
-function columnType(key, values) {
+const KIND_OF = { STRING: 'string', BOOLEAN: 'boolean', INT32: 'number', FLOAT32: 'number' };
+const isInt32 = v => Number.isInteger(v) && v >= -(2 ** 31) && v < 2 ** 31;
+
+/**
+ * Kiểu cột của bảng thuộc tính: `forced` (features.types[key]) nếu có — cùng một thuộc tính cùng kiểu ở mọi tile —, không thì
+ * đoán theo giá trị. Trộn kiểu / giá trị không hợp kiểu ép → lỗi lập trình.
+ */
+function columnType(key, values, forced) {
   const kinds = new Set(values.map(v => (typeof v === 'number' && Number.isFinite(v) ? 'number' : typeof v)));
   if (kinds.size !== 1 || !['string', 'number', 'boolean'].some(k => kinds.has(k))) {
     throw new TypeError(`features.props: thuộc tính "${key}" có kiểu không thống nhất hoặc thiếu (${[...kinds].join(', ')})`);
   }
+  if (forced !== undefined) {
+    if (!KIND_OF[forced]) throw new TypeError(`features.types: thuộc tính "${key}" có kiểu "${forced}" không hỗ trợ`);
+    if (!kinds.has(KIND_OF[forced]) || (forced === 'INT32' && !values.every(isInt32))) {
+      throw new TypeError(`features.types: giá trị của thuộc tính "${key}" không hợp kiểu ${forced}`);
+    }
+    return forced;
+  }
   if (kinds.has('string')) return 'STRING';
   if (kinds.has('boolean')) return 'BOOLEAN';
-  return values.every(v => Number.isInteger(v) && v >= -(2 ** 31) && v < 2 ** 31) ? 'INT32' : 'FLOAT32';
+  return values.every(isInt32) ? 'INT32' : 'FLOAT32';
 }
 
 /** Bytes của mảng, đệm số 0 tới bội 8 (bufferView của bảng thuộc tính nối tiếp nhau; giữ căn lề 8 byte cho view sau). */
@@ -67,7 +80,7 @@ const u8 = ta => {
 };
 
 /** Bảng thuộc tính EXT_structural_metadata (một hàng cho mỗi props[i]); trả PropertyTable. */
-function writeFeatureTable(doc, { name, props }) {
+function writeFeatureTable(doc, { name, props, types = {} }) {
   if (!IDENT.test(name ?? '')) throw new TypeError(`features.name "${name}" phải là định danh [A-Za-z_][A-Za-z0-9_]*`);
   if (!Array.isArray(props) || props.length === 0) throw new TypeError('features.props phải có ít nhất một hàng');
   const ext = doc.createExtension(EXTStructuralMetadata);
@@ -77,7 +90,7 @@ function writeFeatureTable(doc, { name, props }) {
   for (const key of keys) {
     if (!IDENT.test(key)) throw new TypeError(`features.props: tên thuộc tính "${key}" phải là định danh`);
     const vals = props.map(p => p[key]);
-    const type = columnType(key, vals);
+    const type = columnType(key, vals, types[key]);
     const cp = ext.createClassProperty();
     const tp = ext.createPropertyTableProperty();
     if (type === 'STRING') {
@@ -122,9 +135,10 @@ function toMaterial(doc, m) {
 /**
  * Ghi các object THREE (Mesh / InstancedMesh / Group, duyệt con) thành một GLB.
  * Mỗi mesh là một node phẳng dưới scene, mang matrixWorld của nó (không nướng vào đỉnh).
- * opts.features = { name, ids, props }: thuộc tính đỉnh `ids` (chỉ số đối tượng, float) → `_FEATURE_ID_0` + EXT_mesh_features
+ * opts.features = { name, ids, props, types? }: thuộc tính đỉnh `ids` (chỉ số đối tượng, float) → `_FEATURE_ID_0` + EXT_mesh_features
  * trỏ bảng thuộc tính `props` (EXT_structural_metadata). Không có `features` thì `ids` không được ghi. Mesh thiếu `ids` không
  * mang feature ID; không mesh nào có `ids` → ném Error('features: không object nào có thuộc tính <ids>').
+ * `types` ({ <thuộc tính>: 'STRING'|'INT32'|'FLOAT32'|'BOOLEAN' }) ép kiểu cột thay cho kiểu đoán theo dữ liệu.
  * Nén: meshopt mức 'high' — POSITION lượng tử 16 bit, COLOR_0 16 bit (unsigned short chuẩn hoá), NORMAL lọc bát diện 8 bit;
  * _AINFO/_AROAD/_FEATURE_ID_0/instancing chỉ nén không mất (filter NONE), vẫn là FLOAT/UNSIGNED_SHORT.
  * Trả { buf, bytes, bbox: { min, max } } — bbox trong hệ cảnh, = Box3.setFromObject gộp mọi object (kể cả instance).

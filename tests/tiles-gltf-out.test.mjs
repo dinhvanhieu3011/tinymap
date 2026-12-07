@@ -213,6 +213,29 @@ test('features 4 nhà → property table 4 hàng, EXT_mesh_features trỏ _FEATU
   assert.equal(prim.getAttribute('_BINDEX'), null, 'bIndex đã thành _FEATURE_ID_0, không ghi hai lần');
 });
 
+test('features.types: kiểu cột tường minh thắng kiểu đoán theo dữ liệu (số nguyên vẫn FLOAT32); kiểu lạ / giá trị sai kiểu → ném', async () => {
+  const blds = await nhaMau(2);
+  const nha = new THREE.Mesh(buildBuildings(blds).geometry, buildingMaterial());
+  const props = [{ cao: 12, tang: 3, ma: 'A' }, { cao: 9, tang: -1, ma: 'B' }];
+  const r = await writeGlb([nha], { features: { name: 'nha', ids: 'bIndex', props, types: { cao: 'FLOAT32', tang: 'INT32', ma: 'STRING' } } });
+  const { doc } = await readBack(r.buf);
+  const meta = doc.getRoot().getExtension('EXT_structural_metadata');
+  const cls = meta.getSchema().getClass('nha');
+  assert.deepEqual(Object.fromEntries(cls.listPropertyKeys().map(k => [k, [cls.getProperty(k).getType(), cls.getProperty(k).getComponentType()]])), {
+    cao: ['SCALAR', 'FLOAT32'], tang: ['SCALAR', 'INT32'], ma: ['STRING', null],
+  });
+  const t = meta.listPropertyTables()[0];
+  const u8 = t.getProperty('cao').getValues();
+  assert.deepEqual([...new Float32Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + 8))], [12, 9]);
+  // không có types → đoán theo dữ liệu như cũ (12, 9 → INT32)
+  const r2 = await writeGlb([nha], { features: { name: 'nha', ids: 'bIndex', props } });
+  const c2 = (await readBack(r2.buf)).doc.getRoot().getExtension('EXT_structural_metadata').getSchema().getClass('nha');
+  assert.equal(c2.getProperty('cao').getComponentType(), 'INT32');
+  await assert.rejects(writeGlb([nha], { features: { name: 'nha', ids: 'bIndex', props, types: { cao: 'UINT8' } } }), /cao/);
+  await assert.rejects(writeGlb([nha], { features: { name: 'nha', ids: 'bIndex', props, types: { ma: 'INT32' } } }), /ma/);
+  await assert.rejects(writeGlb([nha], { features: { name: 'nha', ids: 'bIndex', props: [{ tang: 1.5 }, { tang: 2 }], types: { tang: 'INT32' } } }), /tang/);
+});
+
 test('features: cột có kiểu lẫn lộn → ném lỗi rõ', async () => {
   const tri = triMesh();
   tri.geometry.setAttribute('bIndex', new THREE.Float32BufferAttribute([0, 1, 1], 1));
