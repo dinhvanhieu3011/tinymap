@@ -13,7 +13,8 @@ Nếu muốn sửa mã:
 ```bash
 npm install
 npm run dev      # http://localhost:5173, tự đóng gói lại mỗi lần tải trang
-npm run build    # xuất 3 trang vào dist/: index.html (app OSM, ~1,7 MB), saban.html, chitiet.html — mỗi trang một file
+npm run build    # xuất 4 trang vào dist/: index.html (app OSM, ~1,7 MB), saban.html, chitiet.html, xem.html — mỗi trang một file
+                 # + bộ dựng 3D Tiles đã bó: dist/tiles-worker.mjs (~370 KB), dist/tiles-kiem.mjs (xem mục 3D Tiles)
 ```
 
 Kiểm thử:
@@ -232,6 +233,214 @@ node scripts/saban/kiem-duong.mjs --du-an songkhoai [--chi-tiet]
 In bảng: ngã giao không cách nhau < 25 m; không đầu cụt chĩa vào đường khác < 60 m; lòng đường trên nước < 1 %; trục chính có hào
 và đường gom đã xây hai bên, không vỉa hè vắt qua hào; tim 8/13/15/18 có 2 lòng hai bên kênh; thời gian dựng < 1 s. Ảnh e2e:
 `tests/out/saban-duong-*-{sodo,ve-tinh}.png` (`node tests/e2e/saban.mjs`).
+
+## 3D Tiles (bản xem công khai của sa bàn)
+
+Máy chủ sa bàn dựng mỗi dự án thành **3D Tiles 1.1** (nội dung GLB, meshopt) để trang xem `xem.html` và hệ ngoài (CesiumJS,
+3DTilesRendererJS…) đọc được. Thiết kế: `docs/superpowers/specs/2026-12-07-may-chu-3d-tiles-design.md`; số đo nghiệm thu:
+`docs/superpowers/specs/2026-12-07-may-chu-3d-tiles-ket-qua-do.md`.
+
+**Địa chỉ** (chỉ GET/HEAD; CORS `*`; mọi lỗi quyền và "không có" trả cùng một **404**):
+
+| URL | Trả về |
+|---|---|
+| `/3d/` | danh mục dự án đọc được (JSON) |
+| `/3d/<duAn>/` (`?f=html` cho người đọc) | danh mục lớp: mô tả, vùng bao, `rev`, ngày dựng, `dangDung`, `loi`, URL. **404 trước lần công bố đầu tiên** |
+| `/3d/<duAn>/<lop>/tileset.json` | tileset nhỏ trỏ `../v<rev>/<lop>/tileset.json` của bản hiện hành (`no-cache`) — URL cố định để đưa cho hệ ngoài |
+| `/3d/<duAn>/v<rev>/<lop>/…` | tệp tile bất biến (`public, max-age=31536000, immutable`) |
+| `/3d/<duAn>/meta.json`, `/3d/<duAn>/mang-duong.json` | của bản hiện hành |
+| `/3d/k/<khóa>/<duAn>/…` | như trên cho người có khóa; đường dẫn tương đối trong tileset giữ tiền tố nên mọi tệp con tự mang khóa |
+| `/xem.html?du-an=<id>[&khoa=<khóa>][&nen=ve-tinh\|so-do]` | trang xem chỉ đọc (không gọi `/api/…`) |
+| `/api/du-an/<id>/ban-xem` | `{ rev, ngayDung, dangDung, loi, chuaCoBan }` cho dòng trạng thái ở trang sửa (không cần quyền 3D) |
+
+Mã dự án `k` bị chiếm làm tiền tố khóa (dự án tên `k` không công bố được).
+
+**Lớp** (`v<rev>/<lop>/tileset.json`; gốc mỗi lớp có `transform` ENU→ECEF):
+
+| Lớp | Nội dung | Trong `tat-ca` |
+|---|---|---|
+| `duong-nuoc` | đường, cầu, trụ cầu, đèn tín hiệu, mặt nước, tường rào | có |
+| `nha` | nhà của bộ dựng (khối, chi tiết, bồn) + thuộc tính `EXT_structural_metadata` | có |
+| `cay-den` | cây, đèn, xe đỗ, pin mặt trời (`EXT_mesh_gpu_instancing`) | có |
+| `cong-trinh` | mọi GLB đặt từ thư viện (cả loại cây/đèn/khác), `refine: REPLACE`, ô thô là khối thân công trình tô màu | có |
+| `mat-phang` | khối nền, mảng xanh, sân, bãi đỗ, vỉa hè, dải phân cách, đường nội bộ — trang xem chỉ tải ở nền Sơ đồ | **không** |
+| `lo` | mặt lô kèm thuộc tính (mã, chỉ tiêu) — viền lô và bấm chọn lô | **không** |
+| `tat-ca` | tileset gộp, chỉ tham chiếu 4 lớp trên (tileset ngoài), không có `transform` riêng | — |
+
+**Quyền** — `data/3d-quyen.json` (đọc lại khi tệp đổi; **không có tệp = không công khai gì, không khóa nào**; tệp hỏng → giữ cấu
+hình tốt gần nhất và ghi log, không bao giờ mở toang):
+
+```json
+{
+  "congKhai": { "songkhoai": ["duong-nuoc", "nha", "cay-den", "cong-trinh", "mat-phang", "lo", "tat-ca"] },
+  "khoa": {
+    "<khóa ≥ 32 ký tự ngẫu nhiên>": { "donVi": "Sở XD", "lop": { "songkhoai": ["*"] }, "hetHan": null }
+  }
+}
+```
+
+- Sinh khóa: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"` (43 ký tự). Khóa < 32 ký tự bị bỏ.
+- `"*"` = mọi lớp. Có khóa thì chỉ xét quyền của khóa (không cộng quyền công khai). `hetHan`: `null` hoặc ngày ISO (vd.
+  `"2027-06-30T00:00:00Z"`); hết hạn → 404. Quyền `tat-ca` kéo theo quyền đọc tệp của 4 lớp thành viên.
+- **Khóa trùng trong JSON: bản viết sau thắng, im lặng** (mục hết hạn viết sau một mục còn hạn làm khóa mất hiệu lực, và ngược lại).
+- Thu hồi khóa (xóa khỏi tệp) có hiệu lực ngay với yêu cầu mới, **nhưng** tệp tile đã phát với `immutable` vẫn nằm trong bộ đệm
+  trình duyệt/proxy tới một năm, và lịch sử trình duyệt giữ nguyên URL `xem.html?khoa=…` lần mở đầu. Muốn chặn hẳn: đổi khóa.
+- Khóa nằm trong URL nên **xuất hiện trong log truy cập nginx** (`/xem.html?khoa=…`, `/3d/k/<khóa>/…`) — xem đoạn nginx ở runbook.
+
+**Lệnh**:
+
+```bash
+npm run tiles:build -- --du-an songkhoai          # dựng + kiểm + công bố một lần (= node server/tiles/worker.mjs; --data <dir>)
+node dist/tiles-worker.mjs --du-an songkhoai --data data   # bản đã bó (máy chủ triển khai không có src/)
+npm run saban:seed-khao-sat                       # nạp nhà khảo sát vào data/du-an/songkhoai/khao-sat.json — BẮT BUỘC, xem dưới
+```
+
+Lệnh dựng in một dòng tóm tắt (`songkhoai: v4 — 11.5 s, RSS đỉnh 386 MB; …`), thoát 0 khi công bố được, 1 khi lỗi; nhật ký dựng ra
+stderr. Hai lệnh dựng cùng lúc cho một dự án: lệnh sau báo `đang dựng` và thoát 1.
+
+**`npm run saban:seed-khao-sat` bắt buộc ở mọi môi trường có dự án `songkhoai`** (máy dev, VPS): trang sửa không còn nhúng
+`songkhoai.json`, nên thiếu `khao-sat.json` thì các nhà khảo sát (CN-XL-05/06/09/10/11, CN-M-04/06/08…) biến mất ở cả trang sửa
+lẫn tile. Script đọc `src/assets/songkhoai.json` nên chạy ở máy có mã nguồn rồi chép tệp kết quả lên máy chủ.
+
+**Dựng tự động** (máy chủ chạy với `SABAN_TILES=1`; mặc định tắt):
+
+- Mỗi lần máy chủ ghi `du-an/<id>/*.json` hoặc `mo-hinh/thu-vien.json` → đặt lịch dựng dự án sau **90 s yên tĩnh** (ghi mới đẩy
+  lùi; sửa liên tục quá 15 phút thì vẫn dựng). Sửa thư viện mô hình → mọi dự án.
+- Khi khởi động và mỗi **5 phút**: so `mtime` các tệp đầu vào (`du-an.json`, `nen.json`, `lo.json`, `cong-trinh.json`,
+  `khao-sat.json`, `mo-hinh/thu-vien.json`) với `meta.json.dauVao` của bản hiện hành; khác → đặt lịch (bắt được sửa bằng script /
+  giải nén đè khi deploy). Không dùng `fs.watch`. Thay tệp GLB trong `mo-hinh/` mà giữ tên **không** kích hoạt dựng lại.
+- **Một tiến trình con trên toàn máy chủ** (`child_process.fork`, `--max-old-space-size=1024`, ưu tiên thấp như `nice 10`, trần 20
+  phút rồi SIGKILL); có thay đổi trong lúc dựng thì dựng thêm một lần sau. Worker: `dist/tiles-worker.mjs` nếu có (cạnh trang
+  đã build), không thì `server/tiles/worker.mjs`. Validator chạy trong một tiến trình con nữa (`kiem.mjs` / `dist/tiles-kiem.mjs`,
+  trần 10 phút; không bị trần heap 1 GB).
+- Dựng vào `data/tiles/<id>/.tmp-<rev>/` → kiểm bằng `3d-tiles-validator` (có lỗi → không công bố) → đổi tên `v<rev>/` → đổi con
+  trỏ `hien-hanh.json` → xóa bản cũ, **giữ 3 bản**. Trong lúc dựng, trang xem vẫn đọc bản cũ.
+
+**Biến môi trường**: `SABAN_TILES=1` (bật dựng tự động), `SABAN_DATA` (thư mục dữ liệu, cả máy chủ và lệnh dựng; rỗng = `data`),
+cùng `PORT`, `HOST`, `SABAN_ALLOWED_HOSTS` như trên. Tệp quyền luôn là `<SABAN_DATA>/3d-quyen.json`.
+
+**Tệp trạng thái** trong `data/tiles/<id>/`:
+
+- `hien-hanh.json` = `{ rev, ngayDung }` — bản đang công bố. `v<rev>/` = `meta.json` (lớp, byte/tệp/ô, vùng bao, `caoDo`,
+  `dauVao`, `canhBao`, `stats`), `mang-duong.json` (mạng xe cho trang xem), thư mục từng lớp.
+- `trang-thai.json` = `{ dangDung, batDau }` / `{ dangDung: false, loi, rev, ketThuc }` (+ `chuaCoBan: true` khi chưa có bản nào).
+  `loi` đã làm sạch (không đường dẫn máy chủ, ≤ 300 ký tự) vì danh mục công khai nó.
+- `nhat-ky-dung.jsonl` — mỗi lần dựng một dòng: `{ thoiGian, rev, ok, thoiGianMs, layers, stats, boQua }` hoặc
+  `{ thoiGian, rev, loi, loiKiem? }` (thông điệp đầy đủ, 20 lỗi validator đầu).
+- `.khoa` — khóa dựng `{ pid, batDau, token }`.
+
+**Cao độ — trường `caoDo` trong `du-an.json`**: `{ "geoidN": -25.19, "sanNen": 0, "nguon": "…" }`. Gốc tileset đặt ở độ cao
+ellipsoid `h = geoidN + sanNen` (`geoidN` **có dấu**: ellipsoid − geoid, EGM2008 tại `goc`; Sông Khoai −25,19 m). `sanNen` của
+Sông Khoai đang là **0 — "tạm, chờ số liệu thiết kế"**: có cao độ san nền thật (m, hệ cao độ quốc gia) thì sửa số này, lần poll sau
+tự dựng lại. Thiếu `caoDo` → `geoidN 0, sanNen 0` (tile nằm trên mặt ellipsoid). Hiện chưa có script ghi `caoDo` — sửa tay
+`du-an.json` (máy chủ kiểm `{ geoidN: số, sanNen: số, nguon: chuỗi }`, sai thì báo hỏng dự án).
+
+**Hệ tọa độ và giới hạn đã biết**:
+
+- Hình glTF là tọa độ cảnh (x Đông, y lên, z = −Bắc) quanh `goc`; viewer xoay y-up → z-up thành ENU, `root.transform` = ENU→ECEF
+  tại (`goc`, h). Hộp `boundingVolume` theo ENU z-up. Đây là mặt phẳng tiếp tuyến: sai số ngang ≈ 0,04 m ở 1 km, **≈ 0,4 m ở
+  3 km**, ≈ 1,07 m ở 5 km; dọc ≈ d²/2R (tile cao hơn mặt ellipsoid 0,9 m ở 3,4 km). Sông Khoai: góc xa nhất 3,39 km → ngang 0,38 m.
+  Dự án rộng hơn ~4,5 km quanh `goc` sẽ vượt 1 m.
+- Với globe ellipsoid mặc định (không địa hình) tile Sông Khoai nằm **thấp hơn mặt globe 25 m** (geoid thấp hơn ellipsoid): hệ
+  ngoài bật kiểm sâu với mặt đất (`depthTestAgainstTerrain` của Cesium) sẽ không thấy tile. Đúng thiết kế; đúng chỗ khi có địa
+  hình thật + `sanNen` thật.
+- **`EXT_mesh_gpu_instancing`** (bắt buộc ở lớp `cay-den`): viewer không hỗ trợ sẽ **mất cây, đèn, xe đỗ, pin mặt trời** (`meta.json`
+  ghi cảnh báo `EXT_mesh_gpu_instancing`). CesiumJS ≥ 1.104 và 3DTilesRendererJS (với plugin) có hỗ trợ.
+- Validator báo ~110 cảnh báo "tangent space" ở `cong-trinh` (mô hình thư viện có normal map, không có TANGENT) — không chặn.
+- Tệp `.tmp-*` sót (tiến trình dựng bị giết) được lần dựng sau tự xóa.
+- **Lệnh dựng báo `đang dựng` mãi**: khóa `data/tiles/<id>/.khoa` mồ côi (pid trong khóa đã bị tiến trình khác dùng lại). Khóa
+  quá 2 giờ tự bị cướp; muốn gỡ ngay: chắc chắn không có `tiles-worker`/`worker.mjs` nào đang chạy rồi xóa `data/tiles/<id>/.khoa`.
+- pm2 restart giữa lúc dựng: worker cũ có thể chạy nốt song song với worker mới của máy chủ mới — khóa chặn hai lần dựng cùng dự án.
+- Danh mục `/3d/<duAn>/` 404 trước lần công bố đầu (và khi không có quyền); trang sửa dùng `/api/du-an/<id>/ban-xem` thay thế.
+
+**Node**: máy chủ + bộ dựng chạy được trên **Node ≥ 20.9** (đã chạy toàn bộ test 3D Tiles + bộ dựng đã bó trên Node 20.20.2; mốc
+20.9 do `sharp` 0.35 đòi). `package.json` vẫn ghi `engines.node >=22` → `npm ci` trên Node 20 in cảnh báo `EBADENGINE` (không chặn
+vì `engine-strict` tắt). `@cesium/*` (kéo theo validator) đòi Node ≥ 22.17 trong `engines` nhưng chỉ cảnh báo; validator chạy được
+trên Node 20.20.2.
+
+**Phụ thuộc validator**: `3d-tiles-validator` nằm trong `dependencies` (bộ dựng không công bố khi chưa kiểm). Nó kéo
+`3d-tiles-tools`, `cesium`, `better-sqlite3` và **`sharp` 0.32 lồng nhau** (tải libvips riêng lúc cài) bên cạnh `sharp` 0.35 của
+dự án. `npm ci --omit=dev` sạch (máy dev, npm 11.19, có mạng): ~34 s, `node_modules` **415 MB** (bỏ validator chỉ còn ~65 MB). npm
+11 báo "install scripts not yet covered by allowScripts" cho `sharp@0.32.6`/`better-sqlite3` nhưng các tệp nhị phân vẫn có (gói
+dựng sẵn). Thiếu gói validator (cài hỏng / bị bỏ) → **đóng khi lỗi**: lần dựng không công bố gì, `nhat-ky-dung.jsonl` và
+`trang-thai.json` ghi `kiểm tile: validator hỏng (… Cannot find module '3d-tiles-validator' …)`, bản đang công bố giữ nguyên (có
+test `tests/tiles-bundle.test.mjs`). Khuyến nghị: giữ trong `dependencies`; nếu VPS không cài được thì dựng ở máy khác rồi chép
+`data/tiles/<id>/` lên (không chuyển sang `optionalDependencies`: khi đó cài thiếu sẽ im lặng và bản xem ngừng cập nhật).
+
+### Runbook triển khai lên VPS (CHƯA CHẠY — cần người dùng xác nhận trước khi chạm máy chủ)
+
+Máy `ebill-admin` (dùng chung, không đụng app khác), app `/opt/saban-songkhoai`, pm2 `saban-songkhoai`, nginx chỉ cho GET.
+Thay `<tmp>` bằng thư mục tạm trên máy dev.
+
+1. **Máy dev — chuẩn bị dữ liệu**: `npm run saban:seed-khao-sat` (tạo `data/du-an/songkhoai/khao-sat.json`); kiểm
+   `data/du-an/songkhoai/du-an.json` có khối `caoDo`; tạo `data/3d-quyen.json` (mẫu ở trên; khóa sinh bằng lệnh `crypto`, gửi khóa
+   cho đơn vị qua kênh riêng, **không** dán vào ticket/chat chung).
+2. **Build**: `node build.mjs --out <tmp>/app/dist` — kiểm có `dist/tiles-worker.mjs` và `dist/tiles-kiem.mjs` cạnh 4 trang HTML.
+3. **Đóng gói** `<tmp>/app/`: `dist/`, `server/`, `package.json`, `package-lock.json`, `data/du-an/songkhoai/*.json` (gồm
+   `khao-sat.json`; bỏ `*.bak`), `data/mo-hinh/` phẳng (bỏ `goc/`), `data/3d-quyen.json`. **Không** gói `src/`, `data/tiles/`.
+4. **VPS**: giải nén đè vào `/opt/saban-songkhoai`, `cd /opt/saban-songkhoai && npm ci --omit=dev` (Node 20 ≥ 20.9; cảnh báo
+   `EBADENGINE` là bình thường). Nếu `npm ci` hỏng ở `sharp@0.32`/`better-sqlite3` (mạng/libvips): dừng, xem mục "Phụ thuộc
+   validator", đừng sửa tay `node_modules`.
+5. **Dựng lần đầu tay** (thấy lỗi ngay, ~15–20 s): `node dist/tiles-worker.mjs --du-an songkhoai --data data` → dòng
+   `songkhoai: v1 — …`. Lỗi → đọc `data/tiles/songkhoai/nhat-ky-dung.jsonl`.
+6. **Bật dựng tự động**: xóa tiến trình pm2 cũ rồi tạo lại với env mới (pm2 giữ env cũ khi `restart`):
+   `pm2 delete saban-songkhoai`, rồi `PORT=8090 SABAN_ALLOWED_HOSTS=sabanso.tetdy.top SABAN_TILES=1 pm2 start "node
+   server/index.mjs" --name saban-songkhoai --cwd /opt/saban-songkhoai`, `pm2 save`. Log phải có `Dựng tile tự động: bật`.
+7. **nginx — không ghi khóa vào log truy cập** (trong `server { … }` của `sabanso`, sau đó `nginx -t && systemctl reload nginx`):
+
+   ```nginx
+   # đặt ở mức http { } (vd. /etc/nginx/conf.d/saban-log.conf): bỏ query, che khóa trong đường dẫn
+   map $request_uri $saban_uri_an {
+       ~^/3d/k/[^/]+(?<rest>/.*)?$  /3d/k/<an>$rest;
+       ~^(?<p>[^?]*)\?              $p?<an>;
+       default                      $request_uri;
+   }
+   log_format saban_an '$remote_addr - [$time_local] "$request_method $saban_uri_an" $status $body_bytes_sent "$http_user_agent"';
+   # trong server { } của sabanso:
+   access_log /var/log/nginx/sabanso.access.log saban_an;
+   ```
+
+   Đoạn `map` trên chưa thử trên nginx 1.24 của VPS — chạy `nginx -t` và xem vài dòng log sau khi nạp lại.
+   (Cách đơn giản hơn: `location /3d/k/ { access_log off; proxy_pass http://127.0.0.1:8090; }` và
+   `location = /xem.html { access_log off; proxy_pass …; }` — mất log của các trang đó.) Không thêm `limit_except` khác: `/3d/` chỉ
+   cần GET/HEAD/OPTIONS — `OPTIONS` hiện bị `limit_except GET` chặn (trình duyệt không gửi preflight cho GET đơn giản nên không
+   ảnh hưởng hệ ngoài thông thường).
+8. **Kiểm từ ngoài**:
+
+   ```bash
+   curl -sI https://sabanso.tetdy.top/3d/songkhoai/ | head -1                         # 200 (404 nếu chưa công bố / không công khai)
+   curl -s  https://sabanso.tetdy.top/3d/songkhoai/ | head -c 300                     # rev, ngayDung, dangDung:false, loi:null
+   curl -sI https://sabanso.tetdy.top/3d/songkhoai/tat-ca/tileset.json | grep -i -E '^(HTTP|cache-control|access-control)'
+   curl -sI https://sabanso.tetdy.top/3d/k/khong-phai-khoa-that-xxxxxxxxxxxxxxxxxxxxxxx/songkhoai/ | head -1   # 404
+   curl -s  https://sabanso.tetdy.top/api/du-an/songkhoai/ban-xem                    # { rev, …, chuaCoBan:false }
+   ```
+
+   Rồi mở `https://sabanso.tetdy.top/xem.html?du-an=songkhoai`.
+9. **Quay lui**: tắt dựng tự động = tạo lại tiến trình pm2 **không** có `SABAN_TILES=1` (bước 6); gỡ bản xem = xóa
+   `data/tiles/songkhoai/` (hoặc xóa `songkhoai` khỏi `congKhai` trong `3d-quyen.json`, có hiệu lực ngay). Trang sửa không phụ thuộc
+   tile (chỉ dòng trạng thái báo "chưa có bản").
+
+Danh sách lệnh chép-dán (chưa chạy — cần người dùng xác nhận; chạy từ gốc repo trên máy dev, rồi trên VPS):
+
+```bash
+# máy dev
+npm run saban:seed-khao-sat
+rm -rf /tmp/saban-deploy && mkdir -p /tmp/saban-deploy/app/data/du-an/songkhoai /tmp/saban-deploy/app/data/mo-hinh
+node build.mjs --out /tmp/saban-deploy/app/dist
+cp -r server package.json package-lock.json /tmp/saban-deploy/app/
+cp data/du-an/songkhoai/*.json /tmp/saban-deploy/app/data/du-an/songkhoai/
+find data/mo-hinh -maxdepth 1 -type f -exec cp {} /tmp/saban-deploy/app/data/mo-hinh/ \;
+cp data/3d-quyen.json /tmp/saban-deploy/app/data/
+tar -C /tmp/saban-deploy/app -czf /tmp/saban-deploy/saban-songkhoai.tgz .
+scp /tmp/saban-deploy/saban-songkhoai.tgz ebill-admin:/tmp/
+
+# VPS (ssh ebill-admin)
+cd /opt/saban-songkhoai && tar -xzf /tmp/saban-songkhoai.tgz && npm ci --omit=dev
+node dist/tiles-worker.mjs --du-an songkhoai --data data
+pm2 delete saban-songkhoai
+PORT=8090 SABAN_ALLOWED_HOSTS=sabanso.tetdy.top SABAN_TILES=1 pm2 start "node server/index.mjs" --name saban-songkhoai --cwd /opt/saban-songkhoai
+pm2 save
+```
 
 ## Sa bàn số KCN Sông Khoai (bản demo trong app OSM)
 
