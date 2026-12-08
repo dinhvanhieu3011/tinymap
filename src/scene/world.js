@@ -10,6 +10,7 @@ import {
 import { Traffic, congestion, models as vehicleModels } from './traffic.js';
 import { vehicleMaterial } from './materials.js';
 import { sunPosition } from './sun.js';
+import { collectLodItems, updateGlbLod, DEFAULT_PX_MIN } from './glb-lod.js';
 import { Basemap } from './basemap.js';
 import { buildUtilities } from './utilities.js';
 import { pointInPolygon } from '../geo.js';
@@ -76,6 +77,7 @@ export class World {
     this.pins = [];
     this.buildings = [];
     this.lotRings = {};
+    this.glbRoot = null; this.glbLod = []; this._glbLodKey = ''; this.glbLodStat = null; // frame() chạy trước setModel
     this._initRain();
     this._bindPicking();
 
@@ -99,6 +101,8 @@ export class World {
     this._trafficHour = null;
     this.glowMesh = null;
     this.glbRoot = null;
+    this.glbLod = [];
+    this._glbLodKey = '';
     this.chunks = null;
     this.buildingMeshes = [];
     this._disposeTint(); // setModel dựng lại theo _tint
@@ -193,6 +197,7 @@ export class World {
   /** Thêm các nhóm GLB công trình (đã đặt, từ placeLotGlbs) vào cảnh. Gọi sau setModel vì setModel xoá cảnh cũ. */
   addGlbModels(groups) {
     if (this.glbRoot) { this.model.remove(this.glbRoot); this.glbRoot = null; }
+    this.glbLod = []; this._glbLodKey = '';
     if (!groups.length) return;
     const root = new THREE.Group();
     root.name = 'Công trình GLB';
@@ -200,6 +205,21 @@ export class World {
     root.visible = !this.undergroundOn;
     this.model.add(root);
     this.glbRoot = root;
+    this.glbLod = collectLodItems(groups);
+  }
+
+  /** Ngưỡng ẩn chi tiết nhỏ của công trình GLB (px trên màn hình); 0 = luôn hiện hết. */
+  setGlbDetailPx(px) { this.glbDetailPx = Math.max(0, +px || 0); this._glbLodKey = ''; }
+
+  /** Chỉ tính lại khi camera hoặc ngưỡng đổi. Trả { shown, total } mới nhất. */
+  _updateGlbLod() {
+    if (!this.glbLod.length || !this.glbRoot?.visible) return this.glbLodStat;
+    const cam = this.camera, h = this.renderer.domElement.clientHeight || 1, px = this.glbDetailPx ?? DEFAULT_PX_MIN;
+    cam.updateMatrixWorld();
+    const key = cam.matrixWorld.elements.join() + '|' + cam.projectionMatrix.elements.join() + '|' + cam.zoom + '|' + h + '|' + px;
+    if (key === this._glbLodKey) return this.glbLodStat;
+    this._glbLodKey = key;
+    return (this.glbLodStat = updateGlbLod(this.glbLod, cam, h, px));
   }
 
   setLamps(on) {
@@ -784,6 +804,7 @@ export class World {
     this._pump();
     this._lodAcc += dt;
     if (this._lodAcc > 0.3 && this.chunks) { this._lodAcc = 0; for (const c of this.chunks) if (c.built) this._lodChunk(c); }
+    this._updateGlbLod();
     this.renderer.render(this.scene, this.camera);
     this._updateLabels();
     if (this.onFrame) this.onFrame(dt);
@@ -810,6 +831,8 @@ export class World {
     const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
     this.buildAllChunks();
     for (const c of this.chunks || []) c.group.traverse(o => { if (o.userData.near) o.visible = true; });
+    for (const it of this.glbLod) it.mesh.visible = true; // xuất đủ chi tiết, không theo cỡ trên màn hình
+    this._glbLodKey = '';
     const group = new THREE.Group();
     for (const o of this.model.children) if (!o.name.startsWith('_')) group.add(o.clone());
     const drop = [];

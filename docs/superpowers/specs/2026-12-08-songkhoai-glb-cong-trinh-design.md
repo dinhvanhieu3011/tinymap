@@ -153,3 +153,23 @@ Khác bản thiết kế đầu (phát hiện khi đo 8 GLB và dựng thử):
 | Geometry / texture | 164 / 3 | 330 / 71 |
 
 Draw call tăng khoảng 170, nhiều hơn ước tính 100 ở bản thiết kế đầu. Nếu cần giảm: gộp mesh xuyên GLB, hoặc gộp texture của các công trình.
+
+## 14. Ẩn chi tiết nhỏ theo cỡ trên màn hình (kiểu min/max scale của GeoServer)
+
+Thêm sau khi đo mục 13 (draw call tăng 161 → 329). Áp kỹ thuật "lọc khung nhìn + ẩn chi tiết nhỏ" của trang thử tải nhiều GLB:
+
+- `prepareGlb` gộp mesh theo (vật liệu, dải cỡ chi tiết: bán kính < 1,5 / 4 / 12 / 40 m) thay vì chỉ theo vật liệu, nên mỗi mesh có một cỡ rõ ràng (`userData.partR`). Số mesh GLB tăng từ 199 lên 341.
+- `src/scene/glb-lod.js` (`collectLodItems`, `updateGlbLod`, `pxPerMetre`): mỗi mesh chỉ hiện khi `partR × px-trên-mét ≥ ngưỡng`. Mặc định 4 px; 0 là tắt. Camera phối cảnh tính theo khoảng cách tới điểm gần nhất của khối bao, camera trực giao theo zoom.
+- `world.js`: `_updateGlbLod()` chạy trong `frame()`, chỉ tính lại khi camera hoặc ngưỡng đổi; `setGlbDetailPx(px)` đổi ngưỡng. `exportGLB()` bật lại mọi mesh (xuất đủ chi tiết).
+- **Phần "chỉ vẽ bản trong khung nhìn" đã có sẵn:** mỗi công trình đặt một bản, three.js tự bỏ mesh ngoài khung nhìn (`frustumCulled`). Lọc từng bản (như trang thử) chỉ cần khi nhân nhiều bản của cùng một GLB.
+- Chưa có giao diện chỉnh ngưỡng (YAGNI); gọi `window.tinymap.world.setGlbDetailPx(n)` trong DevTools để thử.
+
+Đo trên GPU thật (RTX 3050, 1500×900), cùng góc nhìn, cùng cảnh Sông Khoai (8 GLB):
+
+| Khoảng cách camera | Ngưỡng 0 (không ẩn): mesh GLB / draw call / tam giác | Ngưỡng 4 px | Ngưỡng 8 px |
+|---|---|---|---|
+| 5.769 m (toàn cảnh) | 341 / 459 / 659k | 90 / 237 / 561k | 40 / 199 / 541k |
+| 2.019 m | 341 / 124 / 312k | 187 / 110 / 282k | 133 / 102 / 277k |
+| 692 m | 341 / 68 / 187k | 209 / 68 / 187k | 160 / 68 / 187k |
+
+Draw call toàn cảnh giảm 48% (459 → 237). Thời gian mỗi khung ở GPU này đã thấp (3–6 ms) nên chênh lệch nằm trong nhiễu đo; lợi ích chủ yếu cho máy yếu và khi tăng số công trình GLB. Tam giác giảm ít (15%) vì phần lớn tam giác nằm ở các khối lớn, không bị ẩn. Hình ảnh: chỉ khác ở vài hàng cây và thiết bị nhỏ khi nhìn xa.

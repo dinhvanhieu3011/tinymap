@@ -6,12 +6,17 @@ const GROUND = /^(ground|lake_water$)/; // nền riêng của GLB ('ground', 'gr
 const LIFT_TO = 0.08;              // m: mặt nước hồ chìm nâng lên sát mặt đất tinymap
 export const GLB_LIFT = 0.15;      // m: nâng cả công trình, tránh chập chờn mặt đường/sân với mảng cỏ của lô
 
+// dải cỡ chi tiết (bán kính, m): mesh khác dải không gộp chung, để chi tiết nhỏ (cây, đèn, thiết bị) ẩn riêng được (glb-lod.js)
+const SIZE_BANDS = [1.5, 4, 12, 40, Infinity];
+const band = r => SIZE_BANDS.findIndex(b => r < b);
+
 const sig = g => Object.keys(g.attributes).sort().map(k => { const a = g.attributes[k]; return `${k}:${a.array.constructor.name}:${a.itemSize}:${a.normalized}`; }).join('|') + (g.index ? '|idx' : '');
 
 /**
- * Gỡ nền riêng của GLB, nâng hồ chìm lên mặt đất, đo footprint, gộp mesh theo vật liệu.
+ * Gỡ nền riêng của GLB, nâng hồ chìm lên mặt đất, đo footprint, gộp mesh theo (vật liệu, dải cỡ chi tiết).
  * scene: gltf.scene (bị sửa tại chỗ). Trả { root, w, d, cx, cz }: root là nhóm mesh đã gộp (hình đã nướng ma trận),
- * w, d, cx, cz là kích thước và tâm footprint theo trục x, z của GLB.
+ * w, d, cx, cz là kích thước và tâm footprint theo trục x, z của GLB. Mỗi mesh trong root mang userData.partR: bán kính lớn nhất của
+ * các chi tiết đã gộp vào mesh (m, theo cỡ GLB gốc), dùng cho glb-lod.js.
  */
 export function prepareGlb(scene) {
   const drop = [];
@@ -41,15 +46,19 @@ export function prepareGlb(scene) {
   root.name = 'GLB';
   scene.traverse(o => {
     if (!o.isMesh) return;
-    if (Array.isArray(o.material)) { root.add(new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material)); return; }
-    const k = o.material.uuid + '#' + sig(o.geometry);
-    (groups.get(k) || groups.set(k, []).get(k)).push(o);
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    g.computeBoundingSphere();
+    const r = g.boundingSphere.radius;
+    if (Array.isArray(o.material)) { const m = new THREE.Mesh(g, o.material); m.userData.partR = r; root.add(m); return; }
+    const k = o.material.uuid + '#' + sig(g) + '#' + band(r);
+    (groups.get(k) || groups.set(k, { material: o.material, geos: [], partR: 0 }).get(k)).geos.push(g);
+    groups.get(k).partR = Math.max(groups.get(k).partR, r);
   });
-  for (const list of groups.values()) {
-    const geos = list.map(m => m.geometry.clone().applyMatrix4(m.matrixWorld));
+  for (const { material, geos, partR } of groups.values()) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-    if (merged) root.add(new THREE.Mesh(merged, list[0].material));
-    else geos.forEach((g, i) => root.add(new THREE.Mesh(g, list[i].material)));   // không gộp được: giữ rời
+    const add = (g, m = material) => { const mesh = new THREE.Mesh(g, m); mesh.userData.partR = partR; root.add(mesh); };
+    if (merged) add(merged);
+    else geos.forEach(g => add(g));   // không gộp được: giữ rời
   }
   return { root, w: size.x, d: size.z, cx: c.x, cz: c.z };
 }

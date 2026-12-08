@@ -42,6 +42,18 @@ step('8 lô dựng bằng GLB, lô khác không có');
   const { browser, page, errors } = await open();
   const lots = await glbLots(page);
   assert.deepEqual([...lots].sort(), [...LOTS].sort(), 'tập lô dựng bằng GLB');
+  step('LOD chi tiết nhỏ: xa ẩn bớt mesh, gần hiện nhiều hơn, ngưỡng 0 hiện hết, xuất GLB không ẩn');
+  const lod = await page.evaluate(() => {
+    const w = window.tinymap.world, t = w.controls.target.clone(), d0 = w.camera.position.clone().sub(t);
+    const at = (f, px) => { w.setGlbDetailPx(px); w.camera.position.copy(t).addScaledVector(d0, f); w.controls.update(); w._updateGlbLod(); return w.glbLod.filter(i => i.mesh.visible).length; };
+    const out = { total: w.glbLod.length, far: at(1, 4), near: at(0.04, 4), off: at(1, 0) };
+    w.setGlbDetailPx(4); w.camera.position.copy(t).addScaledVector(d0, 1); w.controls.update(); w._updateGlbLod();
+    return out;
+  });
+  console.log('  LOD:', JSON.stringify(lod));
+  assert.ok(lod.total > 8, 'mesh GLB tách theo cỡ');
+  assert.ok(lod.far < lod.near, `xa (${lod.far}) phải ít mesh hơn gần (${lod.near})`);
+  assert.equal(lod.off, lod.total, 'ngưỡng 0 hiện hết');
   const info = await page.evaluate(() => {
     const w = window.tinymap.world; let meshes = 0, tris = 0;
     w.glbRoot.traverse(o => { if (o.isMesh) { meshes++; tris += o.geometry.index.count / 3; } });
