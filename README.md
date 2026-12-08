@@ -391,9 +391,9 @@ Thay `<tmp>` bằng thư mục tạm trên máy dev, `<ngày>` bằng ngày depl
    (cần ≥ 2 × cỡ thư mục; `node_modules` mới ~415 MB), rồi chép NGUYÊN thư mục, **kể cả `node_modules`**:
    `cp -a /opt/saban-songkhoai /opt/saban-songkhoai.bak-<ngày>`. Không làm được bước này thì dừng.
 5. **VPS — cài**: giải nén đè vào `/opt/saban-songkhoai`, `cd /opt/saban-songkhoai && npm ci --omit=dev` (Node ≥ 20.9; cảnh báo
-   `EBADENGINE` là bình thường). Máy chủ đang chạy đã nạp sẵn các module nó import (`@gltf-transform/*`, `meshoptimizer` cho tối ưu GLB tải lên) nên vẫn phục vụ
-   trang/API đọc trong lúc `node_modules` bị thay; gói chỉ nạp muộn (vd. `sharp` khi xử lý ảnh) có thể lỗi trong vài chục giây đó
-   — nginx chỉ cho GET nên không ai tải GLB lên qua mạng. Nếu `npm ci` hỏng
+   `EBADENGINE` là bình thường). Máy chủ đang chạy đã nạp sẵn lúc khởi động mọi module nó import (`@gltf-transform/*`, `meshoptimizer`, `sharp` 0.35 kéo theo)
+   nên thường vẫn phục vụ trang/API đọc trong lúc `node_modules` bị thay (chưa kiểm trên VPS); nginx chỉ cho GET nên không ai
+   tải GLB lên trong lúc đó. Nếu `npm ci` hỏng
    (`sharp@0.32`/`better-sqlite3`, mạng/libvips): dừng, đừng sửa tay `node_modules`, **khôi phục bản cũ** (bước 11), rồi xem mục
    "Phụ thuộc validator".
 6. **Dựng lần đầu tay** (thấy lỗi ngay, ~15–20 s): `node --max-old-space-size=1024 dist/tiles-worker.mjs --du-an songkhoai --data
