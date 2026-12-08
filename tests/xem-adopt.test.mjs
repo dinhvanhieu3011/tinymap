@@ -217,3 +217,57 @@ test('makeMats: mỗi tên một vật liệu; cau là đường hai mặt; tên
   assert.equal(m.cau.customProgramCacheKey(), roadMaterial().customProgramCacheKey());
   assert.equal(m.duong.side, THREE.FrontSide);
 });
+
+// ---- D3: đường nội bộ lô (lớp mat-phang, vật liệu `duong-noi-bo`, y 0,03) cần polygonOffset như trang sửa ----
+/** Mesh như buildSurveyedLotRoads của trang sửa (src/saban/duong-noi-bo-mesh.js:46) + tên vật liệu bộ dựng (layer-sources.mjs). */
+function noiBoMesh(x0) {
+  const g = new THREE.PlaneGeometry(40, 6).rotateX(-Math.PI / 2).translate(x0, 0.03, 0);
+  const m = new THREE.MeshStandardMaterial({ color: '#606264', roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.name = 'duong-noi-bo';
+  const mesh = new THREE.Mesh(g, m);
+  mesh.name = 'Đường nội bộ';
+  return mesh;
+}
+
+test('(D3) duong-noi-bo: glTF mất polygonOffset → adoptMesh gán vật liệu dùng chung có polygonOffset −2/−2, giữ màu/nhám như trang sửa', async () => {
+  const a = await parse((await writeGlb([noiBoMesh(0)])).buf);
+  const b = await parse((await writeGlb([noiBoMesh(100)])).buf);
+  const ma = meshes(a).find(m => m.material.name === 'duong-noi-bo'), mb = meshes(b).find(m => m.material.name === 'duong-noi-bo');
+  assert.ok(ma && mb, 'có mesh vật liệu duong-noi-bo');
+  assert.equal(ma.material.polygonOffset, false, 'glTF không mang polygonOffset (nguyên nhân D3)');
+  const loadedA = ma.material, loadedB = mb.material;
+  const mats = makeMats();
+  adoptMesh(ma, mats);
+  adoptMesh(mb, mats);
+  const m = ma.material;
+  assert.notEqual(m, loadedA, 'không sửa tại chỗ vật liệu của tile (tile dỡ ra sẽ huỷ nó)');
+  assert.equal(mb.material, m, 'cùng MỘT vật liệu cho mọi tile');
+  assert.equal(mats['duong-noi-bo'], m);
+  assert.equal(m.name, 'duong-noi-bo');
+  assert.equal(m.polygonOffset, true);
+  assert.equal(m.polygonOffsetFactor, -2);
+  assert.equal(m.polygonOffsetUnits, -2);
+  assert.equal(m.depthWrite, true);
+  assert.equal(m.transparent, false);
+  assert.equal(m.color.getHexString(), loadedA.color.getHexString(), 'màu của glTF');
+  assert.equal(m.color.getHexString(), '606264');
+  assert.equal(m.roughness, 0.95);
+  assert.equal(m.metalness, 0);
+  assert.equal(m.vertexColors, loadedA.vertexColors);
+  assert.equal(ma.castShadow, false, 'mặt phẳng không đổ bóng');
+  assert.equal(ma.receiveShadow, true);
+  // không đụng vật liệu tile gốc (thư viện huỷ chúng khi dỡ tile)
+  assert.equal(loadedA.polygonOffset, false);
+  assert.equal(loadedB.polygonOffset, false);
+  // lặp lại: không đổi
+  adoptMesh(ma, mats);
+  assert.equal(ma.material, m);
+  assert.equal(Object.keys(mats).filter(k => k === 'duong-noi-bo').length, 1);
+  // tên lạ vẫn để nguyên; tên khác của mat-phang (nen) không bị gán offset
+  const nen = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  nen.name = 'nen';
+  const nm = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), nen);
+  adoptMesh(nm, mats);
+  assert.equal(nm.material, nen);
+  assert.equal(nen.polygonOffset, false);
+});

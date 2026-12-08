@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { U, buildingMaterial, roadMaterial, waterMaterial, flatMaterial, lampMaterial, vehicleMaterial } from '../scene/materials.js';
 
 /** Tên vật liệu (bộ dựng tile) được thay bằng bản vá shader. */
-export const ADOPTED = Object.freeze(['nha', 'duong', 'cau', 'nuoc', 'mang-xanh', 'den', 'xe']);
+export const ADOPTED = Object.freeze(['nha', 'duong', 'cau', 'nuoc', 'mang-xanh', 'den', 'xe', 'duong-noi-bo']);
 /** Mặt phẳng: nhận bóng, không đổ bóng (như composeStatic: đường, nước, nền, mảng xanh). */
 const FLAT = new Set(['duong', 'nuoc', 'mang-xanh', 'nen', 'lo', 'duong-noi-bo']);
 const RENAME = { _ainfo: 'aInfo', _aroad: 'aRoad' };
@@ -22,9 +22,16 @@ export function makeMats() {
   const cau = roadMaterial();
   cau.name = 'cau';
   cau.side = THREE.DoubleSide; // như composeStatic: hông/mặt dưới cầu
+  // đường nội bộ lô (lớp mat-phang, y 0,03, nền Sơ đồ): trang sửa dùng MeshStandard thường có polygonOffset −2/−2
+  // (src/saban/duong-noi-bo-mesh.js:46) để thắng mảng xanh (−1, y 0,012–0,024). glTF không mang polygonOffset → thiếu nó đường bị
+  // mảng xanh vẽ đè (D3, task 14). Màu lấy từ vật liệu glTF lần đầu gặp (bộ dựng ghi đúng NOI_BO_COLOR); không import
+  // duong-noi-bo-mesh.js để khỏi kéo landuse.js/shpjs vào gói trang xem.
+  const noiBo = new THREE.MeshStandardMaterial({ color: '#606264', roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  noiBo.name = 'duong-noi-bo';
+  noiBo.userData.colorFromTile = true;
   return {
     nha: buildingMaterial(), duong: roadMaterial(), cau, nuoc: waterMaterial(),
-    'mang-xanh': flatMaterial('green'), den: lampMaterial(), xe: vehicleMaterial(),
+    'mang-xanh': flatMaterial('green'), den: lampMaterial(), xe: vehicleMaterial(), 'duong-noi-bo': noiBo,
   };
 }
 
@@ -68,6 +75,12 @@ export function adoptMesh(mesh, mats) {
   const name = Array.isArray(mesh.material) ? null : mesh.material?.name ?? '';
   const shared = name != null && Object.hasOwn(mats, name) ? mats[name] : null;
   if (shared) {
+    if (shared.userData.colorFromTile && mesh.material !== shared) {
+      // màu/màu đỉnh theo tile đầu tiên (mọi tile cùng một màu của bộ dựng); vật liệu glTF của tile để thư viện tự huỷ khi dỡ
+      shared.color.copy(mesh.material.color);
+      if (shared.vertexColors !== !!mesh.material.vertexColors) { shared.vertexColors = !!mesh.material.vertexColors; shared.needsUpdate = true; }
+      shared.userData.colorFromTile = false;
+    }
     if (name === 'den' && !g.getAttribute('aLamp')) g.setAttribute('aLamp', lampAttribute(g));
     mesh.material = shared;
   } else {
