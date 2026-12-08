@@ -43,45 +43,50 @@ const ALL = ['duong-nuoc', 'nha', 'cay-den', 'cong-trinh', 'mat-phang', 'lo', 't
  * Ngưỡng theo dự án × cảnh × nền, trên số đo trong mặt nạ cảnh. Hai phép so mỗi cảnh:
  *   - đầy đủ (pct, mean): ảnh như người xem thấy;
  *   - KHÔNG CÂY (pctNoTree, meanNoTree): ẩn mọi mesh vật liệu 'cay' ở cả hai trang rồi vẽ lại cùng khung — phép kiểm hình học chặt.
- * Lý do tách: cây đúng VỊ TRÍ nhưng khác BIẾN THỂ (dáng tán, màu, hoa) giữa hai trang — buildTrees lấy hạt giống hashChunk(key ô) ^
- * seed; trang sửa dùng key ô chunkify ("i,j"), bộ dựng tile dùng id nút tile ("0-1-2…") → mọi cây đổi hình (xem báo cáo, mục "Lỗi").
- * Ngưỡng = số đo (tests/out/xem-so-ket-qua.json, 2026-12-08, SwiftShader, tất định 0 điểm lệch giữa hai lần) × 1,5 làm tròn lên,
- * tối thiểu 0,3 % / 0,3 cho phép không cây. Đo được → ngưỡng → nguyên nhân phần lệch còn lại:
- *  mau/toan-canh/ve-tinh  6,58 %/2,59 → 10/4    | không cây 0,01/0,01 → 0,3/0,3  cây khác biến thể; xe đỗ/pin (cay-den) cùng chỗ
- *  mau/trung/ve-tinh      4,46/1,77  → 7/3      | 0/0 → 0,3/0,3                   như trên
- *  mau/gan/ve-tinh       11,34/5,05  → 17/8     | 0,04/0,02 → 0,3/0,3             cận cảnh: cây chiếm nhiều điểm; nhà/đường/rào khớp tới điểm ảnh
- *  mau/toan-canh/so-do    8,94/4,40  → 14/7     | 0,29/0,16 → 0,5/0,3             + sọc z-fighting mảng xanh ↔ nền (mảng xanh 0,012–0,024 m)
- *  mau/trung/so-do       10,75/8,48  → 17/13    | 3,66/5,05 → 6/8                 + THIẾU hông khối nền phía Bắc/Nam ở trang xem
- *                                                                                  (LỖI D2, clip.mjs:126 loại sớm theo hộp — ngưỡng BAO lỗi đã biết;
- *                                                                                  sửa xong hạ về 0,5/0,3)
- *  mau/gan/so-do         12,36/6,94  → 19/11    | 0,25/0,15 → 0,4/0,3             + sọc z-fighting mảng xanh mép nhà
- * Sông Khoai (--that; dữ liệu v3 ngày 2026-12-08). Cận cảnh (gan, gan-cong-trinh) CHẶT, không nới theo lỗi: ở nền Sơ đồ hai cảnh
- * này hiện VƯỢT ngưỡng vì lỗi D3 (đường nội bộ bị mảng xanh che) và D4 (mảng phẳng chồng nhau đổi thứ tự vẽ) → `--that` thoát 1
- * cho tới khi sửa (báo cáo task 14).
- *  songkhoai/toan-canh/ve-tinh   4,98/3,57 → 8/6    | 4,41/3,37 → 7/6      hộp thô cong-trinh (thiết kế tầng thô) + cây
- *  songkhoai/trung/ve-tinh       6,32/2,75 → 10/5   | 0,18/0,26 → 0,3/0,4  cây
- *  songkhoai/gan/ve-tinh        13,81/5,25 → 21/8   | 0,05/0,08 → 0,3/0,3  cây; nhà/đất khớp
- *  songkhoai/gan-cong-trinh/ve-tinh 4,03/1,87 → 7/3 | 0,01/0,10 → 0,3/0,3  cây của bộ dựng; GLB khớp
- *  songkhoai/toan-canh/so-do    18,67/8,61 → 28/13  | 15,61/7,50 → 24/12   hộp thô + D3 + D4 (toàn cảnh: chấp nhận, ghi rõ)
- *  songkhoai/trung/so-do        13,84/8,15 → 21/13  | 9,59/6,28 → 15/10    D3 + D4 (tầm trung: bao lỗi đã biết; sửa xong hạ)
- *  songkhoai/gan/so-do          20,76/9,91 → 21/8   | 15,40/6,09 → 0,5/0,5 CHẶT — hỏng do D4
- *  songkhoai/gan-cong-trinh/so-do 8,33/6,08 → 7/3   | 4,58/4,29 → 0,5/0,5  CHẶT — hỏng do D3
+ * Lý do tách: trước bản sửa D1 (task 14 fix) cây khác BIẾN THỂ giữa hai trang (hạt giống theo key ô tile thay vì ô chunkify của
+ * trang sửa) — nay bộ dựng chạy lại đúng chunkify + composeChunk của trang sửa nên cây khớp; giữ phép "không cây" làm kiểm hình học.
+ * Ngưỡng = số đo (tests/out/xem-so-ket-qua.json, 2026-12-08 sau sửa D1/D2/D4, SwiftShader, tất định 0 điểm lệch giữa hai lần) × 1,5
+ * làm tròn lên 0,1, tối thiểu 0,3. Đo được (đầy đủ | không cây) → ngưỡng → nguyên nhân phần lệch còn lại:
+ *  mau/toan-canh/ve-tinh  0/0,09     → 0,3/0,3  | 0/0 → 0,3/0,3                  khớp
+ *  mau/trung/ve-tinh      0/0,06     → 0,3/0,3  | 0/0 → 0,3/0,3                  khớp
+ *  mau/gan/ve-tinh        0,02/0,15  → 0,3/0,3  | 0,03/0,02 → 0,3/0,3            khớp (vài điểm mép cạnh)
+ *  mau/toan-canh/so-do    0,13/0,17  → 0,3/0,3  | 0,13/0,07 → 0,3/0,3            mảng xanh chồng nhau: trang sửa sọc z-fighting giữa
+ *                                                                                  hai mức, trang xem (đã phân hoạch, flattenOverlaps) liền màu
+ *  mau/trung/so-do        0,27/0,23  → 0,5/0,4  | 0,30/0,17 → 0,5/0,3            như trên (thảm cỏ quanh nhà CN-02, CN-03); hông khối nền
+ *                                                                                  Bắc/Nam đã có ở trang xem (D2 sửa)
+ *  mau/gan/so-do          0,01/0,15  → 0,3/0,3  | 0,01/0,01 → 0,3/0,3            khớp
+ * Sông Khoai (--that; dữ liệu v5 ngày 2026-12-08):
+ *  songkhoai/toan-canh/ve-tinh    4,45/3,41 → 6,7/5,2  | 4,40/3,36 → 6,6/5,1  hộp thô cong-trinh (thiết kế tầng thô)
+ *  songkhoai/trung/ve-tinh        0,17/0,45 → 0,3/0,7  | 0,18/0,25 → 0,3/0,4  khớp
+ *  songkhoai/gan/ve-tinh          0,05/0,60 → 0,3/0,9  | 0,05/0,08 → 0,3/0,3  khớp
+ *  songkhoai/gan-cong-trinh/ve-tinh 0,01/0,23 → 0,3/0,4 | 0,01/0,09 → 0,3/0,3 khớp
+ *  songkhoai/toan-canh/so-do     16,37/7,83 → 24,6/11,8 | 15,73/7,56 → 23,6/11,4  hộp thô + D3 + z-fighting mảng xanh ở xa của
+ *                                                                                  trang sửa (toàn cảnh: chấp nhận, ghi rõ)
+ *  songkhoai/trung/so-do          6,46/5,21 → 9,7/7,9  | 6,98/5,46 → 10,5/8,2 BAO LỖI ĐÃ BIẾT: D3 (đường nội bộ trong lô không hiện ở
+ *                                                                                  trang xem — viewer, task riêng) + một dải xanh ở mép Nam
+ *                                                                                  CN-XL-06: trang sửa để mức thấp nhất (0,012) thắng mức 0,015
+ *                                                                                  do z-fighting ở 730 m, trang xem vẽ đúng ý đồ (mức cao ở trên).
+ *                                                                                  Sửa D3 xong hạ lại.
+ *  songkhoai/gan/so-do            0,03/0,70 → 0,3/1,1  | 0,03/0,09 → 0,3/0,3  CHẶT — khớp (D4 đã sửa)
+ *  songkhoai/gan-cong-trinh/so-do 4,02/3,91 → 0,5/1,1  | 4,49/4,24 → 0,5/0,5  CHẶT, KHÔNG nới: hiện VƯỢT vì D3 (đường nội bộ quanh
+ *                                                                                  Amata CC-01 thiếu ở trang xem — viewer không có polygonOffset
+ *                                                                                  cho vật liệu duong-noi-bo) → `--that` thoát 1 tới khi sửa D3
  */
 const THRESHOLDS = {
-  'mau/toan-canh/ve-tinh': { pct: 10, mean: 4, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây khác biến thể (hạt giống theo key ô)' },
-  'mau/trung/ve-tinh': { pct: 7, mean: 3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây khác biến thể' },
-  'mau/gan/ve-tinh': { pct: 17, mean: 8, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cận cảnh: cây khác biến thể; hình học khớp' },
-  'mau/toan-canh/so-do': { pct: 14, mean: 7, pctNoTree: 0.5, meanNoTree: 0.3, vi: 'cây + z-fighting mảng xanh' },
-  'mau/trung/so-do': { pct: 17, mean: 13, pctNoTree: 6, meanNoTree: 8, vi: 'cây + thiếu hông khối nền ở trang xem (lỗi clipToRing)' },
-  'mau/gan/so-do': { pct: 19, mean: 11, pctNoTree: 0.4, meanNoTree: 0.3, vi: 'cây + z-fighting mảng xanh' },
-  'songkhoai/toan-canh/ve-tinh': { pct: 8, mean: 6, pctNoTree: 7, meanNoTree: 6, vi: 'hộp thô cong-trinh + cây' },
-  'songkhoai/trung/ve-tinh': { pct: 10, mean: 5, pctNoTree: 0.3, meanNoTree: 0.4, vi: 'cây' },
-  'songkhoai/gan/ve-tinh': { pct: 21, mean: 8, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây; hình học khớp' },
-  'songkhoai/gan-cong-trinh/ve-tinh': { pct: 7, mean: 3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây; GLB khớp' },
-  'songkhoai/toan-canh/so-do': { pct: 28, mean: 13, pctNoTree: 24, meanNoTree: 12, vi: 'hộp thô + lỗi D3, D4 (toàn cảnh)' },
-  'songkhoai/trung/so-do': { pct: 21, mean: 13, pctNoTree: 15, meanNoTree: 10, vi: 'cây + lỗi D3, D4 (bao lỗi đã biết)' },
-  'songkhoai/gan/so-do': { pct: 21, mean: 8, pctNoTree: 0.5, meanNoTree: 0.5, vi: 'CHẶT — vượt là lỗi D4 (mảng phẳng chồng nhau)' },
-  'songkhoai/gan-cong-trinh/so-do': { pct: 7, mean: 3, pctNoTree: 0.5, meanNoTree: 0.5, vi: 'CHẶT — vượt là lỗi D3 (đường nội bộ bị che)' },
+  'mau/toan-canh/ve-tinh': { pct: 0.3, mean: 0.3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'khớp' },
+  'mau/trung/ve-tinh': { pct: 0.3, mean: 0.3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'khớp' },
+  'mau/gan/ve-tinh': { pct: 0.3, mean: 0.3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'khớp' },
+  'mau/toan-canh/so-do': { pct: 0.3, mean: 0.3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'z-fighting mảng xanh chồng nhau ở trang sửa' },
+  'mau/trung/so-do': { pct: 0.5, mean: 0.4, pctNoTree: 0.5, meanNoTree: 0.3, vi: 'z-fighting mảng xanh chồng nhau ở trang sửa' },
+  'mau/gan/so-do': { pct: 0.3, mean: 0.3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'khớp' },
+  'songkhoai/toan-canh/ve-tinh': { pct: 6.7, mean: 5.2, pctNoTree: 6.6, meanNoTree: 5.1, vi: 'hộp thô cong-trinh' },
+  'songkhoai/trung/ve-tinh': { pct: 0.3, mean: 0.7, pctNoTree: 0.3, meanNoTree: 0.4, vi: 'khớp' },
+  'songkhoai/gan/ve-tinh': { pct: 0.3, mean: 0.9, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'khớp' },
+  'songkhoai/gan-cong-trinh/ve-tinh': { pct: 0.3, mean: 0.4, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'khớp; GLB khớp' },
+  'songkhoai/toan-canh/so-do': { pct: 24.6, mean: 11.8, pctNoTree: 23.6, meanNoTree: 11.4, vi: 'hộp thô + lỗi D3 + z-fighting mảng xanh ở trang sửa (toàn cảnh)' },
+  'songkhoai/trung/so-do': { pct: 9.7, mean: 7.9, pctNoTree: 10.5, meanNoTree: 8.2, vi: 'bao lỗi đã biết D3 (viewer) + z-fighting mảng xanh ở trang sửa' },
+  'songkhoai/gan/so-do': { pct: 0.3, mean: 1.1, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'CHẶT — khớp' },
+  'songkhoai/gan-cong-trinh/so-do': { pct: 0.5, mean: 1.1, pctNoTree: 0.5, meanNoTree: 0.5, vi: 'CHẶT — vượt là lỗi D3 (đường nội bộ bị che, viewer)' },
 };
 /** Hai lần chạy fixture (cùng trang, cùng camera): % điểm > TOL tối đa giữa lần 1 và lần 2 của cùng một trang. */
 const NOISE_MAX_PCT = 0.05;
