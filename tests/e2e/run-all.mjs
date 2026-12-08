@@ -12,6 +12,7 @@ const SCRIPTS = [
   ['saban-dat.mjs'],
   ['saban-ban-xem.mjs'],
   ['xem.mjs'],
+  ['xem-so-anh.mjs'], // chỉ fixture; phần Sông Khoai cần cờ --that (chạy tay)
   ['placement-smoke.mjs'],
   ['library-smoke.mjs'],
   ['card-smoke.mjs'],
