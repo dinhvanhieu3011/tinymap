@@ -16,6 +16,7 @@ const DISCRETE = { aRoad: [3], bIndex: [0] };
 
 const JITTER = [[0, 0], [1.3e-4, 0.7e-4], [-0.9e-4, 1.7e-4], [2.1e-4, -1.9e-4]];
 const VERTICAL_AREA = 1e-9; // m² (×2) — tam giác chiếu bằng (hông khối nền): không cắt được bằng đa giác
+const VERTICAL_TOL = 0.01;  // m — tam giác đứng cách biên vành ≤ 1 cm vẫn giữ (sai số Float32 của đỉnh nằm đúng trên vành)
 
 /** Bỏ điểm khép trùng điểm đầu, ép CCW. */
 function openCCW(ring) {
@@ -123,11 +124,13 @@ export function clipToRing(geometry, ring, { inset = CLIP_INSET, triangulate = T
     const area2 = cross(P[0], P[1], P[2]);
     const tx0 = Math.min(P[0][0], P[1][0], P[2][0]), tx1 = Math.max(P[0][0], P[1][0], P[2][0]);
     const ty0 = Math.min(P[0][1], P[1][1], P[2][1]), ty1 = Math.max(P[0][1], P[1][1], P[2][1]);
-    if (tx1 < bx0 || tx0 > bx1 || ty1 < by0 || ty0 > by1) continue;
+    // nới hộp loại sớm VERTICAL_TOL: hông khối nền trên cạnh vành song song trục, đỉnh Float32 lệch vài µm ra ngoài hộp Float64,
+    // phải tới được nhánh tam giác đứng dưới đây (cùng dung sai) thay vì bị bỏ ở đây
+    if (tx1 < bx0 - VERTICAL_TOL || tx0 > bx1 + VERTICAL_TOL || ty1 < by0 - VERTICAL_TOL || ty0 > by1 + VERTICAL_TOL) continue;
 
     if (Math.abs(area2) < VERTICAL_AREA) {
       const c = [(P[0][0] + P[1][0] + P[2][0]) / 3, (P[0][1] + P[1][1] + P[2][1]) / 3];
-      if (!pointInRing(c[0], c[1], outer) && nearestOnRing(c, outer).d > 0.01) continue;
+      if (!pointInRing(c[0], c[1], outer) && nearestOnRing(c, outer).d > VERTICAL_TOL) continue;
       const kp = names.indexOf('position');
       ids.forEach((v, j) => {
         copyVertex(v);

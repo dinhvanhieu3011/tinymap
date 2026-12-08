@@ -119,6 +119,25 @@ test('clipToRing: tam giác đứng (hông khối nền trên đúng ring) giữ
   assert.deepEqual([c.getY(0), c.getY(1), c.getY(2)], [-14, -14, 0]);
 });
 
+test('clipToRing: hông khối nền trên vành chữ nhật song song trục, toạ độ không biểu diễn đúng bằng Float32 → giữ đủ 4 hông', () => {
+  // y = ±246,1 ghi Float32 thành ±246,10000610 (lệch 6 µm RA NGOÀI vành Float64): phép loại sớm theo hộp bao từng bỏ hông Bắc/Nam
+  for (const Y of [246.1, 246]) {
+    const ring = [[-236, -Y], [392, -Y], [392, Y], [-236, Y]];
+    const kept = [0, 1, 2, 3].map(i => {
+      const a = ring[i], b = ring[(i + 1) % 4], g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([a[0], -14, -a[1], b[0], -14, -b[1], b[0], 0, -b[1]], 3));
+      const c = clipToRing(g, ring).getAttribute('position');
+      for (let k = 0; k < c.count; k++) assert.ok(outside(c.getX(k), -c.getZ(k), ring) <= 1e-6, `Y=${Y} hông ${i} đỉnh ${k} ngoài vành`);
+      return c.count / 3;
+    });
+    assert.deepEqual(kept, [1, 1, 1, 1], `Y=${Y}: số tam giác hông giữ lại theo cạnh`);
+  }
+  // hông thật sự ngoài vành (cách 2 cm) vẫn bị bỏ
+  const ring = [[0, 0], [100, 0], [100, 100], [0, 100]], g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, -14, 0.02, 100, -14, 0.02, 100, 0, 0.02], 3));
+  assert.equal(clipToRing(g, ring).getAttribute('position').count, 0);
+});
+
 test('(p) clipToRing: tam giác hoá phần giao hỏng → bỏ phần đó, đếm userData.triFailed; cắt hỏng đếm clipFailed', () => {
   const g = flat([[50, -40], [260, -40], [260, 170], [50, 170]]); // 2 tam giác vắt qua biên L
   const ok = clipToRing(g, L_RING);
