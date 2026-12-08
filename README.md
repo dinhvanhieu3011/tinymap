@@ -240,7 +240,8 @@ Máy chủ sa bàn dựng mỗi dự án thành **3D Tiles 1.1** (nội dung GLB
 3DTilesRendererJS…) đọc được. Thiết kế: `docs/superpowers/specs/2026-12-07-may-chu-3d-tiles-design.md`; số đo nghiệm thu:
 `docs/superpowers/specs/2026-12-07-may-chu-3d-tiles-ket-qua-do.md`.
 
-**Địa chỉ** (chỉ GET/HEAD; CORS `*`; mọi lỗi quyền và "không có" trả cùng một **404**):
+**Địa chỉ** (đọc bằng GET/HEAD; `OPTIONS /3d/…` trả 204 cho preflight CORS; CORS `*`; mọi lỗi quyền và "không có" trả cùng
+một **404**). Sau nginx `limit_except GET` của VPS thì OPTIONS bị chặn — xem bước nginx ở runbook:
 
 | URL | Trả về |
 |---|---|
@@ -338,31 +339,36 @@ tự dựng lại. Thiếu `caoDo` → `geoidN 0, sanNen 0` (tile nằm trên m�
 **Hệ tọa độ và giới hạn đã biết**:
 
 - Hình glTF là tọa độ cảnh (x Đông, y lên, z = −Bắc) quanh `goc`; viewer xoay y-up → z-up thành ENU, `root.transform` = ENU→ECEF
-  tại (`goc`, h). Hộp `boundingVolume` theo ENU z-up. Đây là mặt phẳng tiếp tuyến: sai số ngang ≈ 0,04 m ở 1 km, **≈ 0,4 m ở
-  3 km**, ≈ 1,07 m ở 5 km; dọc ≈ d²/2R (tile cao hơn mặt ellipsoid 0,9 m ở 3,4 km). Sông Khoai: góc xa nhất 3,39 km → ngang 0,38 m.
-  Dự án rộng hơn ~4,5 km quanh `goc` sẽ vượt 1 m.
+  tại (`goc`, h). Hộp `boundingVolume` theo ENU z-up. Đây là mặt phẳng tiếp tuyến: sai số ngang tăng theo bình phương khoảng cách
+  tới `goc`, ≈ 0,034 m/km² — 0,044 m ở 1,12 km, **0,39 m ở 3,35 km**, 1,07 m ở 5,59 km (số đo của test georef), tức **vượt 1 m từ
+  khoảng 5,4 km**; dọc ≈ d²/2R (tile cao hơn mặt ellipsoid 0,9 m ở 3,4 km). Sông Khoai: góc xa nhất 3,39 km → ngang đo được 0,38 m.
 - Với globe ellipsoid mặc định (không địa hình) tile Sông Khoai nằm **thấp hơn mặt globe 25 m** (geoid thấp hơn ellipsoid): hệ
   ngoài bật kiểm sâu với mặt đất (`depthTestAgainstTerrain` của Cesium) sẽ không thấy tile. Đúng thiết kế; đúng chỗ khi có địa
   hình thật + `sanNen` thật.
 - **`EXT_mesh_gpu_instancing`** (bắt buộc ở lớp `cay-den`): viewer không hỗ trợ sẽ **mất cây, đèn, xe đỗ, pin mặt trời** (`meta.json`
-  ghi cảnh báo `EXT_mesh_gpu_instancing`). CesiumJS ≥ 1.104 và 3DTilesRendererJS (với plugin) có hỗ trợ.
+  ghi cảnh báo `EXT_mesh_gpu_instancing`). CesiumJS ≥ 1.97 và 3DTilesRendererJS (với plugin) có hỗ trợ.
 - Validator báo ~110 cảnh báo "tangent space" ở `cong-trinh` (mô hình thư viện có normal map, không có TANGENT) — không chặn.
 - Tệp `.tmp-*` sót (tiến trình dựng bị giết) được lần dựng sau tự xóa.
 - **Lệnh dựng báo `đang dựng` mãi**: khóa `data/tiles/<id>/.khoa` mồ côi (pid trong khóa đã bị tiến trình khác dùng lại). Khóa
   quá 2 giờ tự bị cướp; muốn gỡ ngay: chắc chắn không có `tiles-worker`/`worker.mjs` nào đang chạy rồi xóa `data/tiles/<id>/.khoa`.
 - pm2 restart giữa lúc dựng: worker cũ có thể chạy nốt song song với worker mới của máy chủ mới — khóa chặn hai lần dựng cùng dự án.
 - Danh mục `/3d/<duAn>/` 404 trước lần công bố đầu (và khi không có quyền); trang sửa dùng `/api/du-an/<id>/ban-xem` thay thế.
+- **Máy dev**: sau `npm run build` có `dist/tiles-worker.mjs`, máy chủ chạy với `SABAN_TILES=1` dùng bản bó đó — sửa
+  `server/tiles/*` (hay `src/` mà bộ dựng dùng) **không có tác dụng** với dựng tự động cho tới lần build sau (lệnh
+  `npm run tiles:build` thì luôn chạy mã nguồn).
 
 **Node**: máy chủ + bộ dựng chạy được trên **Node ≥ 20.9** (đã chạy toàn bộ test 3D Tiles + bộ dựng đã bó trên Node 20.20.2; mốc
 20.9 do `sharp` 0.35 đòi). `package.json` vẫn ghi `engines.node >=22` → `npm ci` trên Node 20 in cảnh báo `EBADENGINE` (không chặn
 vì `engine-strict` tắt). `@cesium/*` (kéo theo validator) đòi Node ≥ 22.17 trong `engines` nhưng chỉ cảnh báo; validator chạy được
-trên Node 20.20.2.
+trên Node 20.20.2. Lưu ý: **Node 20 đã hết hỗ trợ (end-of-life) ngày 30/04/2026** — nên lên kế hoạch nâng Node của VPS; mã chỉ
+cần ≥ 20.9.
 
 **Phụ thuộc validator**: `3d-tiles-validator` nằm trong `dependencies` (bộ dựng không công bố khi chưa kiểm). Nó kéo
 `3d-tiles-tools`, `cesium`, `better-sqlite3` và **`sharp` 0.32 lồng nhau** (tải libvips riêng lúc cài) bên cạnh `sharp` 0.35 của
 dự án. `npm ci --omit=dev` sạch (máy dev, npm 11.19, có mạng): ~34 s, `node_modules` **415 MB** (bỏ validator chỉ còn ~65 MB). npm
 11 báo "install scripts not yet covered by allowScripts" cho `sharp@0.32.6`/`better-sqlite3` nhưng các tệp nhị phân vẫn có (gói
-dựng sẵn). Thiếu gói validator (cài hỏng / bị bỏ) → **đóng khi lỗi**: lần dựng không công bố gì, `nhat-ky-dung.jsonl` và
+dựng sẵn). **Cài sạch mới chỉ thử trên Windows**; trên Linux (VPS) `sharp` 0.32 tải libvips qua mạng lúc cài — đường này
+**chưa thử**, VPS cần ra được Internet (GitHub/npm) khi `npm ci`. Thiếu gói validator (cài hỏng / bị bỏ) → **đóng khi lỗi**: lần dựng không công bố gì, `nhat-ky-dung.jsonl` và
 `trang-thai.json` ghi `kiểm tile: validator hỏng (… Cannot find module '3d-tiles-validator' …)`, bản đang công bố giữ nguyên (có
 test `tests/tiles-bundle.test.mjs`). Khuyến nghị: giữ trong `dependencies`; nếu VPS không cài được thì dựng ở máy khác rồi chép
 `data/tiles/<id>/` lên (không chuyển sang `optionalDependencies`: khi đó cài thiếu sẽ im lặng và bản xem ngừng cập nhật).
@@ -370,7 +376,9 @@ test `tests/tiles-bundle.test.mjs`). Khuyến nghị: giữ trong `dependencies`
 ### Runbook triển khai lên VPS (CHƯA CHẠY — cần người dùng xác nhận trước khi chạm máy chủ)
 
 Máy `ebill-admin` (dùng chung, không đụng app khác), app `/opt/saban-songkhoai`, pm2 `saban-songkhoai`, nginx chỉ cho GET.
-Thay `<tmp>` bằng thư mục tạm trên máy dev.
+pm2 **phải** chạy dạng chuỗi lệnh `pm2 start "node server/index.mjs" --cwd /opt/saban-songkhoai` (không bao giờ
+`pm2 start server/index.mjs` — máy chủ không mở cổng, nginx trả 502). Env hiện có: `PORT=8090 SABAN_ALLOWED_HOSTS=sabanso.tetdy.top`.
+Thay `<tmp>` bằng thư mục tạm trên máy dev, `<ngày>` bằng ngày deploy (vd. `2026-12-08`).
 
 1. **Máy dev — chuẩn bị dữ liệu**: `npm run saban:seed-khao-sat` (tạo `data/du-an/songkhoai/khao-sat.json`); kiểm
    `data/du-an/songkhoai/du-an.json` có khối `caoDo`; tạo `data/3d-quyen.json` (mẫu ở trên; khóa sinh bằng lệnh `crypto`, gửi khóa
@@ -378,34 +386,73 @@ Thay `<tmp>` bằng thư mục tạm trên máy dev.
 2. **Build**: `node build.mjs --out <tmp>/app/dist` — kiểm có `dist/tiles-worker.mjs` và `dist/tiles-kiem.mjs` cạnh 4 trang HTML.
 3. **Đóng gói** `<tmp>/app/`: `dist/`, `server/`, `package.json`, `package-lock.json`, `data/du-an/songkhoai/*.json` (gồm
    `khao-sat.json`; bỏ `*.bak`), `data/mo-hinh/` phẳng (bỏ `goc/`), `data/3d-quyen.json`. **Không** gói `src/`, `data/tiles/`.
-4. **VPS**: giải nén đè vào `/opt/saban-songkhoai`, `cd /opt/saban-songkhoai && npm ci --omit=dev` (Node 20 ≥ 20.9; cảnh báo
-   `EBADENGINE` là bình thường). Nếu `npm ci` hỏng ở `sharp@0.32`/`better-sqlite3` (mạng/libvips): dừng, xem mục "Phụ thuộc
-   validator", đừng sửa tay `node_modules`.
-5. **Dựng lần đầu tay** (thấy lỗi ngay, ~15–20 s): `node dist/tiles-worker.mjs --du-an songkhoai --data data` → dòng
-   `songkhoai: v1 — …`. Lỗi → đọc `data/tiles/songkhoai/nhat-ky-dung.jsonl`.
-6. **Bật dựng tự động**: xóa tiến trình pm2 cũ rồi tạo lại với env mới (pm2 giữ env cũ khi `restart`):
-   `pm2 delete saban-songkhoai`, rồi `PORT=8090 SABAN_ALLOWED_HOSTS=sabanso.tetdy.top SABAN_TILES=1 pm2 start "node
-   server/index.mjs" --name saban-songkhoai --cwd /opt/saban-songkhoai`, `pm2 save`. Log phải có `Dựng tile tự động: bật`.
-7. **nginx — không ghi khóa vào log truy cập** (trong `server { … }` của `sabanso`, sau đó `nginx -t && systemctl reload nginx`):
+4. **VPS — sao lưu trước khi đè** (gói giải nén đè `server/`, `dist/`, `data/du-an/songkhoai/*.json`, `data/mo-hinh/thu-vien.json`,
+   `data/3d-quyen.json`; `npm ci` xóa rồi cài lại `node_modules`): kiểm chỗ trống `du -sh /opt/saban-songkhoai` và `df -h /opt`
+   (cần ≥ 2 × cỡ thư mục; `node_modules` mới ~415 MB), rồi chép NGUYÊN thư mục, **kể cả `node_modules`**:
+   `cp -a /opt/saban-songkhoai /opt/saban-songkhoai.bak-<ngày>`. Không làm được bước này thì dừng.
+5. **VPS — cài**: giải nén đè vào `/opt/saban-songkhoai`, `cd /opt/saban-songkhoai && npm ci --omit=dev` (Node ≥ 20.9; cảnh báo
+   `EBADENGINE` là bình thường). Máy chủ đang chạy đã nạp sẵn các module nó import (`@gltf-transform/*`, `meshoptimizer` cho tối ưu GLB tải lên) nên vẫn phục vụ
+   trang/API đọc trong lúc `node_modules` bị thay; gói chỉ nạp muộn (vd. `sharp` khi xử lý ảnh) có thể lỗi trong vài chục giây đó
+   — nginx chỉ cho GET nên không ai tải GLB lên qua mạng. Nếu `npm ci` hỏng
+   (`sharp@0.32`/`better-sqlite3`, mạng/libvips): dừng, đừng sửa tay `node_modules`, **khôi phục bản cũ** (bước 11), rồi xem mục
+   "Phụ thuộc validator".
+6. **Dựng lần đầu tay** (thấy lỗi ngay, ~15–20 s): `node --max-old-space-size=1024 dist/tiles-worker.mjs --du-an songkhoai --data
+   data` → dòng `songkhoai: v1 — …`. Chạy tay không có `nice` và trần thời gian của bộ dựng tự động (một lần thì không sao; thêm
+   `nice -n 10` ở đầu nếu muốn). Lỗi → đọc `data/tiles/songkhoai/nhat-ky-dung.jsonl`.
+7. **nginx — TRƯỚC khi khởi động lại pm2** (bước 8 làm nginx trả 502 vài giây, và mỗi 502 ghi dòng yêu cầu — có thể chứa khóa —
+   vào `error.log` ở mức `error`). Mọi đoạn dưới đây **chưa thử trên nginx 1.24 của VPS**: chạy `nginx -t` trước mỗi lần
+   `systemctl reload nginx`, xem vài dòng log sau khi nạp lại.
+
+   a. **Log truy cập không chứa khóa** — đặt `map` + `log_format` ở mức `http { }` (vd. `/etc/nginx/conf.d/saban-log.conf`), và trong
+   `server { }` của `sabanso` **THAY** (không thêm) mọi dòng `access_log` sẵn có bằng dòng dưới — còn sót một `access_log …`
+   (hoặc dòng `access_log` ở mức `http { }` mà server kế thừa khi nó không có dòng nào) thì khóa vẫn bị ghi:
 
    ```nginx
-   # đặt ở mức http { } (vd. /etc/nginx/conf.d/saban-log.conf): bỏ query, che khóa trong đường dẫn
    map $request_uri $saban_uri_an {
        ~^/3d/k/[^/]+(?<rest>/.*)?$  /3d/k/<an>$rest;
        ~^(?<p>[^?]*)\?              $p?<an>;
        default                      $request_uri;
    }
    log_format saban_an '$remote_addr - [$time_local] "$request_method $saban_uri_an" $status $body_bytes_sent "$http_user_agent"';
-   # trong server { } của sabanso:
+   # trong server { } của sabanso — thay MỌI access_log cũ của server này:
    access_log /var/log/nginx/sabanso.access.log saban_an;
    ```
 
-   Đoạn `map` trên chưa thử trên nginx 1.24 của VPS — chạy `nginx -t` và xem vài dòng log sau khi nạp lại.
-   (Cách đơn giản hơn: `location /3d/k/ { access_log off; proxy_pass http://127.0.0.1:8090; }` và
-   `location = /xem.html { access_log off; proxy_pass …; }` — mất log của các trang đó.) Không thêm `limit_except` khác: `/3d/` chỉ
-   cần GET/HEAD/OPTIONS — `OPTIONS` hiện bị `limit_except GET` chặn (trình duyệt không gửi preflight cho GET đơn giản nên không
-   ảnh hưởng hệ ngoài thông thường).
-8. **Kiểm từ ngoài**:
+   Cách đơn giản hơn: `access_log off;` trong `location /3d/k/ { … }` và `location = /xem.html { … }` (mất log của các trang đó).
+
+   b. **`error_log` không định dạng lại được** — nginx luôn ghi `request: "GET /3d/k/<khóa>/… HTTP/1.1"` (và `?khoa=…`) cho lỗi
+   upstream (502 khi máy chủ Node khởi động lại, hết giờ…). Cách duy nhất: hạ mức ghi của server `sabanso` xuống `crit` (lỗi upstream
+   là mức `error` nên không bị ghi; mất luôn chẩn đoán 502 của server này):
+
+   ```nginx
+   # trong server { } của sabanso (đọc trước: grep -n error_log /etc/nginx/sites-available/sabanso — ghi lại dòng cũ để trả về)
+   error_log /var/log/nginx/sabanso.error.log crit;
+   ```
+
+   Nếu không muốn để `crit` thường trực: đặt dòng trên **trước bước 8**, `nginx -t && systemctl reload nginx`, làm bước 8–9, rồi
+   trả dòng `error_log` cũ và nạp lại. Không đặt thì **một 502 trong bước 8 SẼ ghi khóa** của ai đang mở trang xem có khóa lúc đó.
+
+   c. **CORS preflight**: `limit_except GET { deny all; }` (cho phép GET và HEAD) cũng chặn `OPTIONS`, nên hệ ngoài gửi preflight
+   (header tùy biến, vd. một số viewer gửi `Range`/`If-None-Match` theo kiểu cần preflight) nhận 403 ở nginx. Nếu cần:
+
+   ```nginx
+   location /3d/ {
+       limit_except GET OPTIONS { deny all; }
+       proxy_pass http://127.0.0.1:8090;
+       # giữ các proxy_set_header … giống location / hiện có
+   }
+   ```
+
+   d. **Dọn log sau deploy** (làm hết sức, không bảo đảm): kiểm còn dòng chứa khóa không —
+   `grep -c '/3d/k/\|khoa=' /var/log/nginx/error.log /var/log/nginx/sabanso.*.log` (và các tệp đã xoay vòng `*.log.1`, `*.gz` bằng
+   `zgrep -c`). **Chỉ khi cần** (có dòng chứa khóa thật): sao một bản để đối chiếu nếu cần rồi xóa đúng các dòng đó, vd.
+   `sed -i '/\/3d\/k\/\|khoa=/d' /var/log/nginx/error.log` rồi `systemctl reload nginx`. **Khóa nào đã từng vào log thì coi như lộ:
+   đổi khóa** (sinh khóa mới, thay trong `data/3d-quyen.json`, gửi lại cho đơn vị).
+8. **Bật dựng tự động**: xóa tiến trình pm2 cũ rồi tạo lại với env mới (pm2 giữ env cũ khi `restart`):
+   `pm2 delete saban-songkhoai`, rồi `PORT=8090 SABAN_ALLOWED_HOSTS=sabanso.tetdy.top SABAN_TILES=1 pm2 start "node
+   server/index.mjs" --name saban-songkhoai --cwd /opt/saban-songkhoai`, `pm2 save`. Log (`pm2 logs saban-songkhoai`) phải có
+   `Dựng tile tự động: bật`.
+9. **Kiểm từ ngoài**:
 
    ```bash
    curl -sI https://sabanso.tetdy.top/3d/songkhoai/ | head -1                         # 200 (404 nếu chưa công bố / không công khai)
@@ -413,20 +460,42 @@ Thay `<tmp>` bằng thư mục tạm trên máy dev.
    curl -sI https://sabanso.tetdy.top/3d/songkhoai/tat-ca/tileset.json | grep -i -E '^(HTTP|cache-control|access-control)'
    curl -sI https://sabanso.tetdy.top/3d/k/khong-phai-khoa-that-xxxxxxxxxxxxxxxxxxxxxxx/songkhoai/ | head -1   # 404
    curl -s  https://sabanso.tetdy.top/api/du-an/songkhoai/ban-xem                    # { rev, …, chuaCoBan:false }
+   curl -sI https://sabanso.tetdy.top/saban.html?du-an=songkhoai | head -1            # 200: trang sửa vẫn chạy
    ```
 
-   Rồi mở `https://sabanso.tetdy.top/xem.html?du-an=songkhoai`.
-9. **Quay lui**: tắt dựng tự động = tạo lại tiến trình pm2 **không** có `SABAN_TILES=1` (bước 6); gỡ bản xem = xóa
-   `data/tiles/songkhoai/` (hoặc xóa `songkhoai` khỏi `congKhai` trong `3d-quyen.json`, có hiệu lực ngay). Trang sửa không phụ thuộc
-   tile (chỉ dòng trạng thái báo "chưa có bản").
+   Rồi mở `https://sabanso.tetdy.top/xem.html?du-an=songkhoai`. Sau đó làm bước 7d.
+10. **Quay lui một phần** (giữ bản app mới): tắt dựng tự động = tạo lại tiến trình pm2 như bước 8 nhưng **không** có
+    `SABAN_TILES=1`; gỡ bản xem = xóa `songkhoai` khỏi `congKhai` trong `data/3d-quyen.json` (có hiệu lực ngay) hoặc xóa
+    `data/tiles/songkhoai/`. Trang sửa không phụ thuộc tile (chỉ dòng trạng thái báo "chưa có bản").
+11. **Khôi phục bản trước** (`npm ci` hỏng, máy chủ mới không lên, …) từ bản sao bước 4:
 
-Danh sách lệnh chép-dán (chưa chạy — cần người dùng xác nhận; chạy từ gốc repo trên máy dev, rồi trên VPS):
+    ```bash
+    pm2 delete saban-songkhoai
+    mv /opt/saban-songkhoai /opt/saban-songkhoai.hong-<ngày>          # giữ lại để xem lỗi; xóa sau
+    cp -a /opt/saban-songkhoai.bak-<ngày> /opt/saban-songkhoai
+    PORT=8090 SABAN_ALLOWED_HOSTS=sabanso.tetdy.top pm2 start "node server/index.mjs" --name saban-songkhoai --cwd /opt/saban-songkhoai
+    pm2 save
+    curl -sI https://sabanso.tetdy.top/saban.html?du-an=songkhoai | head -1            # 200
+    ```
+
+    Env giống hệt bản trước (không có `SABAN_TILES`). Dữ liệu sửa trên trang trong khoảng giữa bước 5 và lúc khôi phục nằm ở
+    `/opt/saban-songkhoai.hong-<ngày>/data/du-an/` — chép tay `cong-trinh.json`/`nhat-ky.jsonl` về nếu cần. Nếu đã đổi nginx ở
+    bước 7, trả cấu hình cũ (hoặc giữ — các đoạn đó không phụ thuộc phiên bản app).
+
+Danh sách lệnh (chưa chạy — cần người dùng xác nhận). Khối **máy dev**: lưu thành tệp (vd. `<tmp>/dong-goi.sh`) rồi chạy
+`bash <tmp>/dong-goi.sh` từ gốc repo — có `set -euo pipefail` nên dừng ở lỗi đầu tiên (đừng dán thẳng vào terminal: `exit` sẽ đóng
+terminal). Khối **VPS**: gõ từng dòng, đọc kết quả rồi mới sang dòng sau; nginx (bước 7) làm tay:
 
 ```bash
 # máy dev
+set -euo pipefail
 npm run saban:seed-khao-sat
+test -f data/3d-quyen.json || { echo "THIẾU data/3d-quyen.json — tạo theo mẫu trong README trước"; exit 1; }
+node -e "const d=require('./data/du-an/songkhoai/du-an.json'); if(!d.caoDo||!Number.isFinite(d.caoDo.geoidN)||!Number.isFinite(d.caoDo.sanNen)){console.error('THIẾU khối caoDo { geoidN, sanNen, nguon } trong data/du-an/songkhoai/du-an.json');process.exit(1)}"
+test -f data/du-an/songkhoai/khao-sat.json || { echo "THIẾU khao-sat.json"; exit 1; }
 rm -rf /tmp/saban-deploy && mkdir -p /tmp/saban-deploy/app/data/du-an/songkhoai /tmp/saban-deploy/app/data/mo-hinh
 node build.mjs --out /tmp/saban-deploy/app/dist
+test -f /tmp/saban-deploy/app/dist/tiles-worker.mjs && test -f /tmp/saban-deploy/app/dist/tiles-kiem.mjs
 cp -r server package.json package-lock.json /tmp/saban-deploy/app/
 cp data/du-an/songkhoai/*.json /tmp/saban-deploy/app/data/du-an/songkhoai/
 find data/mo-hinh -maxdepth 1 -type f -exec cp {} /tmp/saban-deploy/app/data/mo-hinh/ \;
@@ -434,12 +503,16 @@ cp data/3d-quyen.json /tmp/saban-deploy/app/data/
 tar -C /tmp/saban-deploy/app -czf /tmp/saban-deploy/saban-songkhoai.tgz .
 scp /tmp/saban-deploy/saban-songkhoai.tgz ebill-admin:/tmp/
 
-# VPS (ssh ebill-admin)
-cd /opt/saban-songkhoai && tar -xzf /tmp/saban-songkhoai.tgz && npm ci --omit=dev
-node dist/tiles-worker.mjs --du-an songkhoai --data data
+# VPS (ssh ebill-admin) — <ngày> thay bằng ngày deploy
+du -sh /opt/saban-songkhoai; df -h /opt
+cp -a /opt/saban-songkhoai /opt/saban-songkhoai.bak-<ngày>
+cd /opt/saban-songkhoai && tar -xzf /tmp/saban-songkhoai.tgz && npm ci --omit=dev      # hỏng → bước 11
+node --max-old-space-size=1024 dist/tiles-worker.mjs --du-an songkhoai --data data
+# bước 7 (nginx) làm tay ở đây, TRƯỚC khi đổi pm2
 pm2 delete saban-songkhoai
 PORT=8090 SABAN_ALLOWED_HOSTS=sabanso.tetdy.top SABAN_TILES=1 pm2 start "node server/index.mjs" --name saban-songkhoai --cwd /opt/saban-songkhoai
 pm2 save
+# bước 9 (curl) rồi bước 7d (kiểm log)
 ```
 
 ## Sa bàn số KCN Sông Khoai (bản demo trong app OSM)

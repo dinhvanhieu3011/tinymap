@@ -24,7 +24,7 @@ Spec: `2026-12-07-may-chu-3d-tiles-design.md` §7. Dữ liệu: Sông Khoai th�
 
 `node server/tiles/kiem.mjs data/tiles/songkhoai/v3` (cùng bộ kiểm mà bộ dựng dùng trước khi công bố):
 
-- **0 lỗi** trên cả 8 `tileset.json` (`duong-nuoc`, `nha`, `cay-den`, `cong-trinh`, `mat-phang`, `lo`, `tat-ca` — `tat-ca` chỉ kiểm
+- **0 lỗi** trên cả 7 `tileset.json` (`duong-nuoc`, `nha`, `cay-den`, `cong-trinh`, `mat-phang`, `lo`, `tat-ca` — `tat-ca` chỉ kiểm
   phần JSON vì các con là tileset ngoài đã kiểm riêng).
 - **110 cảnh báo**, tất cả `CONTENT_VALIDATION_WARNING` ở lớp `cong-trinh`: *"Material requires a tangent space but the mesh
   primitive does not provide it"* (mô hình GLB của thư viện có normal map nhưng không có TANGENT — viewer tự sinh). Không ảnh hưởng
