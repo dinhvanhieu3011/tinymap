@@ -354,6 +354,36 @@ test('hình phẳng trong GLB giữ đúng các mức cao độ của nguồn (P
   for (const [name, ys] of want) assert.deepEqual([...got.get(name)].sort((a, b) => a - b), [...ys].sort((a, b) => a - b), `${name}: mức y`);
 });
 
+test('mảng xanh trong tile không còn tam giác chồng nhau (khác mức hoặc khác màu): ảnh không phụ thuộc thứ tự vẽ', async () => {
+  const { res } = await mau();
+  const x = await io();
+  const tris = [];
+  for (const f of (await fs.readdir(res.layers['mat-phang'].dir)).filter(f => f.endsWith('.glb'))) {
+    const doc = await x.read(path.join(res.layers['mat-phang'].dir, f));
+    for (const node of doc.getRoot().listNodes()) {
+      const m = node.getMesh();
+      if (m?.getName() !== 'Mảng xanh') continue;
+      const W = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+      const pr = m.listPrimitives()[0], pos = pr.getAttribute('POSITION'), ix = pr.getIndices(), v = [0, 0, 0];
+      const n = ix ? ix.getCount() : pos.getCount();
+      for (let k = 0; k < n; k += 3) {
+        const P = [0, 1, 2].map(j => { pos.getElement(ix ? ix.getScalar(k + j) : k + j, v); const q = new THREE.Vector3(...v).applyMatrix4(W); return [q.x, -q.z, q.y]; });
+        tris.push(P);
+      }
+    }
+  }
+  assert.ok(tris.length >= 10);
+  const { default: polygonClipping } = await import('polygon-clipping');
+  const area = mp => mp.reduce((s, poly) => s + poly.reduce((s2, r, ri) => { let A = 0; for (let i = 0; i < r.length - 1; i++) A += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return s2 + (ri ? -1 : 1) * Math.abs(A / 2); }, 0), 0);
+  let overlap = 0, worst = 0;
+  for (let i = 0; i < tris.length; i++) for (let j = i + 1; j < tris.length; j++) {
+    const a = tris[i].map(p => [p[0], p[1]]), b = tris[j].map(p => [p[0], p[1]]);
+    const A = area(polygonClipping.intersection([[...a, a[0]]], [[...b, b[0]]]));
+    if (A > 0.01) { overlap++; worst = Math.max(worst, A); }
+  }
+  assert.equal(overlap, 0, `${overlap} cặp tam giác mảng xanh chồng nhau (lớn nhất ${worst.toFixed(1)} m²)`);
+});
+
 test('(d) canh không khaoSat → không có đường nội bộ, không lỗi; (e) không nước → duong-nuoc vẫn dựng, không mesh nước', async () => {
   const { res } = await mau();
   for (const f of (await fs.readdir(res.layers['mat-phang'].dir)).filter(f => f.endsWith('.glb'))) {

@@ -183,3 +183,83 @@ export function clipToRing(geometry, ring, { inset = CLIP_INSET, triangulate = T
   g.userData.triFailed = triFailed;
   return g;
 }
+
+/**
+ * Lớp phẳng chồng nhau trong MỘT mesh (mảng xanh: cỏ 0,012 dưới sân 0,015…, buildGreens xếp theo mức rồi gộp) → phân hoạch phẳng
+ * không chồng: mỗi tam giác trừ đi phần bị tam giác SAU nó phủ. Trang sửa vẽ cả mesh một lệnh, các mức cách vài mm nằm dưới độ
+ * phân giải chiều sâu khi nhìn xa (24 bit, ~5 cm ở 900 m) → bằng nhau, LEQUAL để tam giác sau thắng. Tile mất thứ tự đó (meshopt
+ * reorder đảo tam giác, mảng bị chia nhiều ô, trang xem sắp theo khoảng cách) → bộ dựng bỏ phần bị che để thứ tự vẽ không còn quan
+ * trọng; ảnh = ảnh trang sửa. Tam giác sau cùng mức y và cùng thuộc tính (màu…) bị bỏ qua (vẽ ra như nhau).
+ * Chỉ tam giác ngang (cả ba đỉnh cùng y); thuộc tính đỉnh mới nội suy theo tam giác gốc như clipToRing. Hình vào không đổi.
+ * → BufferGeometry mới không index; `userData.flattenFailed` = số tam giác polygon-clipping không trừ được (giữ nguyên tam giác).
+ */
+export function flattenOverlaps(geometry, { cell = 50 } = {}) {
+  const src = geometry.index ? geometry.toNonIndexed() : geometry;
+  const pos = src.getAttribute('position');
+  const names = Object.keys(src.attributes);
+  const attrs = names.map(n => src.getAttribute(n));
+  const get = ['getX', 'getY', 'getZ', 'getW'];
+  const n = pos.count / 3;
+  const T = [];
+  for (let t = 0; t < n; t++) {
+    const P = [0, 1, 2].map(k => [pos.getX(3 * t + k), -pos.getZ(3 * t + k)]);
+    const y = pos.getY(3 * t);
+    const sig = attrs.map((a, k) => (names[k] === 'position' ? '' : Array.from({ length: a.itemSize }, (_, c) => a[get[c]](3 * t)).join())).join('|');
+    T.push({ P, y, sig, area2: cross(P[0], P[1], P[2]), x0: Math.min(P[0][0], P[1][0], P[2][0]), x1: Math.max(P[0][0], P[1][0], P[2][0]), y0: Math.min(P[0][1], P[1][1], P[2][1]), y1: Math.max(P[0][1], P[1][1], P[2][1]) });
+  }
+  const grid = new Map();
+  const cells = (a, f) => { for (let i = Math.floor(a.x0 / cell); i <= Math.floor(a.x1 / cell); i++) for (let j = Math.floor(a.y0 / cell); j <= Math.floor(a.y1 / cell); j++) f(i + ',' + j); };
+  T.forEach((a, t) => cells(a, k => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(t); }));
+  const out = names.map(() => []);
+  let failed = 0;
+  const copy = t => attrs.forEach((a, k) => { for (let v = 3 * t; v < 3 * t + 3; v++) for (let c = 0; c < a.itemSize; c++) out[k].push(a[get[c]](v)); });
+  const lerp = (p, t) => {
+    const a = T[t], P = a.P, ids = [3 * t, 3 * t + 1, 3 * t + 2];
+    const w = [cross(p, P[1], P[2]) / a.area2, cross(P[0], p, P[2]) / a.area2, cross(P[0], P[1], p) / a.area2];
+    attrs.forEach((at, k) => {
+      for (let c = 0; c < at.itemSize; c++) {
+        if (names[k] === 'position') { out[k].push(c === 0 ? p[0] : c === 1 ? a.y : -p[1]); continue; }
+        out[k].push(w[0] * at[get[c]](ids[0]) + w[1] * at[get[c]](ids[1]) + w[2] * at[get[c]](ids[2]));
+      }
+    });
+  };
+  for (let t = 0; t < n; t++) {
+    const a = T[t];
+    const flat = pos.getY(3 * t + 1) === a.y && pos.getY(3 * t + 2) === a.y;
+    const over = new Set();
+    if (flat && Math.abs(a.area2) >= VERTICAL_AREA) cells(a, k => {
+      for (const u of grid.get(k)) {
+        if (u <= t || over.has(u)) continue;
+        const b = T[u];
+        if (b.x0 >= a.x1 || b.x1 <= a.x0 || b.y0 >= a.y1 || b.y1 <= a.y0) continue;
+        if (b.y === a.y && b.sig === a.sig) continue;
+        if (Math.abs(b.area2) < VERTICAL_AREA) continue;
+        over.add(u);
+      }
+    });
+    if (!over.size) { copy(t); continue; }
+    const ring = P => [[...P, P[0]]];
+    let mp;
+    try { mp = polygonClipping.difference(ring(a.P), ...[...over].sort((x, y) => x - y).map(u => ring(T[u].P))); } catch { mp = null; }
+    if (!mp) { failed++; copy(t); continue; }
+    for (const poly of mp) {
+      const rings = poly.map(r => r.slice(0, -1));
+      if (!rings[0] || rings[0].length < 3) continue;
+      const v2 = p => new THREE.Vector2(p[0], p[1]);
+      let tris;
+      try { tris = THREE.ShapeUtils.triangulateShape(rings[0].map(v2), rings.slice(1).map(r => r.map(v2))); } catch { tris = null; }
+      if (!tris) { failed++; continue; }
+      const all = rings.flat();
+      for (const tri of tris) {
+        let [p, q, r] = tri.map(i => all[i]);
+        if (!p || !q || !r) continue;
+        if (Math.sign(cross(p, q, r)) !== Math.sign(a.area2)) [q, r] = [r, q];
+        for (const v of [p, q, r]) lerp(v, t);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  attrs.forEach((a, k) => g.setAttribute(names[k], new THREE.Float32BufferAttribute(out[k], a.itemSize)));
+  g.userData.flattenFailed = failed;
+  return g;
+}

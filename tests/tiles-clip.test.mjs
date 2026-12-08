@@ -157,3 +157,43 @@ test('(p) clipToRing: tam giác hoá phần giao hỏng → bỏ phần đó, đ
   assert.equal(inside.userData.triFailed, 0);
   assert.ok(Math.abs(areaXY(inside) - 1600) < 1e-6);
 });
+
+test('flattenOverlaps: tam giác sau phủ tam giác trước → phần bị phủ bị bỏ, không còn chồng; diện tích = hợp; màu/y giữ', async () => {
+  const { flattenOverlaps } = await import('../server/tiles/clip.mjs');
+  // cỏ 100×100 ở y 0,012 (màu A), sân 40×40 ở giữa y 0,015 (màu B) vẽ SAU; một mảng cùng y cùng màu chồng cỏ (giữ nguyên)
+  const quad = (x0, y0, x1, y1, y, rgb) => {
+    const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y0], [x1, y1], [x0, y1]], pos = [], col = [];
+    for (const [x, yN] of P) { pos.push(x, y, -yN); col.push(...rgb); }
+    return { pos, col };
+  };
+  const parts = [quad(0, 0, 100, 100, 0.012, [0.3, 0.6, 0.2]), quad(30, 30, 70, 70, 0.015, [0.6, 0.57, 0.52]), quad(80, 80, 120, 120, 0.012, [0.3, 0.6, 0.2])];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(parts.flatMap(p => p.pos), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(parts.flatMap(p => p.col), 3));
+  const before = g.getAttribute('position').array.slice();
+  const f = flattenOverlaps(g);
+  assert.deepEqual(g.getAttribute('position').array, before, 'hình vào không bị sửa');
+  assert.equal(f.userData.flattenFailed, 0);
+  const p = f.getAttribute('position'), c = f.getAttribute('color');
+  // diện tích theo mức: cỏ 100² − 40² (+ mảng cùng màu chồng giữ nguyên 40²), sân 40²
+  const byY = new Map();
+  for (let i = 0; i < p.count; i += 3) {
+    const a = ((p.getX(i + 1) - p.getX(i)) * (-p.getZ(i + 2) + p.getZ(i)) - (-p.getZ(i + 1) + p.getZ(i)) * (p.getX(i + 2) - p.getX(i))) / 2;
+    assert.ok(a > 0, 'giữ chiều quay (mặt hướng lên)');
+    const y = Math.fround(p.getY(i));
+    assert.ok(p.getY(i + 1) === p.getY(i) && p.getY(i + 2) === p.getY(i), 'tam giác ngang');
+    byY.set(y, (byY.get(y) || 0) + a);
+    const want = y === Math.fround(0.015) ? [0.6, 0.57, 0.52] : [0.3, 0.6, 0.2];
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(c.getX(i + k) - want[0]) < 1e-6 && Math.abs(c.getY(i + k) - want[1]) < 1e-6, 'màu đúng lớp');
+  }
+  assert.ok(Math.abs(byY.get(Math.fround(0.012)) - (10000 - 1600 + 1600)) < 1e-3, `cỏ ${byY.get(Math.fround(0.012))}`);
+  assert.ok(Math.abs(byY.get(Math.fround(0.015)) - 1600) < 1e-3, `sân ${byY.get(Math.fround(0.015))}`);
+  // không điểm nào của cỏ còn nằm dưới sân: trọng tâm mọi tam giác cỏ ngoài [30,70]²
+  for (let i = 0; i < p.count; i += 3) if (Math.fround(p.getY(i)) === Math.fround(0.012)) {
+    const cx = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, cy = -(p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+    assert.ok(!(cx > 30 && cx < 70 && cy > 30 && cy < 70), `tam giác cỏ dưới sân tại ${cx},${cy}`);
+  }
+  // có index, không chồng → giữ nguyên diện tích
+  const pl = flattenOverlaps(new THREE.PlaneGeometry(10, 10, 2, 2).rotateX(-Math.PI / 2));
+  assert.equal(pl.getAttribute('position').count, 8 * 3);
+});

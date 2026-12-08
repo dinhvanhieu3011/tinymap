@@ -16,7 +16,7 @@ import { composeStatic, composeChunk, chunkify, makeChunkMaterials } from '../..
 import { buildSurveyedLotRoads } from '../../src/saban/duong-noi-bo-mesh.js';
 import { lotToLocal } from '../../src/saban/lots.js';
 import { pointInRing } from '../../src/geo.js';
-import { clipToRing } from './clip.mjs';
+import { clipToRing, flattenOverlaps } from './clip.mjs';
 
 /** Mục của composeStatic → lớp (null = bỏ: lớp phủ MeshBasic của trang sửa). Tên lạ → lỗi (compose.js đổi thì phải sửa ở đây). */
 export const STATIC_LAYER = {
@@ -32,6 +32,8 @@ export const CHUNK_LAYER = {
 };
 /** Hình phẳng: cắt theo areaRing. */
 export const FLAT = new Set(['Nền', 'Mảng xanh', 'Mặt nước', 'Đường', 'Đường nội bộ']);
+/** Hình phẳng có lớp chồng nhau trong một mesh: bỏ phần bị tam giác sau phủ trước khi chia tile (clip.mjs flattenOverlaps). */
+export const FLATTEN = new Set(['Mảng xanh']);
 
 /** Mặt lô: cao hơn mảng xanh/đường (≤ 0,1 m), dưới viền lô trang sửa (0,22). Màu khi loại đất không có trong mauLoaiDat. */
 export const LO_Y = 0.15;
@@ -68,7 +70,8 @@ const ringAnchor = ring => (x, y) => pointInRing(x, y, ring);
 /** Hình phẳng/tam giác → nguồn 'whole': mỗi tam giác một đơn vị (neo = trọng tâm). */
 function triSource(mesh, ring, inRing) {
   const clip = FLAT.has(mesh.name);
-  const g0 = mesh.geometry;
+  // mảng xanh: nhiều lớp chồng trong một mesh, thứ tự vẽ quyết định lớp nào hiện — tile không giữ được thứ tự đó (flattenOverlaps)
+  const g0 = FLATTEN.has(mesh.name) ? flattenOverlaps(mesh.geometry) : mesh.geometry;
   const g = clip ? clipToRing(g0, ring) : g0.index ? g0.toNonIndexed() : g0;
   const pos = g.getAttribute('position');
   const units = [];
