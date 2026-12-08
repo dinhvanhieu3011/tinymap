@@ -6,7 +6,7 @@
 import { DEMO_COLOR, DEMO_GROUND, BUILT_EDGE, empty } from './kit.js';
 import { pointInPolygon } from '../../geo.js';
 import { placeholder } from './placeholder.js';
-import { factory } from './factory.js';
+import { factory, GRASS } from './factory.js';
 import { cayxanh } from './cayxanh.js';
 import { dichvu } from './dichvu.js';
 import { xlnt } from './xlnt.js';
@@ -48,7 +48,9 @@ export function buildLot(lot, ctx) {
   const fn = MODELS[lot.kind] || placeholder;
   let out;
   // lô có đối tượng vẽ tay từ ảnh (traced): dựng đúng theo đó, mẫu chỉ dùng khi không có
-  try { out = { ...empty(), ...(traced(lot) || fn(lot, ctx)) }; } catch (e) { console.warn('Mẫu lỗi', lot.kind, lot.key, e); out = empty(); }
+  // lô có mô hình GLB: công trình do GLB dựng (world.addGlbModels), ở đây chỉ còn nền cỏ lô và viền đã xây
+  if (lot.glb) out = { ...empty(), greens: [{ kind: 'lawn', color: GRASS, rings: [lot.ring] }] };
+  else try { out = { ...empty(), ...(traced(lot) || fn(lot, ctx)) }; } catch (e) { console.warn('Mẫu lỗi', lot.kind, lot.key, e); out = empty(); }
   for (const b of out.buildings) b.lot ??= lot.key;
   if (lot.state === 'demo') return applyDemo(out);
   out.greens.push(...builtEdge(lot));

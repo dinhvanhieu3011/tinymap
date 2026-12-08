@@ -35,9 +35,10 @@ export function defaultKind(key) {
  * table:    songkhoai-lo.json { [mã lô]: { state, kind?, spec?, evidence?, density?, params?, note? } }
  * toXY:     (lon, lat) => [x, y] mét cục bộ
  * roofs:    khối mái ảnh theo lô { [mã lô]: [ring lon/lat] } (tuỳ chọn, gợi ý vị trí nhà xưởng đã xây)
+ * glbReady: Set tên file GLB đã tải được; lô có row.glb thuộc tập này thì mang lot.glb { file, at?, yaw? }, khác thì lot.glb = null
  * @returns mỗi mảnh đa giác của lô một phần tử (lô nhiều mảnh ⇒ nhiều phần tử cùng key)
  */
-export function sabanLots({ features, table = {}, toXY, roofs = {} }) {
+export function sabanLots({ features, table = {}, toXY, roofs = {}, glbReady = null }) {
   const out = [];
   for (const f of features) {
     const key = String(f.properties?.kyhieu ?? '').trim();
@@ -57,6 +58,10 @@ export function sabanLots({ features, table = {}, toXY, roofs = {} }) {
         params: { ...base, density: row.density || 'thua', landuse: f.properties?.phanloai || '', ...(row.params || {}),
           ...(row.params?.pumpLL && { pumpXY: toXY(...row.params.pumpLL) }) }, // điểm trên ảnh (lon/lat) đổi sang mét
         spec: row.spec || null,
+        // mô hình GLB thay bản vẽ tay: chỉ khi file đã tải được (glbReady); at lon/lat -> mét
+        glb: row.glb && glbReady?.has(row.glb.file)
+          ? { file: row.glb.file, ...(row.glb.at && { at: toXY(...row.glb.at) }), ...(row.glb.yaw != null && { yaw: row.glb.yaw }) }
+          : null,
         evidence: row.evidence || [],
         note: row.note || '',
         roofs: (i === 0 ? roofs[key] || [] : []).map(r => r.slice(0, -1).map(([lo, la]) => toXY(lo, la))),
