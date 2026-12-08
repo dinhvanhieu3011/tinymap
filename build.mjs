@@ -1,7 +1,7 @@
 // Đóng gói mỗi trang thành MỘT file <out>/<tên>.html (JS + CSS nhúng sẵn).
-//   node build.mjs              -> build index, saban, chitiet vào dist/
+//   node build.mjs              -> build index, saban, chitiet, xem vào dist/ + bộ dựng tile tiles-worker.mjs, tiles-kiem.mjs
 //   node build.mjs --out <dir>  -> vào thư mục khác (hoặc biến môi trường TINYMAP_OUT)
-//   node build.mjs --serve      -> chạy thử tại http://localhost:5173 (/, /saban.html, /chitiet.html)
+//   node build.mjs --serve      -> chạy thử tại http://localhost:5173 (/, /saban.html, /chitiet.html) — không bó bộ dựng tile
 import * as esbuild from 'esbuild';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import http from 'node:http';
@@ -21,6 +21,28 @@ export function inlinePage(tpl, css, js) {
   return tpl
     .replace('<!--STYLES-->', () => `<style>\n${css}\n</style>`)
     .replace('<!--SCRIPT-->', () => `<script>\n${safeJs}\n</script>`);
+}
+
+// Bộ dựng tile chạy trong Node (spec 5.2, 6): bó server/tiles/worker.mjs và tiến trình kiểm kiem.mjs (cùng mã src/ chúng import)
+// thành <out>/tiles-worker.mjs, <out>/tiles-kiem.mjs — bản deploy không mang src/. Mọi gói trong `dependencies` để NGOÀI bó (nạp từ
+// node_modules lúc chạy): @gltf-transform/functions kéo sharp (addon, require động) không bó được, và @gltf-transform/* phải là MỘT
+// bản (bó core tách khỏi extensions → hai bản lớp khác nhau, dựng hỏng). publish.mjs tìm kiem.mjs, không có thì tiles-kiem.mjs cạnh nó.
+export const WORKER_BUNDLES = Object.freeze({ 'tiles-worker.mjs': 'server/tiles/worker.mjs', 'tiles-kiem.mjs': 'server/tiles/kiem.mjs' });
+
+/** Bó bộ dựng tile vào `out`. → { '<tệp>': số byte }. */
+export async function bundleWorker(out) {
+  const pkg = JSON.parse(await readFile(path.join(HERE, 'package.json'), 'utf8'));
+  const sizes = {};
+  for (const [file, entry] of Object.entries(WORKER_BUNDLES)) {
+    const outfile = path.resolve(out, file);
+    await esbuild.build({
+      entryPoints: [path.join(HERE, entry)], absWorkingDir: HERE, outfile,
+      bundle: true, platform: 'node', format: 'esm', target: ['node20'], minify: false, sourcemap: false,
+      legalComments: 'none', logLevel: 'warning', external: Object.keys(pkg.dependencies ?? {}),
+    });
+    sizes[file] = (await readFile(outfile)).length;
+  }
+  return sizes;
 }
 
 export async function bundlePage(name, { dev = false } = {}) {
@@ -62,5 +84,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await writeFile(file, html);
       console.log(`${file}  ${(html.length / 1024).toFixed(0)} KB`);
     }
+    for (const [f, n] of Object.entries(await bundleWorker(out))) console.log(`${path.join(out, f)}  ${(n / 1024).toFixed(0)} KB`);
   }
 }

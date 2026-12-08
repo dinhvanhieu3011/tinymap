@@ -3,6 +3,7 @@
 // đổi con trỏ `hien-hanh.json` (tệp tạm + rename) → xoá phiên bản cũ ngoài `keep`. Lỗi ở bất kỳ bước nào trước khi đổi con trỏ:
 // con trỏ giữ nguyên, `.tmp-<rev>` bị xoá, một dòng `{ thoiGian, rev, loi }` vào nhật ký.
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +28,9 @@ export const LOCK_FRESH_MS = 30_000;
 /** Khoá có pid còn sống nhưng ghi thời điểm cũ hơn mức này coi như mồ côi (pid đã bị tái dùng sau khi tiến trình dựng chết đột ngột). */
 export const LOCK_MAX_AGE_MS = 2 * 60 * 60_000;
 const SKIP_PREFIX = 'cong-trinh: bỏ chỗ đặt';
-const KIEM = fileURLToPath(new URL('./kiem.mjs', import.meta.url));
+// Mã nguồn: kiem.mjs cạnh tệp này. Bản đóng gói (build.mjs → dist/tiles-worker.mjs): import.meta.url là dist/ → tiles-kiem.mjs.
+const KIEM = ['./kiem.mjs', './tiles-kiem.mjs'].map(f => fileURLToPath(new URL(f, import.meta.url))).find(f => existsSync(f))
+  ?? fileURLToPath(new URL('./kiem.mjs', import.meta.url));
 
 /**
  * Kiểm mặc định: chạy `kiem.mjs` (3d-tiles-validator) trong tiến trình con — xem lý do ở đầu kiem.mjs.
