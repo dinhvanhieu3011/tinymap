@@ -291,6 +291,10 @@ button { cursor: pointer; }
 .sb-credits__demo { color: #f3d9a4; }
 .sb-credits__ban[data-kieu="dang"] { color: #9fd0ff; }
 .sb-credits__ban[data-kieu="loi"] { color: #ffb3aa; }
+/* chỉ khi lỗi dựng dòng mới nhận con trỏ (để tooltip title hiện); các trạng thái khác giữ none kế thừa → bấm xuyên xuống canvas */
+.sb-credits > .sb-credits__ban[data-kieu="loi"] { pointer-events: auto; cursor: help; }
+/* chữ chỉ dành cho trình đọc màn hình (mô tả của dòng trạng thái: chi tiết loi) */
+.sb-credits > .sb-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; background: none; }
 
 /* thẻ công trình trên màn rộng: ô lưới riêng = cột cảnh, cả hai hàng (không dùng hàng tự cao của thẻ lô làm khung chứa),
    dính góc phải trên, cao tối đa bằng cảnh trừ lề, tự cuộn */

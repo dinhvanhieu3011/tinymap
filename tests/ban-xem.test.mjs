@@ -166,3 +166,23 @@ test('poller: hẹn giờ mặc định là setTimeout thật (không Illegal in
   await new Promise(r => setTimeout(r, 30));
   assert.equal(seen.length, n);
 });
+
+test('poller: stop → start(dự án mới) → lượt cũ xong muộn: không xoá cờ running của lượt mới, không chồng yêu cầu', async () => {
+  const pend = {};
+  const seen = [];
+  let inflight = 0, maxInflight = 0;
+  const p = createBanXemPoller({
+    fetchStatus: id => { inflight++; maxInflight = Math.max(maxInflight, inflight); return new Promise(r => { pend[id] = () => { inflight--; r({ rev: id === 'a' ? 1 : 2 }); }; }); },
+    onStatus: s => seen.push(s.rev), isVisible: () => true, timers: { set: () => 1, clear: () => {} },
+  });
+  p.start('a'); await Promise.resolve();
+  p.stop();
+  p.start('b'); await Promise.resolve();       // lượt của b đang bay
+  pend.a(); for (let i = 0; i < 10; i++) await Promise.resolve(); // lượt cũ (a) xong muộn
+  p.refresh(); await Promise.resolve();         // nếu cờ running bị xoá nhầm, dòng này sẽ gửi yêu cầu thứ hai chồng lên b
+  assert.equal(Object.keys(pend).length, 2, 'chỉ có a và b, không có yêu cầu thứ ba chồng lên');
+  assert.equal(inflight, 1, 'chỉ một yêu cầu đang bay (của b)');
+  pend.b(); for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.deepEqual(seen, [2]); // kết quả của a bị bỏ
+  p.stop();
+});

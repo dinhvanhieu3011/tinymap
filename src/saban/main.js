@@ -76,6 +76,10 @@ function showBanXem(st) {
   banXemEl.hidden = v.hidden;
   banXemEl.textContent = v.text;
   if (v.title) banXemEl.title = v.title; else banXemEl.removeAttribute('title');
+  // chi tiết lỗi cho trình đọc màn hình (không cần hover): nút văn bản ẩn khỏi mắt, nối bằng aria-describedby; chỉ textContent
+  const moTa = $('ban-xem-mo-ta');
+  moTa.textContent = v.title || '';
+  if (v.title) banXemEl.setAttribute('aria-describedby', 'ban-xem-mo-ta'); else banXemEl.removeAttribute('aria-describedby');
   if (v.kieu) banXemEl.dataset.kieu = v.kieu; else delete banXemEl.dataset.kieu;
 }
 const banXem = createBanXemPoller({

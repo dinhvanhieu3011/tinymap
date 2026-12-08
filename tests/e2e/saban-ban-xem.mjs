@@ -60,6 +60,14 @@ try {
   check(reqs >= 1, `đã hỏi /ban-xem (${reqs} lần)`);
   check(await el.getAttribute('aria-live') === 'polite' && await page.evaluate(() => document.activeElement?.id !== 'ban-xem'), 'aria-live=polite, không chiếm tiêu điểm');
 
+  // con trỏ: trạng thái KHÔNG lỗi → dòng không nhận chuột (canvas bên dưới nhận được cú bấm)
+  const probe = () => page.evaluate(() => {
+    const e = document.getElementById('ban-xem'), r = e.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { pe: getComputedStyle(e).pointerEvents, hitIsPill: hit === e, hitTag: hit?.tagName ?? null, w: r.width, h: r.height };
+  });
+  { const p0 = await probe(); check(p0.w > 10 && p0.pe === 'none' && !p0.hitIsPill, `không lỗi: pointer-events=${p0.pe}, điểm giữa dòng rơi vào <${p0.hitTag}> (không phải dòng)`); }
+
   // 2) có bản + đang dựng; lưu một công trình → làm tươi sau ~1,5 s (xa chu kỳ 15 s)
   await writeJson(path.join(TILES, 'hien-hanh.json'), { rev: 2, ngayDung: '2026-12-01T10:05:00.000Z' });
   await writeJson(path.join(TILES, 'trang-thai.json'), { dangDung: true, batDau: '2026-12-08T00:00:00Z' });
@@ -81,6 +89,25 @@ try {
   await page.evaluate(() => window.saban.banXem.refresh());
   check(await textIs(/^Bản xem công khai: lỗi dựng — xem nhật ký$/, 5_000), `lỗi dựng: "${await el.textContent()}"`);
   check(await el.getAttribute('title') === '<b>hỏng</b> validator' && await el.locator('b').count() === 0, 'loi ở title, không dựng thành HTML');
+  {
+    const p1 = await probe();
+    check(p1.pe !== 'none' && p1.hitIsPill, `lỗi dựng: pointer-events=${p1.pe}, điểm giữa dòng chính là dòng (tooltip title nhận được hover)`);
+    const d = await page.evaluate(() => {
+      const e = document.getElementById('ban-xem'), n = document.getElementById(e.getAttribute('aria-describedby') || '__none__');
+      return { text: n?.textContent ?? null, bTags: n?.querySelectorAll('b').length ?? -1, visible: n ? n.getBoundingClientRect().width > 2 : null };
+    });
+    check(d.text === '<b>hỏng</b> validator' && d.bTags === 0 && d.visible === false, `lỗi dựng: loi có trong aria-describedby (văn bản thường, ẩn khỏi mắt): ${JSON.stringify(d)}`);
+    check(await page.evaluate(() => document.activeElement?.id !== 'ban-xem' && document.getElementById('ban-xem').tabIndex === -1), 'dòng không focus được');
+    { const bb = await el.boundingBox(); await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); } // hover thật tại tâm dòng
+  }
+  // hết lỗi → quay về không nhận chuột, không còn mô tả
+  await writeJson(path.join(TILES, 'trang-thai.json'), { dangDung: false, loi: null, rev: 3 });
+  await page.evaluate(() => window.saban.banXem.refresh());
+  check(await textIs(/^Bản xem công khai: cập nhật lúc /, 5_000), 'hết lỗi: về trạng thái bình thường');
+  { const p2 = await probe(); check(p2.pe === 'none' && !p2.hitIsPill && !(await el.getAttribute('aria-describedby')) && !(await el.getAttribute('title')), `hết lỗi: pointer-events=${p2.pe}, không còn title/mô tả`); }
+  await writeJson(path.join(TILES, 'trang-thai.json'), { dangDung: false, loi: '<b>hỏng</b> validator', rev: 3 });
+  await page.evaluate(() => window.saban.banXem.refresh());
+  await textIs(/^Bản xem công khai: lỗi dựng/, 5_000);
 
   // 5) máy chủ không trả lời → ẩn dòng, không lỗi console ngoài lỗi mạng của chính yêu cầu bị chặn
   expectNetErr = true;

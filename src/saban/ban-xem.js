@@ -68,7 +68,8 @@ export function createBanXemPoller({
     } catch {
       if (my === gen) fails += 1;
     } finally {
-      running = false;
+      // stop() đã đặt running=false và có thể đã có lượt mới (start đổi dự án) đang chạy: lượt cũ không được xoá cờ của lượt mới
+      if (my === gen) running = false;
       if (my === gen) {
         if (pending) { pending = false; void run(); } else schedule();
       }
