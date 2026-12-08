@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { banXemText, formatNgayDung } from '../src/saban/ban-xem.js';
+import { banXemText, formatNgayDung, createBanXemPoller } from '../src/saban/ban-xem.js';
 
 const base = { rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: false };
 const P = 'Bản xem công khai: ';
@@ -16,8 +16,8 @@ test('formatNgayDung: HH:MM dd/MM theo múi giờ chỉ định, 24 giờ', () =
 });
 
 test('đang cập nhật / đang dựng lần đầu', () => {
-  assert.deepEqual(banXemText({ ...base, rev: 2, ngayDung: '2026-12-01T10:05:00Z', dangDung: true }), { text: P + 'đang cập nhật…', title: null, hidden: false });
-  assert.deepEqual(banXemText({ ...base, dangDung: true, chuaCoBan: true }), { text: P + 'đang dựng lần đầu…', title: null, hidden: false });
+  assert.deepEqual(banXemText({ ...base, rev: 2, ngayDung: '2026-12-01T10:05:00Z', dangDung: true }), { text: P + 'đang cập nhật…', title: null, hidden: false, kieu: 'dang' });
+  assert.deepEqual(banXemText({ ...base, dangDung: true, chuaCoBan: true }), { text: P + 'đang dựng lần đầu…', title: null, hidden: false, kieu: 'dang' });
 });
 
 test('lỗi dựng: chữ cố định, loi nằm ở title (đã gọn)', () => {
@@ -25,6 +25,7 @@ test('lỗi dựng: chữ cố định, loi nằm ở title (đã gọn)', () =>
   assert.equal(r.text, P + 'lỗi dựng — xem nhật ký');
   assert.equal(r.title, 'validator báo lỗi');
   assert.equal(r.hidden, false);
+  assert.equal(r.kieu, 'loi');
   assert.equal(banXemText({ ...base, loi: 'x'.repeat(900) }).title.length, 300);
   assert.equal(banXemText({ ...base, loi: '\n\n' }).title, null);
 });
@@ -47,12 +48,121 @@ test('có bản: cập nhật lúc HH:MM dd/MM; thiếu ngày → đã có bản
 });
 
 test('chưa có bản dựng', () => {
-  assert.deepEqual(banXemText({ ...base, chuaCoBan: true }), { text: P + 'chưa có bản dựng', title: null, hidden: false });
+  assert.deepEqual(banXemText({ ...base, chuaCoBan: true }), { text: P + 'chưa có bản dựng', title: null, hidden: false, kieu: 'chua' });
 });
 
 test('lỗi mạng / dữ liệu lạ → ẩn', () => {
-  assert.deepEqual(banXemText({ rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: null, loiMang: true }), { text: '', title: null, hidden: true });
+  assert.deepEqual(banXemText({ rev: null, ngayDung: null, dangDung: false, loi: null, chuaCoBan: null, loiMang: true }), { text: '', title: null, hidden: true, kieu: null });
   assert.equal(banXemText(null).hidden, true);
   assert.equal(banXemText(undefined).hidden, true);
   assert.equal(banXemText({ ...base }).hidden, true);
+});
+
+// ---- createBanXemPoller: đồng hồ giả ----
+function harness({ visible = true, ...opt } = {}) {
+  let now = 0, seq = 0;
+  const q = new Map();
+  const timers = { set: (fn, ms) => { const id = ++seq; q.set(id, { fn, at: now + ms }); return id; }, clear: id => q.delete(id) };
+  const h = { calls: [], seen: [], visible, answers: [], fail: false };
+  h.advance = async ms => {
+    const end = now + ms;
+    for (;;) {
+      const next = [...q.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      now = next[1].at; q.delete(next[0]); next[1].fn();
+      await flush();
+    }
+    now = end;
+  };
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  h.flush = flush;
+  h.pending = () => q.size;
+  h.poller = createBanXemPoller({
+    fetchStatus: async id => { h.calls.push(id); if (h.fail) return { loiMang: true }; return h.answers.shift() ?? { rev: 1, loiMang: undefined }; },
+    onStatus: s => h.seen.push(s),
+    isVisible: () => h.visible, timers, ...opt,
+  });
+  return h;
+}
+
+test('poller: hỏi ngay khi start rồi mỗi 15 s; stop dừng hẳn', async () => {
+  const h = harness();
+  h.poller.start('mau'); await h.flush();
+  assert.equal(h.calls.length, 1);
+  await h.advance(14_999); assert.equal(h.calls.length, 1);
+  await h.advance(1); assert.equal(h.calls.length, 2);
+  await h.advance(30_000); assert.equal(h.calls.length, 4);
+  h.poller.stop(); await h.advance(120_000);
+  assert.equal(h.calls.length, 4);
+  assert.equal(h.pending(), 0);
+});
+
+test('poller: trang ẩn thì ngừng; hiện lại thì hỏi ngay', async () => {
+  const h = harness();
+  h.poller.start('mau'); await h.flush();
+  h.visible = false; h.poller.visibilityChanged();
+  await h.advance(100_000); assert.equal(h.calls.length, 1);
+  h.visible = true; h.poller.visibilityChanged(); await h.flush();
+  assert.equal(h.calls.length, 2);
+  await h.advance(15_000); assert.equal(h.calls.length, 3);
+});
+
+test('poller: sau mỗi lần lưu hỏi lại sau 1,5 s; lưu liền nhau gộp một', async () => {
+  const h = harness();
+  h.poller.start('mau'); await h.flush();
+  await h.advance(5_000);
+  h.poller.afterSave(); await h.advance(1_000); h.poller.afterSave();
+  await h.advance(1_499); assert.equal(h.calls.length, 1);
+  await h.advance(1); assert.equal(h.calls.length, 2);
+});
+
+test('poller: 3 lần loiMang liên tiếp → giãn 60 s; thành công → về 15 s', async () => {
+  const h = harness();
+  h.fail = true;
+  h.poller.start('mau'); await h.flush();           // lần 1 (fails 1)
+  await h.advance(15_000);                           // lần 2
+  await h.advance(15_000);                           // lần 3 (fails 3)
+  assert.equal(h.calls.length, 3);
+  await h.advance(59_999); assert.equal(h.calls.length, 3);
+  await h.advance(1); assert.equal(h.calls.length, 4);
+  h.fail = false;
+  await h.advance(60_000); assert.equal(h.calls.length, 5); // lần này thành công
+  assert.equal(h.poller.fails, 0);
+  await h.advance(15_000); assert.equal(h.calls.length, 6);
+});
+
+test('poller: đổi dự án bỏ kết quả cũ; fetchStatus ném / onStatus ném không làm trôi lời hứa', async () => {
+  const h = harness();
+  let release;
+  const slowP = createBanXemPoller({
+    fetchStatus: id => (id === 'a' ? new Promise(r => { release = () => r({ rev: 1 }); }) : Promise.resolve({ rev: 2 })),
+    onStatus: s => h.seen.push(s.rev), isVisible: () => true,
+    timers: { set: () => 1, clear: () => {} },
+  });
+  slowP.start('a'); slowP.start('b'); await h.flush();
+  release(); await h.flush();
+  assert.deepEqual(h.seen, [2]); // kết quả của 'a' bị bỏ
+
+  const bad = createBanXemPoller({ fetchStatus: async () => { throw new Error('x'); }, onStatus: () => { throw new Error('y'); }, timers: { set: () => 1, clear: () => {} } });
+  bad.start('a'); await h.flush(); // không có unhandledRejection (node:test sẽ làm hỏng test nếu có)
+  assert.equal(bad.fails, 1);
+});
+
+test('poller: start cùng dự án không tạo thêm hẹn giờ', async () => {
+  const h = harness();
+  h.poller.start('mau'); await h.flush();
+  h.poller.start('mau'); await h.flush();
+  assert.equal(h.pending(), 1);
+});
+
+test('poller: hẹn giờ mặc định là setTimeout thật (không Illegal invocation)', async () => {
+  const seen = [];
+  const p = createBanXemPoller({ fetchStatus: async () => ({ rev: 1 }), onStatus: s => seen.push(s), interval: 5 });
+  p.start('mau');
+  await new Promise(r => setTimeout(r, 60));
+  p.stop();
+  assert.ok(seen.length >= 3, `đã hỏi ${seen.length} lần`);
+  const n = seen.length;
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(seen.length, n);
 });

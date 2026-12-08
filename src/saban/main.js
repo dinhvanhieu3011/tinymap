@@ -13,8 +13,9 @@
 import './saban.css';
 import { World } from '../scene/world.js';
 import {
-  getCanh, listProjects, addPlacement, patchPlacement, deletePlacement, flushWrites, ApiConflict,
+  getCanh, listProjects, addPlacement, patchPlacement, deletePlacement, flushWrites, ApiConflict, getTileStatus, onWriteDone,
 } from './api.js';
+import { banXemText, createBanXemPoller } from './ban-xem.js';
 import { buildSaban } from './scene.js';
 import { mountPanel, renderOutsideList } from './panel.js';
 import {
@@ -66,6 +67,27 @@ window.saban = saban;
 let panel = null, layer = null, library = null, card = null, glb = null;
 let loading = false;
 let pickBound = false;
+
+// ---------------- dòng trạng thái bản xem công khai ----------------
+// Chỉ đọc /api/du-an/<id>/ban-xem: 15 s một lần khi trang hiện, ~1,5 s sau mỗi lệnh ghi thành công (onWriteDone), ngừng khi ẩn/đóng trang.
+const banXemEl = $('ban-xem');
+function showBanXem(st) {
+  const v = banXemText(st);
+  banXemEl.hidden = v.hidden;
+  banXemEl.textContent = v.text;
+  if (v.title) banXemEl.title = v.title; else banXemEl.removeAttribute('title');
+  if (v.kieu) banXemEl.dataset.kieu = v.kieu; else delete banXemEl.dataset.kieu;
+}
+const banXem = createBanXemPoller({
+  fetchStatus: getTileStatus,
+  onStatus: showBanXem,
+  isVisible: () => document.visibilityState === 'visible',
+});
+saban.banXem = banXem;
+document.addEventListener('visibilitychange', () => banXem.visibilityChanged());
+window.addEventListener('pagehide', () => banXem.stop());
+window.addEventListener('pageshow', ev => { if (ev.persisted && state.duAnId) banXem.start(state.duAnId); });
+onWriteDone(() => banXem.afterSave());
 
 // ---------------- khung trạng thái + băng báo ----------------
 function showStatus(msg, { error = false } = {}) {
@@ -662,6 +684,7 @@ async function load() {
     paintTools();
     hideStatus();
     saban.ready = true;
+    banXem.start(id);
   } catch (e) {
     console.warn('[saban]', e);
     tenEl.textContent = 'Lỗi';

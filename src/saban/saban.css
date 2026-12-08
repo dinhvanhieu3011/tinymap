@@ -289,6 +289,8 @@ button { cursor: pointer; }
 .sb-credits { position: absolute; left: 8px; bottom: 6px; right: 8px; z-index: 11; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; }
 .sb-credits > span { max-width: 100%; padding: 2px 7px; border-radius: 5px; background: rgba(13, 15, 18, 0.66); color: #d9dbe0; font-size: 10.5px; line-height: 1.35; }
 .sb-credits__demo { color: #f3d9a4; }
+.sb-credits__ban[data-kieu="dang"] { color: #9fd0ff; }
+.sb-credits__ban[data-kieu="loi"] { color: #ffb3aa; }
 
 /* thẻ công trình trên màn rộng: ô lưới riêng = cột cảnh, cả hai hàng (không dùng hàng tự cao của thẻ lô làm khung chứa),
    dính góc phải trên, cao tối đa bằng cảnh trừ lề, tự cuộn */

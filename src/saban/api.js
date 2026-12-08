@@ -78,10 +78,18 @@ function write(doc, fn, { strictNext = false } = {}) {
     const out = await fn(rev);
     if (Number.isFinite(out?.rev)) { if (!strictNext || out.rev === rev + 1) revs[doc] = out.rev; }
     else if (out === null) revs[doc] = rev + 1;
+    for (const cb of writeListeners) { try { cb(doc); } catch { /* người nghe hỏng không làm hỏng lệnh ghi */ } }
     return out;
   });
   chains[doc] = run.catch(() => {});
   return run;
+}
+
+const writeListeners = new Set();
+/** Đăng ký cb(doc) gọi sau MỖI lệnh ghi thành công (doc: 'congTrinh' | 'thuVien') — chỉ để làm tươi giao diện. Trả hàm huỷ. */
+export function onWriteDone(cb) {
+  writeListeners.add(cb);
+  return () => writeListeners.delete(cb);
 }
 
 /** Chờ mọi lệnh ghi đang xếp hàng (cả hai tài liệu) xong — trước khi nạp lại cảnh / đổi dự án. Không ném. */
