@@ -17,8 +17,7 @@
 //   meanAbs = trung bình |Δ| mỗi kênh (0–255); pct = % điểm có chênh kênh lớn nhất > TOL. Ngưỡng đặt trên số đo TRONG MẶT NẠ CẢNH
 //   (khắt khe hơn toàn ảnh: trời giống nhau làm loãng mẫu số).
 //
-// NGƯỠNG (đặt sau lần đo đầu; số đo đầy đủ trong .superpowers/sdd/2026-12-07-may-chu-3d-tiles/task-14-report.md):
-// (bảng điền ở THRESHOLDS bên dưới — mỗi dòng ghi số đo và lý do)
+// NGƯỠNG: bảng THRESHOLDS bên dưới — mỗi dòng ghi số đo lần đầu, ngưỡng và nguyên nhân phần lệch còn lại.
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { execFileSync } from 'node:child_process';
@@ -41,10 +40,49 @@ const SKY = [217, 236, 251]; // #d9ecfb: chân trời ban ngày của Stage.setT
 const ALL = ['duong-nuoc', 'nha', 'cay-den', 'cong-trinh', 'mat-phang', 'lo', 'tat-ca'];
 
 /**
- * Ngưỡng theo dự án × cảnh × nền, trên số đo trong mặt nạ cảnh: { pct: % điểm > TOL tối đa, mean: meanAbs tối đa, vì: lý do }.
- * Đặt = số đo lần đầu × ~1,5 làm tròn lên (cảnh gần: chặt hơn — đây là phép kiểm đúng/sai thật). Thiếu dòng → chỉ báo số đo.
+ * Ngưỡng theo dự án × cảnh × nền, trên số đo trong mặt nạ cảnh. Hai phép so mỗi cảnh:
+ *   - đầy đủ (pct, mean): ảnh như người xem thấy;
+ *   - KHÔNG CÂY (pctNoTree, meanNoTree): ẩn mọi mesh vật liệu 'cay' ở cả hai trang rồi vẽ lại cùng khung — phép kiểm hình học chặt.
+ * Lý do tách: cây đúng VỊ TRÍ nhưng khác BIẾN THỂ (dáng tán, màu, hoa) giữa hai trang — buildTrees lấy hạt giống hashChunk(key ô) ^
+ * seed; trang sửa dùng key ô chunkify ("i,j"), bộ dựng tile dùng id nút tile ("0-1-2…") → mọi cây đổi hình (xem báo cáo, mục "Lỗi").
+ * Ngưỡng = số đo (tests/out/xem-so-ket-qua.json, 2026-12-08, SwiftShader, tất định 0 điểm lệch giữa hai lần) × 1,5 làm tròn lên,
+ * tối thiểu 0,3 % / 0,3 cho phép không cây. Đo được → ngưỡng → nguyên nhân phần lệch còn lại:
+ *  mau/toan-canh/ve-tinh  6,58 %/2,59 → 10/4    | không cây 0,01/0,01 → 0,3/0,3  cây khác biến thể; xe đỗ/pin (cay-den) cùng chỗ
+ *  mau/trung/ve-tinh      4,46/1,77  → 7/3      | 0/0 → 0,3/0,3                   như trên
+ *  mau/gan/ve-tinh       11,34/5,05  → 17/8     | 0,04/0,02 → 0,3/0,3             cận cảnh: cây chiếm nhiều điểm; nhà/đường/rào khớp tới điểm ảnh
+ *  mau/toan-canh/so-do    8,94/4,40  → 14/7     | 0,29/0,16 → 0,5/0,3             + sọc z-fighting mảng xanh ↔ nền (mảng xanh 0,012–0,024 m)
+ *  mau/trung/so-do       10,75/8,48  → 17/13    | 3,66/5,05 → 6/8                 + THIẾU hông khối nền phía Bắc/Nam ở trang xem
+ *                                                                                  (LỖI D2, clip.mjs:126 loại sớm theo hộp — ngưỡng BAO lỗi đã biết;
+ *                                                                                  sửa xong hạ về 0,5/0,3)
+ *  mau/gan/so-do         12,36/6,94  → 19/11    | 0,25/0,15 → 0,4/0,3             + sọc z-fighting mảng xanh mép nhà
+ * Sông Khoai (--that; dữ liệu v3 ngày 2026-12-08). Cận cảnh (gan, gan-cong-trinh) CHẶT, không nới theo lỗi: ở nền Sơ đồ hai cảnh
+ * này hiện VƯỢT ngưỡng vì lỗi D3 (đường nội bộ bị mảng xanh che) và D4 (mảng phẳng chồng nhau đổi thứ tự vẽ) → `--that` thoát 1
+ * cho tới khi sửa (báo cáo task 14).
+ *  songkhoai/toan-canh/ve-tinh   4,98/3,57 → 8/6    | 4,41/3,37 → 7/6      hộp thô cong-trinh (thiết kế tầng thô) + cây
+ *  songkhoai/trung/ve-tinh       6,32/2,75 → 10/5   | 0,18/0,26 → 0,3/0,4  cây
+ *  songkhoai/gan/ve-tinh        13,81/5,25 → 21/8   | 0,05/0,08 → 0,3/0,3  cây; nhà/đất khớp
+ *  songkhoai/gan-cong-trinh/ve-tinh 4,03/1,87 → 7/3 | 0,01/0,10 → 0,3/0,3  cây của bộ dựng; GLB khớp
+ *  songkhoai/toan-canh/so-do    18,67/8,61 → 28/13  | 15,61/7,50 → 24/12   hộp thô + D3 + D4 (toàn cảnh: chấp nhận, ghi rõ)
+ *  songkhoai/trung/so-do        13,84/8,15 → 21/13  | 9,59/6,28 → 15/10    D3 + D4 (tầm trung: bao lỗi đã biết; sửa xong hạ)
+ *  songkhoai/gan/so-do          20,76/9,91 → 21/8   | 15,40/6,09 → 0,5/0,5 CHẶT — hỏng do D4
+ *  songkhoai/gan-cong-trinh/so-do 8,33/6,08 → 7/3   | 4,58/4,29 → 0,5/0,5  CHẶT — hỏng do D3
  */
-const THRESHOLDS = {};
+const THRESHOLDS = {
+  'mau/toan-canh/ve-tinh': { pct: 10, mean: 4, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây khác biến thể (hạt giống theo key ô)' },
+  'mau/trung/ve-tinh': { pct: 7, mean: 3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây khác biến thể' },
+  'mau/gan/ve-tinh': { pct: 17, mean: 8, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cận cảnh: cây khác biến thể; hình học khớp' },
+  'mau/toan-canh/so-do': { pct: 14, mean: 7, pctNoTree: 0.5, meanNoTree: 0.3, vi: 'cây + z-fighting mảng xanh' },
+  'mau/trung/so-do': { pct: 17, mean: 13, pctNoTree: 6, meanNoTree: 8, vi: 'cây + thiếu hông khối nền ở trang xem (lỗi clipToRing)' },
+  'mau/gan/so-do': { pct: 19, mean: 11, pctNoTree: 0.4, meanNoTree: 0.3, vi: 'cây + z-fighting mảng xanh' },
+  'songkhoai/toan-canh/ve-tinh': { pct: 8, mean: 6, pctNoTree: 7, meanNoTree: 6, vi: 'hộp thô cong-trinh + cây' },
+  'songkhoai/trung/ve-tinh': { pct: 10, mean: 5, pctNoTree: 0.3, meanNoTree: 0.4, vi: 'cây' },
+  'songkhoai/gan/ve-tinh': { pct: 21, mean: 8, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây; hình học khớp' },
+  'songkhoai/gan-cong-trinh/ve-tinh': { pct: 7, mean: 3, pctNoTree: 0.3, meanNoTree: 0.3, vi: 'cây; GLB khớp' },
+  'songkhoai/toan-canh/so-do': { pct: 28, mean: 13, pctNoTree: 24, meanNoTree: 12, vi: 'hộp thô + lỗi D3, D4 (toàn cảnh)' },
+  'songkhoai/trung/so-do': { pct: 21, mean: 13, pctNoTree: 15, meanNoTree: 10, vi: 'cây + lỗi D3, D4 (bao lỗi đã biết)' },
+  'songkhoai/gan/so-do': { pct: 21, mean: 8, pctNoTree: 0.5, meanNoTree: 0.5, vi: 'CHẶT — vượt là lỗi D4 (mảng phẳng chồng nhau)' },
+  'songkhoai/gan-cong-trinh/so-do': { pct: 7, mean: 3, pctNoTree: 0.5, meanNoTree: 0.5, vi: 'CHẶT — vượt là lỗi D3 (đường nội bộ bị che)' },
+};
 /** Hai lần chạy fixture (cùng trang, cùng camera): % điểm > TOL tối đa giữa lần 1 và lần 2 của cùng một trang. */
 const NOISE_MAX_PCT = 0.05;
 
@@ -180,7 +218,18 @@ async function grab(page, w) {
 }
 
 const r2 = v => Math.round(v * 100) / 100;
-const camDiff = (a, b) => Math.max(...a.m.map((v, i) => Math.abs(v - b.m[i])), ...a.p.map((v, i) => Math.abs(v - b.p[i]) / Math.max(1, Math.abs(b.p[i]))));
+const lumaStd = img => {
+  let s = 0, s2 = 0;
+  const n = img.width * img.height, d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; s += y; s2 += y * y; }
+  return Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2));
+};
+// lệch camera: vị trí (m, phần tử 12–14 của matrixWorld) và phần xoay + chiếu (không thứ nguyên). Toạ độ Sông Khoai tới ~3 km:
+// controls.update đi vòng qua toạ độ cầu (MapControls) → hai trang lệch vài mm — dưới 1/100 điểm ảnh ở mọi cảnh ở đây.
+const camDiff = (a, b) => ({
+  pos: Math.max(...[12, 13, 14].map(i => Math.abs(a.m[i] - b.m[i]))),
+  rot: Math.max(...a.m.map((v, i) => (i >= 12 ? 0 : Math.abs(v - b.m[i]))), ...a.p.map((v, i) => Math.abs(v - b.p[i]) / Math.max(1, Math.abs(b.p[i])))),
+});
 
 /**
  * Một dự án, một nền: mở hai trang, chụp mọi cảnh, so. Trả { [cảnh]: { cam, sua, xem, all, scene } }.
@@ -204,11 +253,15 @@ async function runPair({ browser, base, duAn, nen, scenes, save, label }) {
       await frameBoth(sua, xem, cam, nen);
       const cs = await cameraState(sua, 'saban'), cx = await cameraState(xem, 'xem');
       check(cs.w === cx.w && cs.h === cx.h, `${label} ${name}: canvas cùng cỡ ${cs.w}×${cs.h} / ${cx.w}×${cx.h}`);
-      check(camDiff(cs, cx) < 1e-6 && cs.fov === cx.fov, `${label} ${name}: cùng camera (lệch ma trận ${camDiff(cs, cx).toExponential(1)})`);
+      const cd = camDiff(cs, cx);
+      check(cd.pos < 0.01 && cd.rot < 1e-5 && cs.fov === cx.fov && cs.aspect === cx.aspect, `${label} ${name}: cùng camera (lệch vị trí ${cd.pos.toExponential(1)} m, xoay/chiếu ${cd.rot.toExponential(1)})`);
       const A = await grab(sua, 'saban'), B = await grab(xem, 'xem');
       const mask = alphaMask(A, B, 8);
       const FA = flatten(A, SKY), FB = flatten(B, SKY);
       const m = compareImages(FA, FB, { tolerance: TOL, mask });
+      // khung phải có nội dung (không phải một mặt phẳng đơn sắc — so như vậy là đóng dấu): độ lệch chuẩn độ sáng ảnh trang sửa
+      const sd = lumaStd(FA);
+      check(sd >= 10, `${label} ${name}: khung có nội dung (độ lệch chuẩn độ sáng ${sd.toFixed(1)} ≥ 10)`);
       // cùng khung, ẨN CÂY ở cả hai trang (vật liệu 'cay'): phép kiểm hình học chặt — cây khác biến thể giữa hai trang (xem báo cáo)
       await setTrees(sua, 'saban', false); await setTrees(xem, 'xem', false);
       const A2 = await grab(sua, 'saban'), B2 = await grab(xem, 'xem');
@@ -243,19 +296,20 @@ async function scenesOf(sua) {
       const n = b.buildingsInLot(ll.id).length;
       if (n && (!best || n > best.n)) best = { id: ll.id, n, c: ll.center, size: ll.size };
     }
-    const big = best ? b.buildingsInLot(best.id).reduce((m, x) => (!m || x.area > m.area ? x : m), null) : null;
+    // nhà cỡ vừa (diện tích gần 2 500 m² nhất): nhà lớn nhất ở Sông Khoai là xưởng ~300 m — ở 140 m chỉ thấy một mái phẳng
+    const big = best ? b.buildingsInLot(best.id).reduce((m, x) => (!m || Math.abs(Math.log(x.area / 2500)) < Math.abs(Math.log(m.area / 2500)) ? x : m), null) : null;
     const ct = s.placements().find(p => s.state.assets.get(p.moHinh)?.loai === 'cong-trinh');
     const a = ct ? s.state.assets.get(ct.moHinh) : null;
     return {
       home: { target: t.toArray(), position: c.position.toArray() },
-      lot: best && { ...best, ma: s.canh.lo.find(l => l.id === best.id)?.ma, bc: big.c, bh: big.height },
+      lot: best && { ...best, ma: s.canh.lo.find(l => l.id === best.id)?.ma, bc: big.c, bh: big.height, ba: big.area },
       ct: ct && { xy: b.proj.toXY(ct.lon, ct.lat), ten: ct.ten, size: Math.max(a.bbox?.x || 0, a.bbox?.z || 0) },
     };
   });
   const list = [['toan-canh', info.home]];
   if (info.lot) {
     const L = info.lot;
-    console.log(`  lô nhiều nhà nhất: ${L.ma} (${L.n} nhà, cỡ ${Math.round(L.size)} m); nhà lớn nhất cao ${L.bh} m tại ${L.bc.map(Math.round)}`);
+    console.log(`  lô nhiều nhà nhất: ${L.ma} (${L.n} nhà, cỡ ${Math.round(L.size)} m); nhà cận cảnh cao ${L.bh} m, ${Math.round(L.ba)} m² tại ${L.bc.map(Math.round)}`);
     list.push(['trung', camOf(L.c[0], L.c[1], Math.min(900, Math.max(320, L.size * 3)), 55)]);
     list.push(['gan', camOf(L.bc[0], L.bc[1], 140, 62)]);
   } else fail('không có lô nào có nhà — không dựng được cảnh trung/gần');
