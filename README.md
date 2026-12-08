@@ -510,8 +510,8 @@ PM2 riêng). Đường dẫn vhost `/etc/nginx/sites-available/sabanso` lấy t�
 
     Tệp `.gz` không sửa tại chỗ được: giải nén, lọc bằng cùng biểu thức, nén lại — làm tay, chỉ khi cần. **Khóa nào đã từng vào log
     thì coi như lộ: đổi khóa** (sinh khóa mới, thay trong `data/3d-quyen.json`).
-12. **Gửi khóa cho đơn vị** — chỉ sau bước 10–11 (log truy cập đã che khóa, error log mức `crit`): gửi qua kênh riêng, **không**
-    dán vào ticket/chat chung.
+12. **Gửi khóa cho đơn vị** — chỉ sau bước 10–11 (log truy cập đã che khóa; error log của `sabanso` ở `crit`, hoặc chấp nhận
+    rằng 502 sau này sẽ ghi khóa — bước 8c): gửi qua kênh riêng, **không** dán vào ticket/chat chung.
 13. **Quay lui một phần** (giữ bản app mới): tắt dựng tự động = tạo lại tiến trình pm2 như bước 9 nhưng **không** có
     `SABAN_TILES=1`; gỡ bản xem = xóa `songkhoai` khỏi `congKhai` trong `data/3d-quyen.json` (có hiệu lực ngay) hoặc xóa
     `data/tiles/songkhoai/`. Trang sửa không phụ thuộc tile (chỉ dòng trạng thái báo "chưa có bản").
