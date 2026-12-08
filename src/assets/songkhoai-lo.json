@@ -3,6 +3,7 @@
  "lots": {
   "CC-01": {
    "state": "built",
+   "glb": { "file": "amata_operations_office" },
    "kind": "vanphong",
    "evidence": [
     "leaflet:2026-p16",
@@ -3270,6 +3271,7 @@
   },
   "CN-XL-09": {
    "state": "built",
+   "glb": { "file": "factory_tamagawa" },
    "evidence": [
     "map:roof",
     "sat:esri-2025-10",
@@ -5083,6 +5085,7 @@
   },
   "CX-14": {
    "state": "built",
+   "glb": { "file": "raw_water_intake_pump_station", "at": [106.816932, 20.979363], "yaw": 81 },
    "kind": "matnuoc",
    "evidence": [
     "sat:esri-2025-10",
@@ -5188,6 +5191,7 @@
   },
   "HT-01": {
    "state": "built",
+   "glb": { "file": "wastewater_treatment_plant" },
    "evidence": [
     "drone:2026-05:lu.jpg",
     "hatang:Trạm XLNT số 1",
@@ -5684,6 +5688,7 @@
   },
   "HT-02": {
    "state": "built",
+   "glb": { "file": "water_supply_plant" },
    "evidence": [
     "hatang:Trạm xử lý nước cấp",
     "leaflet:2026-p16",
@@ -6286,6 +6291,7 @@
   },
   "HT-06": {
    "state": "built",
+   "glb": { "file": "substation_110kv_02" },
    "kind": "tba110",
    "spec": "tba110-amata2",
    "evidence": [
@@ -6831,6 +6837,7 @@
   },
   "HT-07": {
    "state": "built",
+   "glb": { "file": "wastewater_treatment_plant_02" },
    "evidence": [
     "qd1500",
     "sat:esri-2025-10",
@@ -7032,6 +7039,7 @@
   },
   "HT-08": {
    "state": "built",
+   "glb": { "file": "substation_110kv" },
    "evidence": [
     "hatang:TBA 110/2KV Amata 1",
     "leaflet:2026-p16",
