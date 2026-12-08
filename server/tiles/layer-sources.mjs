@@ -2,8 +2,9 @@
 // Một nguồn = danh sách đơn vị có điểm neo (x Đông, y Bắc, mét cục bộ) + hàm dựng hình từ một tập đơn vị; layer-tiles.mjs chia
 // đơn vị vào cây tile rồi gọi hàm dựng cho từng ô. Hai kiểu nguồn:
 // - 'whole': mọi hình đều là mức xa (đường, nước, nền, lô…); build(units) → Object3D[] — gọi cho cả cây con của nút giữ mức xa.
-// - 'chunk': nhà, cây, đèn, pin, xe đỗ — build(units, key) gọi composeChunk một lần cho mỗi lá → [{ object, near }]; hình
+// - 'chunk': nhà, đèn, pin, xe đỗ — build(units, key) gọi composeChunk một lần cho mỗi lá → [{ object, near }]; hình
 //   `userData.near` (chi tiết nhà, bồn nước, nửa phụ của cây, cột đèn, xe đỗ) ở lá, phần còn lại lên nút giữ mức xa.
+//   Cây: nguồn 'chunk' riêng (treeSource) — biến thể tính theo ô chunkify của trang sửa, bản sao chia vào lá theo vị trí cây.
 //
 // Phẳng / không phẳng (quy tắc cắt theo areaRing) — theo TÊN mục của composeStatic:
 // - phẳng (FLAT): 'Nền', 'Mảng xanh', 'Mặt nước', 'Đường', 'Đường nội bộ' → clipToRing (không đỉnh nào ra ngoài areaRing);
@@ -11,7 +12,7 @@
 //   bản sao instancing (Trụ cầu, Đèn giao thông: vị trí), nhà (tâm b.c), cây/đèn/pin/xe (x, y). Không cắt hình.
 import * as THREE from 'three';
 import { buildEngineModel, lotsWithModels } from '../../src/saban/engine-model.js';
-import { composeStatic, composeChunk, makeChunkMaterials } from '../../src/scene/compose.js';
+import { composeStatic, composeChunk, chunkify, makeChunkMaterials } from '../../src/scene/compose.js';
 import { buildSurveyedLotRoads } from '../../src/saban/duong-noi-bo-mesh.js';
 import { lotToLocal } from '../../src/saban/lots.js';
 import { pointInRing } from '../../src/geo.js';
@@ -161,6 +162,68 @@ function chunkSource(name, lists, ctx, layer) {
 }
 
 /**
+ * Cây → nguồn 'chunk' có biến thể (dáng tán, xoay, cỡ, màu, hoa) GIỐNG HỆT trang sửa. buildTrees rút số ngẫu nhiên theo thứ tự cây
+ * trong ô với hạt giống hashChunk(key ô) ^ chunkSeed (compose.js composeChunk) — trang sửa chia ô bằng chunkify (cạnh theo bán kính
+ * khu, key "i,j"), không phải theo ô tile. Nên ở đây chạy LẠI đúng đường của trang sửa: chunkify cùng danh sách cây (đủ cả cây ngoài
+ * areaRing, cùng thứ tự), composeChunk từng ô với key gốc; rồi gán từng bản sao (tán + thân) về cây của nó theo vị trí, bỏ cây ngoài
+ * areaRing. build(units): gộp bản sao theo khe (3 dáng tán + thân) × (nửa chính / nửa phụ `near`) — hình khe dùng chung.
+ * trees: st.trees; radius: như World.setModel (max(50, khoảng cách xa nhất của areaRing tới gốc)).
+ */
+function treeSource(trees, ctx, radius, inRing) {
+  const { chunks } = chunkify({ buildings: [], trees, lamps: [], solar: [], parked: [] }, radius);
+  const slots = [];  // khe 0–3: nửa chính (tán dáng 0, 1, 2, thân); 4–7: nửa phụ (near) — { geometry, material } của ô đầu tiên
+  const units = [];
+  const m = new THREE.Matrix4(), mt = new THREE.Matrix4(), col = new THREE.Color();
+  const posKey = (x, z) => x + ',' + z; // toạ độ Float32 của instanceMatrix
+  for (const c of chunks) {
+    const r = composeChunk(c, ctx);
+    const byPos = new Map();
+    for (const t of c.trees) {
+      const k = posKey(Math.fround(t.x), Math.fround(-t.y));
+      if (!byPos.has(k)) byPos.set(k, []);
+      byPos.get(k).push(t);
+    }
+    // composeChunk: buildTrees(nửa chính) rồi buildTrees(nửa phụ), mỗi lần [tán dáng 0, 1, 2, thân] — thân theo thứ tự tán 0, 1, 2
+    const cay = r.group.children.filter(o => o.name === 'Cây');
+    if (cay.length !== 4 && cay.length !== 8) throw new Error(`layers: composeChunk trả ${cay.length} mesh cây (cần 4 hoặc 8)`);
+    for (let call = 0; call * 4 < cay.length; call++) {
+      const trunk = cay[call * 4 + 3];
+      for (let k = 0; k < 4; k++) slots[call * 4 + k] ??= { geometry: cay[call * 4 + k].geometry, material: cay[call * 4 + k].material };
+      let ti = 0;
+      for (let k = 0; k < 3; k++) {
+        const mesh = cay[call * 4 + k];
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, m);
+          trunk.getMatrixAt(ti++, mt);
+          const t = byPos.get(posKey(m.elements[12], m.elements[14]))?.shift();
+          if (!t) throw new Error(`layers: bản sao cây ô ${c.key} không khớp cây nào`);
+          if (!inRing(t.x, t.y)) continue;
+          mesh.getColorAt(i, col);
+          units.push({ x: t.x, y: t.y, slot: call * 4 + k, near: call === 1, crown: m.toArray(), color: col.toArray(), trunk: mt.toArray() });
+        }
+      }
+    }
+  }
+  return {
+    name: 'Cây', kind: 'chunk', units,
+    build(us) {
+      const per = slots.map(() => []);
+      for (const u of us) { per[u.slot].push({ mat: u.crown, color: u.color }); per[u.near ? 7 : 3].push({ mat: u.trunk }); }
+      const out = [];
+      per.forEach((list, s) => {
+        if (!list.length) return;
+        const q = new THREE.InstancedMesh(slots[s].geometry, slots[s].material, list.length);
+        list.forEach((e, j) => { q.setMatrixAt(j, m.fromArray(e.mat)); if (e.color) q.setColorAt(j, col.fromArray(e.color)); });
+        q.name = 'Cây';
+        if (s >= 4) q.userData.near = true;
+        out.push({ object: q, near: s >= 4 });
+      });
+      return out;
+    },
+  };
+}
+
+/**
  * Lô → nguồn 'whole' (một đơn vị mỗi lô, neo = điểm trong lô); hình = mặt phẳng tô màu loại đất + fIndex + userData.lots.
  * Tam giác hoá ngay lúc lập nguồn: lô không ra tam giác nào (vành suy biến bị lotToLocal bỏ, ba điểm thẳng hàng, ShapeUtils lỗi)
  * không thành đơn vị, đếm vào `droppedLots`; lô còn mặt nhưng có phần (MultiPolygon) tam giác hoá lỗi → `triFailed`.
@@ -255,8 +318,11 @@ export function engineSources(canh, { density = 0.7 } = {}) {
   const keep = (list, at) => (list || []).filter(o => inRing(...at(o)));
   const xy = o => [o.x, o.y];
   sources.nha.push(chunkSource('Nhà', { buildings: keep(M.buildings, b => b.c) }, ctx, 'nha'));
-  sources['cay-den'].push(chunkSource('Cây, đèn', {
-    trees: keep(st.trees, xy), lamps: keep(st.lamps, xy), solar: keep(M.solar, xy), parked: keep(M.parked, xy),
+  let radius = 50; // như World.setModel → chunkify của trang sửa
+  for (const [x, y] of areaRing) radius = Math.max(radius, Math.hypot(x, y));
+  sources['cay-den'].push(treeSource(st.trees, ctx, radius, inRing));
+  sources['cay-den'].push(chunkSource('Đèn, pin, xe', {
+    lamps: keep(st.lamps, xy), solar: keep(M.solar, xy), parked: keep(M.parked, xy),
   }, ctx, 'cay-den'));
 
   const lots = canh.lo || [];

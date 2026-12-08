@@ -13,7 +13,7 @@ import { buildEngineLayers, clipToRing, ENGINE_LAYERS } from '../server/tiles/la
 import { engineSources, STATIC_LAYER, CHUNK_LAYER, FLAT, MISSING, LO_GREY, LO_FEATURES, NHA_FEATURES } from '../server/tiles/layer-sources.mjs';
 import { planLayer, writeLayer, LEAF_SIZE } from '../server/tiles/layer-tiles.mjs';
 import { MAX_LEAF_BYTES, writeGlb } from '../server/tiles/gltf-out.mjs';
-import { composeChunk, makeChunkMaterials } from '../src/scene/compose.js';
+import { composeChunk, chunkify, makeChunkMaterials } from '../src/scene/compose.js';
 import { pointInRing } from '../src/geo.js';
 import { createStore } from '../server/store.mjs';
 import * as THREE from 'three';
@@ -257,6 +257,52 @@ test('(i)(j) nha/cay-den: mỗi nhà đúng một ô (khối chính); ô xa khô
       for (const b of inRing) assert.equal(count.get(b), 1, `nhà ${b.id}`);
     }
   }
+});
+
+/** Bản sao cây (tán + thân) → chuỗi "dáng|ma trận|màu" (làm tròn 1e-4), sắp xếp; `near` theo cờ của mesh. */
+function treeInstances(objects) {
+  const out = [], m = new THREE.Matrix4(), c = new THREE.Color(), r = v => Math.round(v * 1e4) / 1e4;
+  for (const root of objects) root.traverse(o => {
+    if (!o.isInstancedMesh || o.material?.name !== 'cay') return;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      if (o.instanceColor) o.getColorAt(i, c);
+      out.push([o.geometry.getAttribute('position').count, !!o.userData.near, m.elements.map(r).join(','), o.instanceColor ? c.toArray().map(r).join(',') : '-'].join('|'));
+    }
+  });
+  return out.sort();
+}
+
+test('(D1) cây trong tile cùng biến thể với trang sửa: dáng, xoay, cỡ, màu, nửa gần/xa như chunkify + composeChunk của World', async () => {
+  const canh = await canhMau();
+  const { sources, areaRing, st, M } = engineSources(canh);
+  // trang sửa (World.setModel → _prepareChunks → _buildChunk): chunkify mọi cây theo bán kính khu, composeChunk với key ô gốc
+  let R = 50;
+  for (const [x, y] of areaRing) R = Math.max(R, Math.hypot(x, y));
+  const { chunks } = chunkify({ buildings: [], trees: st.trees, lamps: [], solar: [], parked: [] }, R);
+  assert.ok(chunks.length >= 2, 'fixture có nhiều ô chunkify');
+  const ctx = { mats: makeChunkMaterials(), chunkSeed: M.seed, treeLite: st.trees.length > 30000, lampsOn: true };
+  const edit = [];
+  for (const c of chunks) {
+    const g = composeChunk({ ...c, trees: c.trees }, ctx).group;
+    // chỉ cây trong areaRing (bộ dựng bỏ cây ngoài): lọc theo vị trí bản sao
+    const m = new THREE.Matrix4();
+    for (const o of g.children) if (o.name === 'Cây') {
+      const keep = [];
+      for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); if (pointInRing(m.elements[12], -m.elements[14], areaRing)) keep.push(i); }
+      const q = new THREE.InstancedMesh(o.geometry, o.material, Math.max(1, keep.length));
+      keep.forEach((i, j) => { o.getMatrixAt(i, m); q.setMatrixAt(j, m); if (o.instanceColor) { const cc = new THREE.Color(); o.getColorAt(i, cc); q.setColorAt(j, cc); } });
+      q.count = keep.length; q.userData.near = !!o.userData.near;
+      edit.push(q);
+    }
+  }
+  const want = treeInstances(edit);
+  assert.ok(want.length >= 20, `fixture có cây (${want.length} bản sao)`);
+  const xs = areaRing.map(p => p[0]), ys = areaRing.map(p => p[1]);
+  const { tiles } = planLayer(sources['cay-den'], { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] });
+  const got = treeInstances([...tiles.values()].flatMap(t => t.objects));
+  assert.equal(got.length, want.length, 'số bản sao cây');
+  assert.deepEqual(got, want);
 });
 
 test('(c)(k) hình phẳng không có đỉnh ngoài areaRing; vật 3D giữ theo điểm neo; clipToRing được xuất từ layers.mjs', async () => {
