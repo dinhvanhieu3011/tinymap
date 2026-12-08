@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const GROUND = /^ground/;          // 'ground', 'ground_and_embankment': nền riêng của GLB, dùng nền lô của tinymap
+const GROUND = /^(ground|lake_water$)/; // nền riêng của GLB ('ground', 'ground_and_embankment') và hồ riêng ('lake_water'): dùng nền lô và mặt nước CSDL của tinymap
 const LIFT_TO = 0.08;              // m: mặt nước hồ chìm nâng lên sát mặt đất tinymap
 export const GLB_LIFT = 0.15;      // m: nâng cả công trình, tránh chập chờn mặt đường/sân với mảng cỏ của lô
 

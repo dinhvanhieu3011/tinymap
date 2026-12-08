@@ -35,6 +35,14 @@ test('prepareGlb: bỏ nền, bỏ đáy hồ, gộp mesh cùng vật liệu', (
   assert.equal(merged.geometry.attributes.position.count, 48);
 });
 
+test('prepareGlb: bỏ hồ riêng của GLB (tinymap đã có mặt nước thật theo CSDL)', () => {
+  const s = fakeScene();
+  const lake = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial()); lake.name = 'lake_water'; lake.rotation.x = -Math.PI / 2; s.add(lake);
+  const p = prepareGlb(s);
+  assert.equal(s.getObjectByName('lake_water'), undefined);
+  assert.ok(p.w < 100, `footprint không tính hồ: ${p.w}`);
+});
+
 test('prepareGlb: footprint không tính nền', () => {
   const p = prepareGlb(fakeScene());
   assert.ok(near(p.w, 44), `w ${p.w}`);   // x từ -9 (mặt nước) đến 35

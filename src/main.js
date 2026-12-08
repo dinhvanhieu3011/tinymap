@@ -26,6 +26,7 @@ import skSpecs from './assets/songkhoai-specs.json';
 import { sabanLots } from './sabandata.js';
 import { buildLots } from './scene/models/index.js';
 import { mountSaban } from './saban.js';
+import { loadGlbModels, placeLotGlbs } from './scene/glb-models.js';
 import skVR from './assets/songkhoai-vr360.json';
 import skPhotoUrl from './assets/songkhoai-vr360-anh.webp'; // ảnh hiện trạng ghép từ mặt nhìn xuống ảnh 360 (scripts/vr_mosaic.py --web)
 import skPhotoMeta from './assets/songkhoai-vr360-anh.json';
@@ -877,6 +878,7 @@ async function build(ringArg) {
   await nextFrame();
   const seed = hashSeed(key);
   let built;
+  if (state.landuse?.saban) await ensureGlbModels(); // mô hình GLB công trình tải trước vì buildScene chạy đồng bộ
   state.last = { areaRing, osm, merged, seed, proj, ring };
   try {
     built = buildScene(state.last, false);
@@ -931,7 +933,7 @@ function buildScene(last, keepView) {
       const rec = planRecs.get(lu.id) ?? null; // chỉnh tay + bảng cấu hình mẫu (quy hoạch có bản ghi)
       plan = planLandUse({ parcels, proj, areaRing, osm, realBuildings: buildings, seed, density: lu.saban ? 0 : state.tune.house, roadLines: lu.roadLines, overrides: rec?.overrides, catalog: rec?.catalog ?? defaultCatalog(), keyOf: p => { const v = p.props?.[rec?.keyField || 'kyhieu']; return v == null ? null : String(v).trim(); } });
       if (lu.saban) { // bản sao 3D: mỗi lô dựng bằng mẫu chi tiết theo bảng hiện trạng; nước theo lớp mặt nước CSDL
-        const lots = sabanLots({ features: lu.saban.lots, table: lu.saban.table, roofs: lu.saban.roofs, toXY: (lo, la) => proj.toXY(lo, la) });
+        const lots = sabanLots({ features: lu.saban.lots, table: lu.saban.table, roofs: lu.saban.roofs, toXY: (lo, la) => proj.toXY(lo, la), glbReady: new Set(glbModels.keys()) });
         const m = buildLots(lots, { seed, specs: skSpecs });
         const waters = lu.saban.water.flatMap(f => (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates])
           .map(poly => ({ rings: poly.map(r => r.slice(0, -1).map(([lo, la]) => proj.toXY(lo, la))).filter(r => r.length >= 3) })));
@@ -966,13 +968,25 @@ function buildScene(last, keepView) {
     utilities: plan ? state.landuse.utilities : null, proj,
     fixedLamps: plan && state.landuse.lamps ? state.landuse.lamps.map(c => { const [x, y] = proj.toXY(c[0], c[1]); return { x, y, base: 0.05, yaw: 0, tall: true, reach: 1.4 }; }) : null,
   });
+  if (plan && state.landuse?.saban && state.saban?.lots) { // công trình GLB (setModel đã xoá cảnh cũ)
+    const placed = placeLotGlbs(state.saban.lots, glbModels);
+    world.addGlbModels(placed.map(p => p.group));
+    state.saban.glbInfo = new Map(placed.map(p => [p.lot.key, { file: p.lot.glb.file, scale: p.placement.scale, fits: p.placement.fits }]));
+    for (const p of placed) if (!p.placement.fits && !p.lot.glb.at) console.warn(`Mô hình GLB của lô ${p.lot.key} vượt ranh lô dù đã co ${Math.round(p.placement.scale * 100)}%`);
+  }
   if (plan && state.landuse?.saban && state.saban?.lots && !twinActive()) // sa bàn là màn hình mặc định của Sông Khoai
-    sabanUI = mountSaban({ host: $('pane3d'), world, lots: state.saban.lots, vr360: skVR.panoramas, proj });
+    sabanUI = mountSaban({ host: $('pane3d'), world, lots: state.saban.lots, vr360: skVR.panoramas, proj, glb: state.saban.glbInfo });
   return { ...built, gen: gen.length, plan: plan ? { buildings: plan.buildings.length, counts: plan.counts, coverage: plan.coverage, solar: plan.solar.length, roads: plan.roads.length } : null };
 }
 
 let rebuildTimer;
 let sabanUI = null; // giao diện sa bàn (chú giải, thẻ lô) khi đang xem Sông Khoai
+const glbModels = new Map(); // tên file GLB -> mô hình đã chuẩn bị; tải một lần, dùng lại cho mọi lần dựng (file thiếu thì thử lại lần build sau)
+async function ensureGlbModels() {
+  const names = Object.values(skLo.lots).filter(l => l.glb).map(l => l.glb.file);
+  const missing = [...new Set(names)].filter(n => !glbModels.has(n));
+  if (missing.length) for (const [k, v] of await loadGlbModels(missing)) glbModels.set(k, v);
+}
 function rebuildScene() {
   clearTimeout(rebuildTimer);
   rebuildTimer = setTimeout(() => {

@@ -1,6 +1,6 @@
 # Công trình GLB trong cảnh KCN Sông Khoai: thiết kế
 
-Ngày: 2026-12-08. Trạng thái: đã duyệt (bảng ghép mục 2 và các mục còn lại, ngày 2026-12-08).
+Ngày: 2026-12-08. Trạng thái: đã duyệt và đã làm xong (mục 13 ghi những chỗ khác bản thiết kế đầu và số đo thực tế).
 
 Bổ sung cho `2026-11-28-banso3d-songkhoai-design.md`: thêm một nguồn dựng thứ ba cho lô đã xây (mô hình GLB), cạnh mẫu theo loại (`kind`) và bản vẽ tay từ ảnh (`traced`).
 
@@ -58,9 +58,10 @@ Hàm thuần `fitGlb(footprint, lotRing, opts)` trong `src/scene/glb-fit.js`. Kh
 - Vào: footprint của GLB (hình chữ nhật dài × rộng, mét, sau khi bỏ `site/ground`), vòng lô (mét cục bộ, CCW), `at`, `yaw`.
 - Ra: `{ x, y, yaw, scale }`.
 - Quy tắc:
-  1. `yaw` lấy từ tuỳ chọn, mặc định theo cạnh dài nhất của hình chữ nhật nhỏ nhất bao lô.
-  2. Tâm đặt tại `at`, mặc định là tâm hình chữ nhật nhỏ nhất bao lô.
-  3. `scale` = 1 nếu cả bốn góc footprint nằm trong lô. Nếu không, thu nhỏ đều từng bước 2% đến khi bốn góc nằm trong lô. Không bao giờ lớn hơn 1. Sàn 0,5: thấp hơn thì dùng 0,5 và ghi cảnh báo.
+  1. `yaw` lấy từ tuỳ chọn. Mặc định thử 4 hướng (trục dài lô, vuông góc, cạnh dài nhất, vuông góc).
+  2. Tâm đặt tại `at`. Mặc định thử lưới 21×21 vị trí trong khung bao lô và chọn tổ hợp (hướng, vị trí) cho hệ số co lớn nhất; hoà thì ưu tiên hướng đứng trước, rồi vị trí gần tâm.
+  3. `scale` = 1 nếu chu vi footprint (bốn góc và ba điểm chia mỗi cạnh) nằm trong lô. Nếu không, thu nhỏ đều từng bước 2%. Không bao giờ lớn hơn 1. Sàn 0,5: thấp hơn thì dùng 0,5, `fits = false`, ghi cảnh báo.
+  4. Có `at` thì không co (người lập đã đặt chủ ý); `fits = false` chỉ hiện trong thẻ lô.
 - Không cắt theo ranh lô.
 - Lô nhiều mảnh: dùng mảnh lớn nhất.
 
@@ -69,11 +70,11 @@ Hàm thuần `fitGlb(footprint, lotRing, opts)` trong `src/scene/glb-fit.js`. Kh
 Dựng cảnh GLB cần `GLTFLoader` và async, trong khi `buildScene` đồng bộ. Tải trước:
 
 - `src/scene/glb-models.js`: `loadGlbModels(table)` tải mọi `glb.file` có trong bảng, song song, một lần mỗi file, trả `Map<file, { scene, footprint }>`. File lỗi: ghi `console.warn`, bỏ khỏi `Map`.
-- `main.js`: gọi trước `buildScene` khi bấm KCN Sông Khoai. Kết quả lưu trong `state.saban.glb`, dùng lại khi `buildScene` chạy lại (kéo thanh chỉnh).
+- `main.js`: `build()` gọi `ensureGlbModels()` trước `buildScene` (điểm chung của mọi đường vào Sông Khoai). Kết quả lưu trong `glbModels`, dùng lại khi `buildScene` chạy lại (kéo thanh chỉnh); file thiếu thì lần build sau thử lại.
 - `sabanLots` (`sabandata.js`): lô nào có `glb` và file đó đã tải được thì gắn `lot.glbLoaded = true`.
 - `buildLot` (`models/index.js`, vẫn hàm thuần, không đụng THREE): nếu `lot.glbLoaded` thì không gọi `traced` hay mẫu theo `kind`; chỉ trả phần đất nền và viền "đã xây" của lô. Lô `demo` không bị ảnh hưởng.
 - `world.addGlbModels(placed)` (mới, trong `world.js`): sau mỗi lần `world.setModel` (vì `setModel` gọi `clear()` xoá mọi con của `world.model`), `main.js` đặt từng GLB bằng `fitGlb` rồi gọi hàm này. Hàm clone cảnh GLB đã tải (giữ bản gốc trong `state.saban.glb` để dựng lại không phải tải lại), áp `{ x, y, yaw, scale }`, thêm vào `world.model`.
-- Bỏ node `site/ground` của GLB, giữ đường, hàng rào, cây, đèn trong GLB. Gộp mesh theo vật liệu lúc tải (`mergeGeometries`) để giảm draw call.
+- `prepareGlb` (`src/scene/glb-prepare.js`) bỏ nền riêng (`ground*`) và hồ riêng (`lake_water`) của GLB, giữ đường, hàng rào, cây, đèn; nâng mặt nước và máy sục của hồ chìm lên sát mặt đất, bỏ đáy hồ; đo footprint; gộp mesh theo vật liệu (`mergeGeometries`).
 - `clear()` dọn geometry của GLB cùng cảnh. Vật liệu và texture dùng chung giữa các bản clone nên chỉ `dispose` khi GLB bị bỏ khỏi `state.saban.glb` (đổi khu khác).
 - Mã lô gắn vào `userData.lot` của mọi mesh GLB.
 
@@ -90,7 +91,7 @@ Raycast hiện chỉ xét `buildingMeshes`. Thêm: nếu raycast trúng mesh GLB
 
 ## 8. Hiệu năng
 
-Mỗi GLB chỉ đặt một lần, chưa cần instancing hay lọc khung nhìn. Gộp mesh theo vật liệu lúc tải. Ước tính tổng khoảng 120k tam giác, 100 draw call thêm. Đo trước và sau bằng `window.tinymap.world.renderer.info`: hiện tại 367 draw call, 8,5 ms/khung, 1,03 triệu tam giác ở toàn cảnh.
+Mỗi GLB chỉ đặt một lần, chưa cần instancing hay lọc khung nhìn. Gộp mesh theo vật liệu lúc tải. Số đo thực tế ở mục 13.
 
 ## 9. Giới hạn
 
@@ -107,7 +108,7 @@ Mỗi GLB chỉ đặt một lần, chưa cần instancing hay lọc khung nhìn
   - lô nhỏ hơn footprint: thu nhỏ đến khi nằm trong lô, không dưới sàn 0,5;
   - `at` và `yaw` tuỳ chọn được tôn trọng.
 - **Unit dữ liệu:** mọi `glb.file` trong `songkhoai-lo.json` có file tương ứng trong `src/assets/models/songkhoai/`; mỗi lô trong bảng mục 2 có đúng một `glb`.
-- **E2E** (`test/songkhoai-e2e.mjs`, thêm đường `/models/songkhoai/` vào bộ chặn mạng):
+- **E2E** (`test/songkhoai-glb-e2e.mjs`, file mới; `test/songkhoai-e2e.mjs` giữ nguyên vì đang chờ HUD twin sau khi bấm nút, trong khi sa bàn không tự vào twin):
   - 8 lô dựng bằng GLB;
   - chặn một file GLB: lô đó dựng lại bằng `traced`, không lỗi console;
   - bấm vào GLB mở đúng thẻ lô.
@@ -128,3 +129,27 @@ Mỗi GLB chỉ đặt một lần, chưa cần instancing hay lọc khung nhìn
 - **Mô hình trạm xử lý nước thải có thể không khớp vị trí thật** (GLB đặt giữa lô, bản vẽ tay bám ảnh). Thẻ lô ghi "mô hình mẫu"; bản vẽ tay vẫn còn trong JSON nên đổi lại được.
 - **CX-14**: lô hẹp, nếu `at` sai thì trạm bơm đặt ngoài lô. Kiểm bằng ảnh chụp.
 - **Lô Tamagawa chưa xác nhận.**
+
+## 13. Kết quả triển khai
+
+Khác bản thiết kế đầu (phát hiện khi đo 8 GLB và dựng thử):
+
+- **Footprint đo sau khi bỏ nền GLB**, nhỏ hơn số ước ở mục 2: TBA 81×89 m, XLNT 1 155×163 m, XLNT 2 63×139 m, cấp nước 123×174 m, văn phòng 140×102 m, Tamagawa 170×315 m. Hàm đo lúc chạy, không ghi cứng.
+- **`fitGlb` tìm chỗ đặt**, không chỉ đặt giữa lô (mục 4). Hệ số co thực tế: HT-07 1,0; HT-06 0,92; CC-01 0,90; HT-08 0,86; CN-XL-09 0,84; HT-02 0,70; HT-01 0,62. Đặt giữa lô thì HT-08 chỉ co được 0,5 và không vừa.
+- **Hồ chìm của trạm XLNT** (đáy -4 m) bị nền tinymap che mất khi bỏ nền GLB: nâng mặt nước lên +0,08 m, bỏ đáy hồ.
+- **`lake_water` của trạm bơm nước thô** chồng lên hồ thật của CSDL thành một tấm nước mờ: bỏ node này.
+- **Nâng cả công trình 0,15 m** để mặt đường/sân của GLB không chập chờn với mảng cỏ của lô.
+- **CX-14**: `at` = `[106.816932, 20.979363]`, `yaw` = 81°, tính từ vị trí nhà bơm vẽ tay và hướng ra mép hồ gần nhất (17,9 m về phía 142°).
+- Twin vẫn vào được khi cảnh có GLB (8 nhóm GLB vẫn hiện trong twin).
+
+Đo trên GPU thật (RTX 3050, Chromium, 1500×900), cùng góc nhìn toàn cảnh:
+
+| | Không GLB (bản vẽ tay) | Có GLB |
+|---|---|---|
+| Thời gian dựng (bấm nút tới khi hiện sa bàn, file đọc local) | 3,5 s | 5,6 s |
+| Toàn cảnh: draw call / tam giác | 161 / 531k | 329 / 668k |
+| Toàn cảnh: ms mỗi khung (có chờ GPU) | 7,0 | 12,2 |
+| Zoom sát: ms mỗi khung | 5,4 | 6,8 |
+| Geometry / texture | 164 / 3 | 330 / 71 |
+
+Draw call tăng khoảng 170, nhiều hơn ước tính 100 ở bản thiết kế đầu. Nếu cần giảm: gộp mesh xuyên GLB, hoặc gộp texture của các công trình.

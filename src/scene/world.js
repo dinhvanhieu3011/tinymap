@@ -98,6 +98,7 @@ export class World {
     this.trafficSpans = null;
     this._trafficHour = null;
     this.glowMesh = null;
+    this.glbRoot = null;
     this.chunks = null;
     this.buildingMeshes = [];
     this._disposeTint(); // setModel dựng lại theo _tint
@@ -187,6 +188,18 @@ export class World {
     this.setUnderground(!!(this.util && this.undergroundOn));
     if (this._tint) this._buildTint();
     return { trees: trees.length, lamps: lamps.length, chunks: this.chunks.length };
+  }
+
+  /** Thêm các nhóm GLB công trình (đã đặt, từ placeLotGlbs) vào cảnh. Gọi sau setModel vì setModel xoá cảnh cũ. */
+  addGlbModels(groups) {
+    if (this.glbRoot) { this.model.remove(this.glbRoot); this.glbRoot = null; }
+    if (!groups.length) return;
+    const root = new THREE.Group();
+    root.name = 'Công trình GLB';
+    for (const g of groups) root.add(g);
+    root.visible = !this.undergroundOn;
+    this.model.add(root);
+    this.glbRoot = root;
   }
 
   setLamps(on) {
@@ -629,6 +642,7 @@ export class World {
     if (this.util) this.util.under.visible = on;
     if (this.basemap?.group) this.basemap.group.visible = !on; // ảnh nền nằm ngay dưới mặt đất, che ống
     if (this.chunkRoot) this.chunkRoot.visible = !on; // nhà, cây, đèn che mạng lưới
+    if (this.glbRoot) this.glbRoot.visible = !on;
     if (this.traffic) this.traffic.group.visible = !on;
     // mặt đất, đường, nước ẩn hẳn; nét bó vỉa (trong nhóm ngầm) giữ định hướng
     for (const o of this.model.children) if (['Nền', 'Đường', 'Mảng xanh', 'Mặt nước', 'Cầu', 'Trụ cầu', 'Tường rào'].includes(o.name)) o.visible = !on;
@@ -661,6 +675,9 @@ export class World {
       if (this.undergroundOn && this.util) { this.tipEl.hidden = true; return; } // chế độ ngầm: chỉ chọn hạ tầng
       const hit = this.buildingMeshes?.length ? ray.intersectObjects(this.buildingMeshes, false)[0] : null;
       const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+      // công trình GLB: trúng mô hình (gần hơn nhà, nếu có) thì chọn đúng lô của nó
+      const gHit = this.glbRoot?.visible ? ray.intersectObject(this.glbRoot, true)[0] : null;
+      if (gHit && (!hit || gHit.distance <= hit.distance) && gHit.object.userData.lot && this.onLotPick?.(gHit.object.userData.lot, sx, sy)) { this.tipEl.hidden = true; return; }
       // onLotPick trả true = đã xử lý (twin); không thì rơi về tip nhà / onGroundPick như cũ
       if (!hit) {
         // mặt đất y = 0: báo toạ độ (x Đông, y Bắc) cho ngoài, vd. tra ô đất quy hoạch

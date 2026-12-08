@@ -126,6 +126,8 @@ Bản sao của twin Phú Hà cho KCN Sông Khoai, mã nguồn riêng ở `src/t
 
 **Chưa có dữ liệu:** cổng, camera, bãi đỗ, đầu báo cháy. Các mục này hiện "Chưa có dữ liệu", không sinh cảnh báo cổng, camera hay khói.
 
+**Công trình đặc biệt dựng bằng mô hình GLB:** 8 lô (TBA 110 kV HT-06 và HT-08, trạm XLNT HT-01 và HT-07, trạm cấp nước HT-02, văn phòng Amata CC-01, trạm bơm nước thô CX-14, nhà máy Tamagawa CN-XL-09) dùng file `.glb` trong `src/assets/models/songkhoai/`, thay bản vẽ tay theo ảnh VR360. Khai báo bằng trường `glb` của lô trong `src/assets/songkhoai-lo.json` (`file`, tuỳ chọn `at` lon/lat và `yaw` độ). GLB được co đều cho vừa lô (không bao giờ phóng to), thẻ lô ghi "Mô hình 3D" và tỉ lệ. File là file rời: `npm run build` chép sang `dist/models/songkhoai/`, cần phục vụ cùng thư mục với `index.html`. Mở bằng `file://` hoặc thiếu file thì lô tự về bản vẽ tay. Lô Tamagawa chưa xác nhận bằng dữ liệu (CN-XL-09 là ứng viên gần nhất). Kiểm thử: `npm run build && node test/songkhoai-glb-e2e.mjs`.
+
 **Mã lô:** 108 lô không có ký hiệu trong CSDL được đặt mã có hậu tố `-S` (vd. `CD-S001` cây xanh chuyên dụng, `HT-S01` hạ tầng kỹ thuật). Sông, kênh, hồ không tính là lô.
 
 **Sinh lại dữ liệu** khi CSDL đổi (chỉ đọc, mật khẩu qua biến môi trường, không ghi ra file):

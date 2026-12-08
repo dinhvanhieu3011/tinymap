@@ -20,7 +20,7 @@ function el(tag, cls, text, parent) {
  * host: phần tử chứa (pane 3D). world: World (onLotPick, setLots). lots: từ sabanLots. toXY không cần.
  * vr360: [{ label, url, c:[lon,lat] }], proj: { toXY }. Trả { destroy() }.
  */
-export function mountSaban({ host, world, lots, vr360 = [], proj }) {
+export function mountSaban({ host, world, lots, vr360 = [], proj, glb = new Map() }) {
   const byKey = new Map();
   for (const l of lots) {
     const e = byKey.get(l.key);
@@ -56,6 +56,8 @@ export function mountSaban({ host, world, lots, vr360 = [], proj }) {
     if (l.params.coverage) kv('Mật độ xây dựng (QH)', `${Math.round(l.params.coverage * 100)}%`);
     kv('Công trình', KIND_VN[l.kind] || l.kind);
     kv('Trạng thái', l.state === 'built' ? 'Đã xây, dựng theo hiện trạng' : 'Chưa xây, dựng theo quy hoạch (demo)');
+    const g = glb.get(key);
+    if (g) kv('Mô hình 3D', `${g.file}.glb${g.scale < 0.995 ? `, thu nhỏ ${Math.round(g.scale * 100)}%` : ''}${g.fits ? '' : ', một phần ngoài ranh lô'}`);
     if (l.evidence.length) kv('Nguồn', l.evidence.join(', '));
     if (l.note) el('p', 'saban-card__note', l.note, card);
     // ảnh 360 gần nhất (trong 800 m)
