@@ -385,3 +385,68 @@ test('vật liệu PBR + ma trận thế giới: bbox khớp Box3.setFromObject 
   got.max.forEach((v, i) => assert.ok(Math.abs(v - exact.max.getComponent(i)) < 0.01, `max[${i}] ${v} ≠ ${exact.max.getComponent(i)}`));
   for (let i = 0; i < 3; i++) assert.ok(r.bbox.min[i] <= got.min[i] + 0.01 && r.bbox.max[i] >= got.max[i] - 0.01, `bbox chứa hình (trục ${i})`);
 });
+
+/** Mặt ngang 3000 × 20 m, hai mức y cách nhau 3 mm trong cùng một mesh (như mảng xanh: cỏ 0,012 dưới sân 0,015). */
+function haiMuc(mat) {
+  const pos = [];
+  for (const [y, z0] of [[0.012, 0], [0.015, -10]]) pos.push(-1500, y, z0, 1500, y, z0, -1500, y, z0 - 10, 1500, y, z0, 1500, y, z0 - 10, -1500, y, z0 - 10);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat ?? new THREE.MeshStandardMaterial());
+  m.name = 'Mảng xanh';
+  return m;
+}
+/** Mọi đỉnh của node `name` trong hệ thế giới, sắp xếp. */
+function worldVerts(doc, name) {
+  const node = meshNodes(doc).find(n => n.getName() === name);
+  const W = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+  const pos = node.getMesh().listPrimitives()[0].getAttribute('POSITION'), out = [], v = [0, 0, 0];
+  for (let i = 0; i < pos.getCount(); i++) { pos.getElement(i, v); out.push(new THREE.Vector3(...v).applyMatrix4(W).toArray()); }
+  return { node, pos, verts: out.sort(cmp) };
+}
+
+test('exactPosition: mesh được chọn giữ POSITION float32 đúng từng đỉnh (hai mức y cách 3 mm không trùng); mesh khác vẫn lượng tử', async () => {
+  const src = haiMuc();
+  src.position.set(120, 0, -40); // ma trận node khác đơn vị: phải giữ nguyên, không nhân phép lượng tử
+  const want = [];
+  const p = src.geometry.getAttribute('position');
+  src.updateWorldMatrix(true, false);
+  for (let i = 0; i < p.count; i++) want.push(new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(src.matrixWorld).toArray());
+  want.sort(cmp);
+  const other = haiMuc();
+  other.name = 'Khác';
+
+  // mặc định (không tuỳ chọn): bước lượng tử 1500/32767 ≈ 46 mm → hai mức 0,012 / 0,015 sập về một
+  const plain = await readBack((await writeGlb([src, other])).buf);
+  const pv = worldVerts(plain.doc, 'Mảng xanh');
+  assert.equal(new Set(pv.verts.map(v => v[1].toFixed(4))).size, 1, 'đối chứng: lượng tử 16 bit làm trùng hai mức');
+
+  const r = await writeGlb([src, other], { exactPosition: o => o.name === 'Mảng xanh' });
+  const { doc, json } = await readBack(r.buf);
+  const ex = worldVerts(doc, 'Mảng xanh');
+  assert.equal(ex.pos.getComponentType(), 5126, 'POSITION FLOAT');
+  assert.equal(ex.pos.getNormalized(), false);
+  assert.deepEqual(ex.node.getMatrix(), src.matrixWorld.toArray(), 'ma trận node = matrixWorld gốc');
+  assert.equal(ex.verts.length, want.length);
+  ex.verts.forEach((v, i) => v.forEach((c, k) => assert.ok(Math.abs(c - want[i][k]) < 1e-9, `đỉnh ${i}[${k}] ${c} ≠ ${want[i][k]}`)));
+  assert.deepEqual([...new Set(ex.verts.map(v => v[1]))].sort(), [Math.fround(0.012), Math.fround(0.015)]);
+  // mesh không được chọn: vẫn lượng tử như cũ
+  assert.equal(worldVerts(doc, 'Khác').pos.getComponentType(), 5122, 'mesh khác vẫn SHORT');
+  // thuộc tính tạm không lọt ra GLB; vẫn nén meshopt; tất định từng byte
+  for (const m of json.meshes) for (const pr of m.primitives) assert.deepEqual(Object.keys(pr.attributes).sort(), ['NORMAL', 'POSITION']);
+  assert.ok(json.extensionsUsed.includes('EXT_meshopt_compression'));
+  const again = await writeGlb([haiMuc(), other].map((m, i) => { if (!i) m.position.set(120, 0, -40); return m; }), { exactPosition: o => o.name === 'Mảng xanh' });
+  assert.ok(again.buf.equals(r.buf), 'tất định: cùng đầu vào → cùng byte');
+});
+
+test('exactPosition: dùng chung geometry giữa mesh chọn / không chọn; InstancedMesh không bị đụng', async () => {
+  const a = haiMuc(), b = new THREE.Mesh(a.geometry, a.material);
+  b.name = 'Khác';
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial(), 2);
+  im.name = 'Mảng xanh';
+  im.setMatrixAt(0, new THREE.Matrix4().makeTranslation(5, 0, 5)); im.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-5, 0, 5));
+  const { doc } = await readBack((await writeGlb([a, b, im], { exactPosition: o => o.name === 'Mảng xanh' })).buf);
+  const types = meshNodes(doc).map(n => [n.getName(), n.getMesh().listPrimitives()[0].getAttribute('POSITION').getComponentType(), !!n.getExtension('EXT_mesh_gpu_instancing')]);
+  assert.deepEqual(types, [['Mảng xanh', 5126, false], ['Khác', 5122, false], ['Mảng xanh', 5122, true]]);
+});

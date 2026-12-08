@@ -14,6 +14,8 @@ export const MAX_LEAF_BYTES = 8 * 1024 * 1024;
 const CUSTOM = { aInfo: '_AINFO', aRoad: '_AROAD' };
 const TYPE = { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4' };
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Thuộc tính tạm giữ POSITION float32 qua meshopt (opts.exactPosition); không còn trong GLB ra. */
+const EXACT_POS = '_POSF';
 
 let ioPromise = null;
 /** NodeIO dùng chung, cùng kiểu server/models.mjs (meshopt cần `ready` một lần), thêm instancing + feature/metadata. */
@@ -168,6 +170,9 @@ function toMaterial(doc, m) {
  * `types` ({ <thuộc tính>: 'STRING'|'INT32'|'FLOAT32'|'BOOLEAN' }) ép kiểu cột thay cho kiểu đoán theo dữ liệu.
  * Nén: meshopt mức 'high' — POSITION lượng tử 16 bit, COLOR_0 16 bit (unsigned short chuẩn hoá), NORMAL lọc bát diện 8 bit;
  * _AINFO/_AROAD/_FEATURE_ID_0/instancing chỉ nén không mất (filter NONE), vẫn là FLOAT/UNSIGNED_SHORT.
+ * opts.exactPosition(o) → true (chỉ Mesh thường, không InstancedMesh): POSITION của mesh đó ghi FLOAT không lượng tử (nén meshopt
+ * không mất), node giữ đúng matrixWorld — cho hình phẳng có nhiều mức y cách nhau vài mm trong một mesh cỡ trăm mét (bước lượng tử
+ * 16 bit theo hộp mesh là cạnh / 65 535, làm trùng / đảo các mức). Không có tuỳ chọn → kết quả từng byte như trước.
  * Trả { buf, bytes, bbox: { min, max } } — bbox trong hệ cảnh, = Box3.setFromObject gộp mọi object (kể cả instance).
  * Không còn hình nào (mảng rỗng hoặc mọi object 0 đỉnh) → ném Error('Không có hình để ghi').
  */
@@ -193,15 +198,20 @@ export async function writeGlb(objects, opts = {}) {
 
   const mats = new Map();
   const meshCache = new Map();
+  const exactOf = typeof opts.exactPosition === 'function' ? o => !o.isInstancedMesh && !!opts.exactPosition(o) : () => false;
+  const exactPrims = new Set(), exactNodes = new Map(); // node → ma trận gốc (meshopt nhân thêm phép lượng tử vào node)
   let featured = 0; // số primitive nhận _FEATURE_ID_0
   const toMesh = o => {
     const g = o.geometry;
-    const key = g.uuid + '|' + o.material.uuid;
+    const exact = exactOf(o);
+    const key = g.uuid + '|' + o.material.uuid + (exact ? '|f' : '');
     if (meshCache.has(key)) return meshCache.get(key);
     if (!mats.has(o.material)) mats.set(o.material, toMaterial(doc, o.material));
     const prim = doc.createPrimitive().setMaterial(mats.get(o.material));
     const pos = g.getAttribute('position');
     prim.setAttribute('POSITION', accessor(toFloat32(pos), 3));
+    // bản sao float32 đi cùng mọi bước weld/reorder (thuộc tính `_` không bị lượng tử), thay lại POSITION sau meshopt
+    if (exact) { prim.setAttribute(EXACT_POS, accessor(toFloat32(pos), 3)); exactPrims.add(prim); }
     const nor = g.getAttribute('normal');
     if (nor) prim.setAttribute('NORMAL', accessor(toFloat32(nor), 3));
     const col = g.getAttribute('color');
@@ -237,6 +247,7 @@ export async function writeGlb(objects, opts = {}) {
   const m = new THREE.Matrix4(), t = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
   for (const o of meshes) {
     const node = doc.createNode(o.name).setMatrix(o.matrixWorld.toArray()).setMesh(toMesh(o));
+    if (exactOf(o)) exactNodes.set(node, o.matrixWorld.toArray());
     if (o.isInstancedMesh) {
       const n = Math.min(o.count, o.instanceMatrix.count);
       const T = new Float32Array(n * 3), R = new Float32Array(n * 4), S = new Float32Array(n * 3);
@@ -265,6 +276,13 @@ export async function writeGlb(objects, opts = {}) {
     // còn lại (kể cả _AINFO/_AROAD) nén meshopt không mất.
     meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: 16, quantizeColor: 16 }),
   );
+  // exactPosition: POSITION float32 (bản sao `_POSF` đã qua cùng weld/reorder) thay bản lượng tử; node về ma trận gốc
+  for (const prim of exactPrims) {
+    const q = prim.getAttribute('POSITION'), f = prim.getAttribute(EXACT_POS);
+    prim.setAttribute('POSITION', f).setAttribute(EXACT_POS, null);
+    if (!q.listParents().some(p => p !== doc.getRoot())) q.dispose();
+  }
+  for (const [node, mat] of exactNodes) node.setMatrix(mat);
   const io = await getIO();
   const buf = Buffer.from(await io.writeBinary(doc));
   return { buf, bytes: buf.length, bbox: { min: box.min.toArray(), max: box.max.toArray() } };

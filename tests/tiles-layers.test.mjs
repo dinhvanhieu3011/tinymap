@@ -278,6 +278,36 @@ test('(c)(k) hình phẳng không có đỉnh ngoài areaRing; vật 3D giữ th
   for (const s of all.filter(x => !FLAT.has(x.name))) for (const u of s.units) assert.ok(s.name === 'Lô' || pointInRing(u.x, u.y, areaRing), s.name);
 });
 
+test('hình phẳng trong GLB giữ đúng các mức cao độ của nguồn (POSITION float32): mảng xanh/đường/nền không trùng, không đảo', async () => {
+  const { res } = await mau();
+  const { sources } = engineSources(await canhMau());
+  const want = new Map();
+  for (const s of Object.values(sources).flat()) if (FLAT.has(s.name)) {
+    const ys = want.get(s.name) ?? new Set();
+    for (const m of s.build(s.units)) { const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) ys.add(Math.fround(p.getY(i))); }
+    want.set(s.name, ys);
+  }
+  assert.ok(want.get('Mảng xanh').size >= 2, 'fixture có ≥ 2 mức mảng xanh');
+  const got = new Map();
+  const x = await io();
+  for (const lop of ['mat-phang', 'duong-nuoc']) {
+    for (const f of (await fs.readdir(res.layers[lop].dir)).filter(f => f.endsWith('.glb'))) {
+      const doc = await x.read(path.join(res.layers[lop].dir, f));
+      for (const node of doc.getRoot().listNodes()) {
+        const m = node.getMesh();
+        if (!m || !FLAT.has(m.getName())) continue;
+        const W = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+        const pos = m.listPrimitives()[0].getAttribute('POSITION'), v = [0, 0, 0];
+        assert.equal(pos.getComponentType(), 5126, `${lop}/${f} ${m.getName()}: POSITION FLOAT`);
+        const ys = got.get(m.getName()) ?? new Set();
+        for (let i = 0; i < pos.getCount(); i++) { pos.getElement(i, v); ys.add(Math.fround(new THREE.Vector3(...v).applyMatrix4(W).y)); }
+        got.set(m.getName(), ys);
+      }
+    }
+  }
+  for (const [name, ys] of want) assert.deepEqual([...got.get(name)].sort((a, b) => a - b), [...ys].sort((a, b) => a - b), `${name}: mức y`);
+});
+
 test('(d) canh không khaoSat → không có đường nội bộ, không lỗi; (e) không nước → duong-nuoc vẫn dựng, không mesh nước', async () => {
   const { res } = await mau();
   for (const f of (await fs.readdir(res.layers['mat-phang'].dir)).filter(f => f.endsWith('.glb'))) {

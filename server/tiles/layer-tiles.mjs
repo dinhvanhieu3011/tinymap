@@ -100,9 +100,10 @@ function featureRows(objects, spec) {
 }
 
 /** GLB của một ô từ hình THREE: bảng thuộc tính theo `features` (xem featureRows) + writeGlb. → { buf, bytes, bbox }. */
-export async function encodeTile(objects, features = null) {
+export async function encodeTile(objects, features = null, { exactPosition = null } = {}) {
   const props = featureRows(objects, features);
-  return writeGlb(objects, props ? { features: { name: features.name, ids: features.ids, props, types: features.types } } : {});
+  const opts = exactPosition ? { exactPosition } : {};
+  return writeGlb(objects, props ? { ...opts, features: { name: features.name, ids: features.ids, props, types: features.types } } : opts);
 }
 
 /**
@@ -113,7 +114,7 @@ export async function encodeTile(objects, features = null) {
  * → LayerInfo { dir, bytes, files, box: { min:[3], max:[3] }, tiles } (hệ cảnh) hoặc null nếu lớp không có hình.
  * Ô vượt MAX_LEAF_BYTES → ném lỗi (lá ≤ 350 m nên không xảy ra ở quy mô hiện tại; xảy ra thì phải hạ LEAF_SIZE).
  */
-export async function writeLayer(sources, { bounds, dir, features = null, refine = 'ADD', coarseSize = COARSE_SIZE, encode = null }) {
+export async function writeLayer(sources, { bounds, dir, features = null, refine = 'ADD', coarseSize = COARSE_SIZE, encode = null, exactPosition = null }) {
   const plan = planLayer(sources, bounds, { coarseSize });
   if (!plan) return null;
   const { root, tiles } = plan;
@@ -122,7 +123,7 @@ export async function writeLayer(sources, { bounds, dir, features = null, refine
   const box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   const uri = new Map(), xz = new Map();
   for (const [n, t] of tiles) {
-    const r = encode ? await encode(t, n) : await encodeTile(t.objects, features);
+    const r = encode ? await encode(t, n) : await encodeTile(t.objects, features, { exactPosition });
     if (r.bytes > MAX_LEAF_BYTES) throw new Error(`layers: ô ${n.id} của ${path.basename(dir)} nặng ${r.bytes} B > MAX_LEAF_BYTES`);
     const file = n.id + '.glb';
     await fs.writeFile(path.join(dir, file), r.buf);
