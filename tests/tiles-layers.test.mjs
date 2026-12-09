@@ -103,7 +103,7 @@ const matNames = buf => new Set((glbJson(buf).materials || []).map(m => m.name))
 let mauP = null;
 /** Một lần dựng chung cho các test đọc kết quả của fixture mẫu. */
 function mau() {
-  mauP ??= (async () => { const outDir = await tmpDir(); return { outDir, res: await buildEngineLayers(await canhMau(), { outDir }) }; })();
+  mauP ??= (async () => { const outDir = await tmpDir(); return { outDir, res: await buildEngineLayers(await canhMau(), { outDir, engineBuildings: true }) }; })();
   return mauP;
 }
 
@@ -398,7 +398,7 @@ test('(d) canh không khaoSat → không có đường nội bộ, không lỗi;
   const dry = await canhMau();
   delete dry.nen.nuoc;
   const outDir = await tmpDir();
-  const r = await buildEngineLayers(dry, { outDir });
+  const r = await buildEngineLayers(dry, { outDir, engineBuildings: true });
   assert.ok(r.layers['duong-nuoc'], 'vẫn có duong-nuoc');
   const { glbs } = await checkLayer(r.layers['duong-nuoc']);
   for (const [f, buf] of glbs) {
@@ -420,7 +420,7 @@ test('(n) lô suy biến (diện tích 0 / thẳng hàng) không làm sập dự
     { id: 'lo-diem', ma: 'DIEM', geom: { type: 'Polygon', coordinates: [[[x, y], [x, y], [x, y], [x, y]]] }, chiTieu: {} },
   );
   const outDir = await tmpDir();
-  const r = await buildEngineLayers(canh, { outDir });
+  const r = await buildEngineLayers(canh, { outDir, engineBuildings: true });
   assert.equal(r.stats.droppedLots, 2);
   const { glbs } = await checkLayer(r.layers.lo);
   const x2 = await io();
@@ -434,7 +434,7 @@ test('(n) lô suy biến (diện tích 0 / thẳng hàng) không làm sập dự
   // chỉ còn lô suy biến → lớp lo không có đối tượng: không khoá, không thư mục, không ném lỗi
   canh.lo = canh.lo.slice(-2);
   const out2 = await tmpDir();
-  const r2 = await buildEngineLayers(canh, { outDir: out2 });
+  const r2 = await buildEngineLayers(canh, { outDir: out2, engineBuildings: true });
   assert.equal(r2.stats.droppedLots, 2);
   assert.ok(!('lo' in r2.layers));
   assert.ok(!existsSync(path.join(out2, 'lo')));
@@ -493,7 +493,7 @@ test('(f) không có lô → không có khoá lo, không có thư mục lo', asy
   const canh = await canhMau();
   canh.lo = [];
   const outDir = await tmpDir();
-  const r = await buildEngineLayers(canh, { outDir });
+  const r = await buildEngineLayers(canh, { outDir, engineBuildings: true });
   assert.ok(!('lo' in r.layers));
   assert.ok(!existsSync(path.join(outDir, 'lo')));
   assert.deepEqual((await fs.readdir(outDir)).sort(), Object.keys(r.layers).sort());
@@ -503,7 +503,7 @@ test('(f) không có lô → không có khoá lo, không có thư mục lo', asy
 test('(l) tất định: hai lần dựng cùng canh → tileset.json và GLB giống từng byte', async () => {
   const { outDir: a } = await mau();
   const b = await tmpDir();
-  await buildEngineLayers(await canhMau(), { outDir: b });
+  await buildEngineLayers(await canhMau(), { outDir: b, engineBuildings: true });
   for (const lop of ENGINE_LAYERS) {
     const fa = (await fs.readdir(path.join(a, lop))).sort(), fb = (await fs.readdir(path.join(b, lop))).sort();
     assert.deepEqual(fa, fb);
@@ -514,7 +514,7 @@ test('(l) tất định: hai lần dựng cùng canh → tileset.json và GLB gi
 test('dữ liệu thật Sông Khoai (bỏ qua nếu không có data/du-an/songkhoai)', { skip: !existsSync(REAL) }, async () => {
   const canh = await createStore(fileURLToPath(new URL('../data', import.meta.url))).readCanh('songkhoai');
   const outDir = await tmpDir();
-  const r = await buildEngineLayers(canh, { outDir });
+  const r = await buildEngineLayers(canh, { outDir, engineBuildings: true });
   assert.deepEqual(Object.keys(r.stats).sort(), ['clipFailed', 'droppedLots', 'triFailed']);
   assert.deepEqual(Object.keys(r.layers), ENGINE_LAYERS);
   for (const info of Object.values(r.layers)) await checkLayer(info);

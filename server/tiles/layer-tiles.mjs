@@ -61,6 +61,15 @@ export function planLayer(sources, bounds, { coarseSize = COARSE_SIZE } = {}) {
       n.children.forEach(c => mark(c, h));
     };
     mark(root, null);
+    // lá đồng thời là nút xa (lá 350 m đứng một mình dưới cha > coarseSize): ô thô (REPLACE, hộp thô) và ô gần (mẫu đầy đủ) khác
+    // kiểu đối tượng nên không chung một ô được → bọc thêm một mức con cùng hộp để chứa hình gần
+    for (const [n, h] of [...coarseOf]) {
+      if (h !== n || n.children.length) continue;
+      const kid = { ...n, id: n.id + '-0', depth: n.depth + 1, children: [], coarse: false };
+      n.children = [kid];
+      coarseOf.delete(n);
+      coarseOf.set(kid, n);
+    }
   }
   walk(root, n => {
     if (n.children.length) return;

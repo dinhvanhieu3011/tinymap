@@ -95,7 +95,7 @@ async function resolveExternal(file, parent = I4) {
 test('(a) dựng thành công: v1/, con trỏ, meta đủ trường, tat-ca đúng các lớp có mặt', async () => {
   const root = await makeProject();
   const logs = [];
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok, log: m => logs.push(m) });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok, log: m => logs.push(m) });
   assert.equal(r.loi, undefined, r.loi);
   assert.equal(r.rev, 1);
   assert.equal(r.dir, path.join(tilesDir(root), 'v1'));
@@ -148,7 +148,7 @@ test('(a-thật) validator thật trên dự án không lô: công bố được
   // dự án có lô: validator thật báo METADATA_INVALID_LENGTH ở nha/lo/cong-trinh (gltf-out đệm bufferView bảng thuộc tính tới bội 8)
   // — xem test todo dưới. Dự án không lô, không chỗ đặt: các lớp không có bảng thuộc tính.
   const root = await makeProject({ ct: false, noLots: true });
-  const r = await buildProject({ dataRoot: root, duAn: 'mau' });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau' });
   assert.equal(r.loi, undefined, r.loi);
   assert.equal(r.rev, 1);
   const meta = await readJson(path.join(r.dir, 'meta.json'));
@@ -175,7 +175,7 @@ test('defaultValidate báo lỗi thật (tileset hỏng) theo tệp', async () =
 // các lớp có bảng thuộc tính (nha, lo, cong-trinh).
 test('validator thật trên dự án có lô + chỗ đặt: công bố được, không lỗi', async () => {
   const root = await makeProject();
-  const r = await buildProject({ dataRoot: root, duAn: 'mau' });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau' });
   assert.equal(r.loi, undefined, r.loi);
   assert.equal(r.rev, 1);
   assert.equal((await readJson(path.join(tilesDir(root), 'hien-hanh.json'))).rev, 1);
@@ -187,8 +187,8 @@ test('validator thật trên dự án có lô + chỗ đặt: công bố đượ
 
 test('(b) dựng lại: v2 cạnh v1; sau 4 lần chỉ còn 3 thư mục v*, con trỏ ở bản mới nhất', async () => {
   const root = await makeProject({ ct: false });
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 1);
-  const r2 = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })).rev, 1);
+  const r2 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   assert.equal(r2.rev, 2);
   assert.deepEqual((await ls(tilesDir(root))).filter(n => n.startsWith('v')), ['v1', 'v2']);
   assert.equal((await readJson(path.join(tilesDir(root), 'hien-hanh.json'))).rev, 2);
@@ -196,8 +196,8 @@ test('(b) dựng lại: v2 cạnh v1; sau 4 lần chỉ còn 3 thư mục v*, co
   for (const lop of ['duong-nuoc', 'nha', 'tat-ca']) {
     assert.equal(await fs.readFile(path.join(tilesDir(root), 'v1', lop, 'tileset.json'), 'utf8'), await fs.readFile(path.join(tilesDir(root), 'v2', lop, 'tileset.json'), 'utf8'), lop);
   }
-  await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
-  const r4 = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
+  const r4 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   assert.equal(r4.rev, 4);
   assert.deepEqual((await ls(tilesDir(root))).filter(n => n.startsWith('v')), ['v2', 'v3', 'v4']);
   assert.equal((await readJson(path.join(tilesDir(root), 'hien-hanh.json'))).rev, 4);
@@ -205,11 +205,11 @@ test('(b) dựng lại: v2 cạnh v1; sau 4 lần chỉ còn 3 thư mục v*, co
 
 test('(c) validate báo lỗi → con trỏ giữ nguyên, không .tmp-*, nhật ký có dòng lỗi', async () => {
   const root = await makeProject({ ct: false });
-  await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const before = await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8');
   let seen = null;
   const bad = async dir => { seen = await ls(dir); return { errors: ['nha/tileset.json: /root BOUNDING_VOLUME_INVALID: hỏng'], warnings: [] }; };
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: bad });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: bad });
   assert.match(r.loi, /kiểm tile: 1 lỗi — nha\/tileset.json/);
   assert.ok(seen.includes('meta.json') === false && seen.includes('nha') && seen.includes('tat-ca'), 'validate thấy thư mục tạm đã đủ lớp');
   assert.equal(await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8'), before);
@@ -226,7 +226,7 @@ test('(d) .tmp-9 còn sót từ trước bị dọn', async () => {
   await fs.mkdir(path.join(tilesDir(root), '.tmp-9', 'nha'), { recursive: true });
   await fs.writeFile(path.join(tilesDir(root), '.tmp-9', 'nha', 't.glb'), 'dở');
   const logs = [];
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok, log: m => logs.push(m) });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok, log: m => logs.push(m) });
   assert.equal(r.rev, 1);
   assert.deepEqual(await ls(tilesDir(root)), ['hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1']);
   assert.ok(logs.includes('dọn .tmp-9 còn sót'));
@@ -235,7 +235,7 @@ test('(d) .tmp-9 còn sót từ trước bị dọn', async () => {
 test('(e) không khaoSat, không caoDo → thành công, caoDo mặc định 0/0', async () => {
   const root = await makeProject({ ct: false });
   assert.equal(await exists(path.join(root, 'du-an', 'mau', 'khao-sat.json')), false);
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const meta = await readJson(path.join(r.dir, 'meta.json'));
   assert.deepEqual(meta.caoDo, { geoidN: 0, sanNen: 0, nguon: 'mặc định' });
   const ts = await readJson(path.join(r.dir, 'nha', 'tileset.json'));
@@ -244,7 +244,7 @@ test('(e) không khaoSat, không caoDo → thành công, caoDo mặc định 0/0
 
 test('(f) không có chỗ đặt → không lớp cong-trinh, tat-ca hợp lệ không trỏ cong-trinh', async () => {
   const root = await makeProject({ ct: false });
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   assert.equal(await exists(path.join(r.dir, 'cong-trinh')), false);
   const meta = await readJson(path.join(r.dir, 'meta.json'));
   assert.equal(meta.layers['cong-trinh'], undefined);
@@ -255,7 +255,7 @@ test('(f) không có chỗ đặt → không lớp cong-trinh, tat-ca hợp lệ
 
 test('(g) transform ở gốc mọi lớp = enuToEcef(goc, geoidN + sanNen); hộp không đổi', async () => {
   const root = await makeProject({ caoDo: { geoidN: -25.19, sanNen: 0, nguon: 'thử' } });
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const duAn = await readJson(path.join(root, 'du-an', 'mau', 'du-an.json'));
   assert.equal(ellipsoidHeight(duAn), -25.19);
   const want = enuToEcef(106.81, 20.975, -25.19);
@@ -271,7 +271,7 @@ test('(g) transform ở gốc mọi lớp = enuToEcef(goc, geoidN + sanNen); h�
   // ngoài transform, tileset của lớp giữ nguyên như buildEngineLayers ghi (hộp không đổi)
   const out = await fs.mkdtemp(path.join(os.tmpdir(), 'tiles-publish-'));
   TMP.push(out);
-  await buildEngineLayers(await createStore(root).readCanh('mau'), { outDir: out });
+  await buildEngineLayers(await createStore(root).readCanh('mau'), { outDir: out, engineBuildings: true });
   for (const lop of ['duong-nuoc', 'nha', 'lo']) {
     const ts = await readJson(path.join(r.dir, lop, 'tileset.json'));
     delete ts.root.transform;
@@ -287,7 +287,7 @@ test('(g) transform ở gốc mọi lớp = enuToEcef(goc, geoidN + sanNen); h�
 
 test('(h) tat-ca: chỉ 4 lớp, không mat-phang/lo; vị trí ECEF qua tat-ca = qua lớp trực tiếp (transform áp đúng một lần)', async () => {
   const root = await makeProject({ caoDo: { geoidN: -25.19, sanNen: 3, nguon: 'thử' } });
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const { ts: tatCa, out } = await resolveExternal(path.join(r.dir, 'tat-ca', 'tileset.json'));
   assert.equal(tatCa.root.transform, undefined);
   const uris = tatCa.root.children.map(c => c.content.uri);
@@ -368,7 +368,7 @@ test('hộp ô (ENU z-up) chứa MỌI đỉnh của nội dung ô và của m�
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
   io.setLogger(new Logger(Logger.Verbosity.SILENT));
   const root = await makeProject();
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   assert.equal(r.loi, undefined, r.loi);
   const layers = Object.keys((await readJson(path.join(r.dir, 'meta.json'))).layers).sort();
   for (const lop of ['nha', 'lo', 'cong-trinh']) assert.ok(layers.includes(lop), lop);
@@ -406,28 +406,28 @@ test('hộp ô (ENU z-up) chứa MỌI đỉnh của nội dung ô và của m�
 
 test('(i) builder ném lỗi (khao-sat hỏng) hoặc validate ném → con trỏ giữ nguyên, không .tmp-*, nhật ký có loi', async () => {
   const root = await makeProject({ ct: false });
-  await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const before = await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8');
   // validate ném sau khi mọi lớp đã ghi vào .tmp-2 (thư mục dở có thật)
-  const r1 = await buildProject({ dataRoot: root, duAn: 'mau', validate: async () => { throw new Error('validator sập'); } });
+  const r1 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: async () => { throw new Error('validator sập'); } });
   assert.equal(r1.loi, 'validator sập');
   // khao-sat.json qua được readCanh nhưng làm engine ném lỗi
   await fs.writeFile(path.join(root, 'du-an', 'mau', 'khao-sat.json'), JSON.stringify({ features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: 5 } }] }));
-  const r2 = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r2 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   assert.ok(r2.loi && r2.loi.length > 0);
   assert.equal(await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8'), before);
   assert.deepEqual(await ls(tilesDir(root)), ['hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1']);
   const lines = await logLines(root);
   assert.deepEqual(lines.slice(-2).map(l => [l.rev, l.loi]), [[2, 'validator sập'], [2, r2.loi]]);
   // dự án không tồn tại
-  const r3 = await buildProject({ dataRoot: root, duAn: 'khong-co', validate: ok });
+  const r3 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'khong-co', validate: ok });
   assert.match(r3.loi, /không có dự án/);
   assert.deepEqual(await ls(path.join(root, 'tiles', 'khong-co')), ['nhat-ky-dung.jsonl']);
 });
 
 test('(j) meta.dauVao: đường dẫn tương đối dataRoot → mtimeMs; meta.stats có 3 bộ đếm', async () => {
   const root = await makeProject();
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const meta = await readJson(path.join(r.dir, 'meta.json'));
   assert.deepEqual(Object.keys(meta.dauVao).sort(), ['du-an/mau/cong-trinh.json', 'du-an/mau/du-an.json', 'du-an/mau/lo.json', 'du-an/mau/nen.json', 'mo-hinh/thu-vien.json']);
   for (const [rel, t] of Object.entries(meta.dauVao)) assert.equal(t, (await fs.stat(path.join(root, rel))).mtimeMs, rel);
@@ -437,10 +437,10 @@ test('(j) meta.dauVao: đường dẫn tương đối dataRoot → mtimeMs; meta
 
 test('(k) mang-duong.json = network của buildEngineLayers (qua JSON)', async () => {
   const root = await makeProject({ ct: false });
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const out = await fs.mkdtemp(path.join(os.tmpdir(), 'tiles-publish-'));
   TMP.push(out);
-  const { network } = await buildEngineLayers(await createStore(root).readCanh('mau'), { outDir: out });
+  const { network } = await buildEngineLayers(await createStore(root).readCanh('mau'), { outDir: out, engineBuildings: true });
   const got = await readJson(path.join(r.dir, 'mang-duong.json'));
   assert.ok(Array.isArray(got) && got.length > 0);
   assert.deepEqual(got, JSON.parse(JSON.stringify(network)));
@@ -448,10 +448,10 @@ test('(k) mang-duong.json = network của buildEngineLayers (qua JSON)', async (
 
 test('(l) hỏng giữa rename và đổi con trỏ → con trỏ cũ; v<N> mồ côi không bị đè, rev mới = max + 1', async () => {
   const root = await makeProject({ ct: false });
-  await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const before = await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8');
   let sawV2 = false;
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok, hooks: { afterRename: async () => { sawV2 = await exists(path.join(tilesDir(root), 'v2', 'meta.json')); throw new Error('ngắt'); } } });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok, hooks: { afterRename: async () => { sawV2 = await exists(path.join(tilesDir(root), 'v2', 'meta.json')); throw new Error('ngắt'); } } });
   assert.equal(r.loi, 'ngắt');
   assert.ok(sawV2, 'rename đã xảy ra trước hook');
   assert.equal(await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8'), before);
@@ -459,14 +459,14 @@ test('(l) hỏng giữa rename và đổi con trỏ → con trỏ cũ; v<N> mồ
   // tiến trình bị kill đúng lúc đó: v2 còn lại (mồ côi), con trỏ vẫn 1 → lần sau dựng v3, không đụng v2
   await fs.mkdir(path.join(tilesDir(root), 'v2'));
   await fs.writeFile(path.join(tilesDir(root), 'v2', 'meta.json'), '{"mo-coi":true}');
-  const r3 = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r3 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   assert.equal(r3.rev, 3);
   assert.equal(await fs.readFile(path.join(tilesDir(root), 'v2', 'meta.json'), 'utf8'), '{"mo-coi":true}');
   assert.equal((await readJson(path.join(tilesDir(root), 'hien-hanh.json'))).rev, 3);
   // lần kế: v1..v4 → giữ 3 bản mới nhất (v2 mồ côi bị dọn như bản cũ)
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 4);
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })).rev, 4);
   assert.deepEqual((await ls(tilesDir(root))).filter(n => n.startsWith('v')), ['v2', 'v3', 'v4']);
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 5);
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })).rev, 5);
   assert.deepEqual((await ls(tilesDir(root))).filter(n => n.startsWith('v')), ['v3', 'v4', 'v5']);
 });
 
@@ -528,7 +528,7 @@ async function hangingValidator(pidFile) {
 
 test('(n) hai buildProject cùng lúc trên một dự án → đúng một công bố, lần kia "đang dựng"; bản công bố đủ, không .tmp-*', async () => {
   const root = await makeProject({ ct: false });
-  const rs = await Promise.all([buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), buildProject({ dataRoot: root, duAn: 'mau', validate: ok })]);
+  const rs = await Promise.all([buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok }), buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })]);
   const won = rs.filter(r => r.rev), lost = rs.filter(r => r.loi);
   assert.equal(won.length, 1, JSON.stringify(rs));
   assert.deepEqual(lost, [{ loi: DANG_DUNG }]);
@@ -541,12 +541,12 @@ test('(n) hai buildProject cùng lúc trên một dự án → đúng một côn
   // khoá do tiến trình khác còn sống giữ (pid của chính test) → "đang dựng", không đụng .tmp-*, con trỏ, nhật ký
   await fs.mkdir(path.join(tilesDir(root), '.tmp-5'));
   await fs.writeFile(path.join(tilesDir(root), '.khoa'), JSON.stringify({ pid: process.pid, batDau: new Date().toISOString(), token: 'khac' }));
-  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+  assert.deepEqual(await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
   assert.deepEqual(await ls(tilesDir(root)), ['.khoa', '.tmp-5', 'hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1']);
   assert.equal((await logLines(root)).length, 1);
   // khoá rỗng/hỏng vừa tạo (tiến trình kia chưa ghi xong) → đang giữ
   await fs.writeFile(path.join(tilesDir(root), '.khoa'), '');
-  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+  assert.deepEqual(await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
 });
 
 test('(o) khoá mồ côi (pid đã chết) bị cướp, lần dựng chạy tiếp; release không xoá khoá của người khác', async () => {
@@ -556,7 +556,7 @@ test('(o) khoá mồ côi (pid đã chết) bị cướp, lần dựng chạy ti
   assert.equal(pidAlive(pid), false);
   await fs.writeFile(path.join(tilesDir(root), '.khoa'), JSON.stringify({ pid, batDau: new Date().toISOString(), token: 'chet' }));
   await fs.mkdir(path.join(tilesDir(root), '.tmp-4'));
-  const r = await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  const r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   assert.equal(r.rev, 1, r.loi);
   assert.deepEqual(await ls(tilesDir(root)), ['hien-hanh.json', 'nhat-ky-dung.jsonl', 'v1'], '.tmp-4 dọn trong khoá, khoá nhả');
   // khoá hỏng đã cũ (> 30 s) cũng bị cướp
@@ -564,7 +564,7 @@ test('(o) khoá mồ côi (pid đã chết) bị cướp, lần dựng chạy ti
   await fs.writeFile(f, 'hỏng');
   const old = new Date(Date.now() - 60_000);
   await fs.utimes(f, old, old);
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 2);
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })).rev, 2);
   // release chỉ xoá khoá còn mang token của mình
   const lock = await acquireLock(tilesDir(root));
   assert.ok(lock);
@@ -576,22 +576,22 @@ test('(o) khoá mồ côi (pid đã chết) bị cướp, lần dựng chạy ti
 
 test('(p) khoá được nhả sau lần dựng lỗi và sau validator quá giờ', async () => {
   const root = await makeProject({ ct: false });
-  const r1 = await buildProject({ dataRoot: root, duAn: 'mau', validate: async () => ({ errors: ['x/tileset.json: lỗi'] }) });
+  const r1 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: async () => ({ errors: ['x/tileset.json: lỗi'] }) });
   assert.match(r1.loi, /kiểm tile: 1 lỗi/);
   assert.equal(await exists(path.join(tilesDir(root), '.khoa')), false);
-  const r2 = await buildProject({ dataRoot: root, duAn: 'mau', validate: async () => { throw new Error('sập'); } });
+  const r2 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: async () => { throw new Error('sập'); } });
   assert.equal(r2.loi, 'sập');
   assert.equal(await exists(path.join(tilesDir(root), '.khoa')), false);
   // validator mặc định với trần 1 ms: tiến trình kiem.mjs bị giết trước khi kịp nạp validator
-  const r3 = await buildProject({ dataRoot: root, duAn: 'mau', validateTimeoutMs: 1 });
+  const r3 = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validateTimeoutMs: 1 });
   assert.equal(r3.loi, 'kiểm tile: validator quá thời gian (1 ms)');
   assert.deepEqual(await ls(tilesDir(root)), ['nhat-ky-dung.jsonl']);
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 1, 'khoá đã nhả');
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })).rev, 1, 'khoá đã nhả');
 });
 
 test('(q) validator treo → giết sau timeoutMs; buildProject dọn .tmp, ghi loi, con trỏ giữ nguyên', async () => {
   const root = await makeProject({ ct: false });
-  await buildProject({ dataRoot: root, duAn: 'mau', validate: ok });
+  await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok });
   const before = await fs.readFile(path.join(tilesDir(root), 'hien-hanh.json'), 'utf8');
   const pidFile = path.join(root, 'pid-treo.txt');
   const script = await hangingValidator(pidFile);
@@ -600,7 +600,7 @@ test('(q) validator treo → giết sau timeoutMs; buildProject dọn .tmp, ghi 
   for (ms of [300, 1500, 6000]) {
     rev++;
     const t = Date.now();
-    r = await buildProject({ dataRoot: root, duAn: 'mau', validate: dir => defaultValidate(dir, { timeoutMs: ms, script }) });
+    r = await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: dir => defaultValidate(dir, { timeoutMs: ms, script }) });
     assert.equal(r.loi, `kiểm tile: validator quá thời gian (${ms} ms)`);
     assert.ok(Date.now() - t < 20_000 + ms);
     if (await exists(pidFile)) break;
@@ -629,20 +629,20 @@ test('(r) khoá có pid còn sống nhưng quá trần tuổi (pid bị tái dù
   const f = path.join(tilesDir(root), '.khoa');
   // pid sống (chính test), batDau 3 giờ trước → quá trần mặc định 2 giờ → cướp
   await fs.writeFile(f, JSON.stringify({ pid: process.pid, batDau: new Date(Date.now() - 3 * 3600_000).toISOString(), token: 'cu' }));
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 1);
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })).rev, 1);
   assert.equal(await exists(f), false, 'khoá đã nhả');
   // pid sống, batDau vừa xong → giữ
   await fs.writeFile(f, JSON.stringify({ pid: process.pid, batDau: new Date().toISOString(), token: 'moi' }));
-  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+  assert.deepEqual(await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
   // trần tiêm qua lockMaxAgeMs: khoá 10 s tuổi, trần 5 s → cướp; trần mặc định → giữ
   await fs.writeFile(f, JSON.stringify({ pid: process.pid, batDau: new Date(Date.now() - 10_000).toISOString(), token: 'vua' }));
-  assert.deepEqual(await buildProject({ dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok, lockMaxAgeMs: 5000 })).rev, 2);
+  assert.deepEqual(await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok }), { loi: DANG_DUNG });
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok, lockMaxAgeMs: 5000 })).rev, 2);
   // không có batDau → tuổi theo mtime tệp khoá
   await fs.writeFile(f, JSON.stringify({ pid: process.pid, token: 'khong-gio' }));
   const old = new Date(Date.now() - 3 * 3600_000);
   await fs.utimes(f, old, old);
-  assert.equal((await buildProject({ dataRoot: root, duAn: 'mau', validate: ok })).rev, 3);
+  assert.equal((await buildProject({ engineBuildings: true, dataRoot: root, duAn: 'mau', validate: ok })).rev, 3);
 });
 
 test('worker.mjs: khoá đang bị giữ → thoát 1 "đang dựng", không đụng trang-thai.json/.tmp-*; SABAN_DATA rỗng → mặc định data', async () => {

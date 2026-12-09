@@ -184,20 +184,20 @@ async function listRevs(tilesDir) {
  * (acquireLock, chỉ cho test).
  * → { rev, dir } | { loi }. Không ném lỗi (trừ khi chính việc ghi nhật ký / tạo khoá hỏng).
  */
-export async function buildProject({ dataRoot, duAn, log = () => {}, keep = 3, validate, validateTimeoutMs = VALIDATE_TIMEOUT_MS, lockMaxAgeMs = LOCK_MAX_AGE_MS, hooks = {} } = {}) {
+export async function buildProject({ dataRoot, duAn, log = () => {}, keep = 3, validate, validateTimeoutMs = VALIDATE_TIMEOUT_MS, lockMaxAgeMs = LOCK_MAX_AGE_MS, hooks = {}, engineBuildings = false } = {}) {
   if (typeof duAn !== 'string' || !ID_RE.test(duAn)) return { loi: `id dự án không hợp lệ: ${duAn}` };
   const tilesDir = path.join(dataRoot, 'tiles', duAn);
   const lock = await acquireLock(tilesDir, { maxAgeMs: lockMaxAgeMs });
   if (!lock) return { loi: DANG_DUNG };
   try {
     await hooks.onLocked?.();
-    return await buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate: validate ?? (dir => defaultValidate(dir, { timeoutMs: validateTimeoutMs })), hooks });
+    return await buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate: validate ?? (dir => defaultValidate(dir, { timeoutMs: validateTimeoutMs })), hooks, engineBuildings });
   } finally {
     await lock.release();
   }
 }
 
-async function buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate, hooks }) {
+async function buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate, hooks, engineBuildings }) {
   const t0 = Date.now();
   const logFile = path.join(tilesDir, 'nhat-ky-dung.jsonl');
   const appendLog = async entry => {
@@ -217,7 +217,7 @@ async function buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate, hook
 
     tmp = path.join(tilesDir, `.tmp-${rev}`);
     await fs.mkdir(tmp, { recursive: true });
-    const { layers, network, areaRing, proj, stats } = await buildEngineLayers(canh, { outDir: tmp });
+    const { layers, network, areaRing, proj, stats } = await buildEngineLayers(canh, { outDir: tmp, engineBuildings });
     let boQua = 0;
     const readModel = async file => {
       try { return await store.readBytes(`mo-hinh/${file}`); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
@@ -325,6 +325,7 @@ async function buildLocked({ dataRoot, duAn, tilesDir, log, keep, validate, hook
     // lần sau chọn rev lớn hơn mọi v<N> nên không đụng, và nó bị xoá như bản cũ khi ngoài `keep`)
     if (renamed) await fs.rm(path.join(tilesDir, `v${rev}`), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
     const loi = e?.message ?? String(e);
+    if (process.env.TILES_STACK) console.error(e?.stack);
     await appendLog({ rev, loi, ...(e?.loiKiem ? { loiKiem: e.loiKiem } : {}) });
     return { loi };
   }

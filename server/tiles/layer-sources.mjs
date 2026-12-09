@@ -290,13 +290,16 @@ function loSource(lots, localLots, mauLoaiDat, inRing) {
  * Tham số như trang sa bàn (src/saban/scene.js construct): surveyed = canh.khaoSat, skipLots = lotsWithModels(canh),
  * density (mặc định 0.7), treeDensity 0.75, cây/đèn ngoài khu bỏ (siteOk).
  */
-export function engineSources(canh, { density = 0.7 } = {}) {
+export function engineSources(canh, { density = 0.7, engineBuildings = true } = {}) {
   const surveyed = canh.khaoSat?.length ? canh.khaoSat : null;
-  const M = buildEngineModel(canh, { surveyed, skipLots: lotsWithModels(canh), density });
+  const M0 = buildEngineModel(canh, { surveyed, skipLots: lotsWithModels(canh), density });
+  // như trang sửa (scene.js): công trình chỉ hiện khi lô có GLB gán — nhà ước tính / khảo sát của bộ dựng, pin mặt trời, xe đỗ KHÔNG
+  // vẽ (lô ruộng, đất trống để trống) khi engineBuildings: false — bản dựng sản phẩm (layers.mjs) tắt; mặc định true giữ hành vi cũ.
+  const M = engineBuildings ? M0 : { ...M0, buildings: [], solar: [], parked: [] };
   const { areaRing, proj } = M;
   const st = composeStatic({
     areaRing, osm: M.osm, buildings: M.buildings, seed: M.seed, treeDensity: 0.75,
-    groundColor: M.groundColor, yardOk: M.yardOk, siteOk: M.siteOk, solar: M.solar, parked: M.parked, extraLamps: M.edgeLamps,
+    groundColor: M.groundColor, yardOk: M.yardOk, siteOk: M.siteOk, treeOk: engineBuildings ? null : M.treeOk, solar: M.solar, parked: M.parked, extraLamps: M.edgeLamps,
   });
   const inRing = ringAnchor(areaRing);
   const sources = { 'duong-nuoc': [], 'nha': [], 'cay-den': [], 'mat-phang': [], 'lo': [] };

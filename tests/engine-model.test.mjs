@@ -159,6 +159,9 @@ test('buildEngineModel: dữ liệu thật Sông Khoai (bỏ qua nếu thiếu)'
   assert.ok(M.roadnet.junctions >= 8, `junctions ${M.roadnet.junctions}`);
   assert.ok(M.osm.roads.length > 20);
   assert.ok(M.buildings.length > 0);
+  assert.equal(M.osm.roads.filter(r => !r.planned && !r.connector).length, 0, 'mặc định không vẽ đường OSM (ảnh vệ tinh)');
+  const O = buildEngineModel({ duAn: { ...duAn, id: 'songkhoai' }, nen, lo: lo.lo ?? lo, congTrinh: [], thuVien: [] }, { osmRoads: true });
+  assert.ok(O.osm.roads.length > M.osm.roads.length, 'opts.osmRoads=true vẽ lại đường OSM');
 });
 
 test('linkDeadEnds: đầu cụt (mã null hoặc bậc 1) của lòng đã xây nối vào OSM ≤ 35 m; đoạn nối, đường chưa xây, nút chung không nối', () => {

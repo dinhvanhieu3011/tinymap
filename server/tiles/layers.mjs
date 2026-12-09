@@ -28,9 +28,10 @@ const exactPosition = o => EXACT_POSITION.has(o.name);
  * Lớp không có đối tượng: không có khoá, không có thư mục. `box` ở hệ cảnh (x Đông, y lên, z = −Bắc).
  * `network`: đồ thị đường cho xe chạy (composeStatic), JSON được. Cùng đầu vào → cùng tệp ra (engine có seed).
  */
-export async function buildEngineLayers(canh, { outDir, density } = {}) {
+export async function buildEngineLayers(canh, { outDir, density, engineBuildings = false } = {}) {
   if (!outDir) throw new TypeError('buildEngineLayers: thiếu outDir');
-  const { sources, areaRing, proj, network, stats } = engineSources(canh, { density });
+  // sản phẩm: công trình chỉ có ở lô gán GLB (như trang sửa) — lô ruộng / đất trống để trống, không nhà ước tính, pin mặt trời, xe đỗ
+  const { sources, areaRing, proj, network, stats } = engineSources(canh, { density, engineBuildings });
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of areaRing) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const bounds = { min: [x0, y0], max: [x1, y1] };

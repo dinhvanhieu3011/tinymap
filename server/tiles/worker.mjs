@@ -37,7 +37,7 @@ async function main(argv) {
       hooks: { onLocked: async () => { locked = true; await writeStatus(dataRoot, duAn, { dangDung: true, batDau: new Date().toISOString() }); } },
     });
   } catch (e) {
-    r = { loi: e?.message ?? String(e) };
+    r = { loi: e?.message ?? String(e) }; if (process.env.TILES_STACK) console.error(e?.stack);
   }
   if (locked) await writeStatus(dataRoot, duAn, { dangDung: false, loi: sanitizeLoi(r.loi, [dataRoot, process.cwd()]), rev: r.rev ?? null, ketThuc: new Date().toISOString() });
   if (r.loi) return r;
@@ -62,7 +62,7 @@ let result;
 try {
   result = await main(process.argv.slice(2));
 } catch (e) {
-  result = { loi: e?.message ?? String(e) };
+  result = { loi: e?.message ?? String(e) }; if (process.env.TILES_STACK) console.log(e?.stack);
 }
 if (result.loi) console.log(`lỗi: ${result.loi}`);
 await send(result.loi ? { loi: result.loi } : { rev: result.rev });

@@ -54,6 +54,8 @@ export function composeStatic(data) {
   if (site) lamps = lamps.filter(site);
   let trees = placeTrees({ osm, buildings, areaRing, seed, density: data.treeDensity ?? 0.7, yardOk: data.yardOk, max: Math.round(Math.min(60000, 24000 * scale)) });
   if (site) trees = trees.filter(site);
+  // treeOk(x, y) (tuỳ chọn): lọc riêng cho cây (vd. lô trống không có cây quanh ranh)
+  if (typeof data.treeOk === 'function') trees = trees.filter(o => data.treeOk(o.x, o.y));
 
   return { items, network: roads.network, junctions: osm.junctions || [], trees, lamps, scale, trafficSpans: roads.traffic ? roads.trafficSpans : null };
 }

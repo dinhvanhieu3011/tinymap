@@ -12,6 +12,7 @@ import { cleanRing, ensureCCW, ringArea, ringCentroid, pointInPolygon, hashSeed 
 import { makeEllipsoidProjection } from './proj.js';
 import { makeSiteMask, polygonsXY } from './site-mask.js';
 import { buildRoadNet } from './roadnet.js';
+import { safeOp } from './flat.js';
 
 /** Đường OSM cấp quốc lộ / tỉnh lộ / huyện lộ (và nhánh nối) — luôn dựng dù nằm ngoài khu. */
 const MAJOR_OSM = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary',
@@ -166,7 +167,7 @@ function grow(ring, d) {
 
 /**
  * @param canh   gói /canh ({ duAn, nen, lo, congTrinh, thuVien })
- * @param opts   { surveyed: GeoJSON features (công trình khảo sát, WGS84) | null, skipLots: Set<ma lô> (đã có GLB),
+ * @param opts   { osmRoads: true = vẽ lại đường OSM ngoài hành lang (mặc định bỏ), surveyed: GeoJSON features (công trình khảo sát, WGS84) | null, skipLots: Set<ma lô> (đã có GLB),
  *                 density (0..1, mặc định 0.7), seed }
  * → { proj, areaRing, osm, buildings, solar, parked, edgeLamps, yardOk, siteOk, groundColor, plan, surveyedUsed, skipLots,
  *     roadnet (thống kê buildRoadNet: edges, lanes, junctions, built, unbuilt, ms…) }
@@ -188,7 +189,11 @@ export function buildEngineModel(canh, opts = {}) {
 
   // thửa cho planLandUse (vòng lon/lat), mỗi phần của MultiPolygon một thửa
   const parcels = [];
+  // nước quy hoạch không có thật trên ảnh (duAn.hienTrang.nuocAn: 'lo:<mã>' | 'nuoc:<chỉ số feature nen.nuoc>'): không vẽ nước
+  const nuocAn = new Set(duAn.hienTrang?.nuocAn || []);
+  const laLoNuoc = l => /Songsuoi|Honuoc/.test(String(l?.chiTieu?.phanLop || ''));
   for (const l of lots) {
+    if (laLoNuoc(l) && nuocAn.has('lo:' + l.ma)) continue;
     const cat = catOf(l);
     for (const poly of polysOf(l.geom)) parcels.push({
       rings: poly, cat, label: String(l.chiTieu?.loaiDat ?? ''),
@@ -197,6 +202,14 @@ export function buildEngineModel(canh, opts = {}) {
   }
   // mạng đường sa bàn; đầu cụt của lòng đường đã xây (chạy xe được, không phải đoạn nối qua ngã giao) nối vào OSM
   const net = buildRoadNet({ nen, lots, hienTrang: duAn.hienTrang, proj, areaRing, warn: console.warn });
+  // hào giữa trục chính: bỏ phần nằm trong duAn.hienTrang.vungBoNuoc ([x0, y0, x1, y1] m cục bộ) — chỗ ảnh vệ tinh chưa có nước (vd. mặt ngã tư)
+  for (const [x0, y0, x1, y1] of duAn.hienTrang?.vungBoNuoc || []) {
+    const cut = [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
+    net.waters = net.waters.flatMap(w => {
+      const mp = safeOp('difference', [w.rings.map(r => (r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r : [...r, r[0]]))], [cut]);
+      return mp.map(poly => ({ ...w, rings: poly.map(r => r.slice(0, -1)) }));
+    });
+  }
   // đường OSM giữ theo ranh khu (nen.ranh); thiếu ranh → theo vùng dựng areaRing (OSM đã cắt theo areaRing nên gần như giữ hết)
   const ranhXY = polygonsXY(nen.ranh, proj).filter(p => p?.[0]?.length >= 3);
   const boundary = ranhXY.length ? ranhXY : [[areaRing]];
@@ -208,7 +221,10 @@ export function buildEngineModel(canh, opts = {}) {
   }
   for (const f of featuresOf(nen.nuoc)) for (const poly of polysOf(f.geometry)) waterPolys.push(poly.map(r => r.map(c => proj.toXY(c[0], c[1]))));
   const wet = waterHit(waterPolys);
-  const linked = linkDeadEnds(net.osmRoads.filter(r => keepOsmRoad(r, boundary, wet)), net.roads, net.junctions);
+  // đường OSM (dựng từ ảnh vệ tinh) mặc định BỎ — sa bàn chỉ giữ mạng quy hoạch (trục chính + đường vào nhà máy);
+  // `osmDuong` vẫn dùng để tra hiện trạng đã/chưa xây trong buildRoadNet. opts.osmRoads=true để vẽ lại đường OSM.
+  const osmKeep = opts.osmRoads ? net.osmRoads.filter(r => keepOsmRoad(r, boundary, wet)) : [];
+  const linked = linkDeadEnds(osmKeep, net.roads, net.junctions);
   const roads = linked.roads.concat(linked.osmRoads);
   const junctions = linked.junctions;
 
@@ -233,10 +249,13 @@ export function buildEngineModel(canh, opts = {}) {
     keyOf: p => (p.props?.kyhieu == null ? null : String(p.props.kyhieu)), surveyed, skip,
   });
   const waterExtra = [];
-  for (const f of featuresOf(nen.nuoc)) for (const poly of polysOf(f.geometry)) {
-    const rings = poly.map(r => cleanRing(r.map(c => proj.toXY(c[0], c[1])))).filter(r => r.length >= 3);
-    if (rings.length && Math.abs(ringArea(rings[0])) > 1) { rings[0] = ensureCCW(rings[0]); waterExtra.push({ rings }); }
-  }
+  featuresOf(nen.nuoc).forEach((f, fi) => {
+    if (nuocAn.has('nuoc:' + fi)) return;
+    for (const poly of polysOf(f.geometry)) {
+      const rings = poly.map(r => cleanRing(r.map(c => proj.toXY(c[0], c[1])))).filter(r => r.length >= 3);
+      if (rings.length && Math.abs(ringArea(rings[0])) > 1) { rings[0] = ensureCCW(rings[0]); waterExtra.push({ rings }); }
+    }
+  });
   const osm = {
     ...osm0,
     greens: osm0.greens.concat(
@@ -255,9 +274,11 @@ export function buildEngineModel(canh, opts = {}) {
     lots: parcels.flatMap(p => polygonsXY({ type: 'Polygon', coordinates: p.rings }, proj)),
     roads: roads.filter(r => !r.connector),
   });
+  // cây riêng: bỏ cây trong / sát ranh lô trống (ruộng, ao, đất trống không có GLB) — xem treeKeeperForEmptyLots
+  const keepTree = treeKeeperForEmptyLots(canh, proj);
   return {
     proj, areaRing, osm, buildings: plan.buildings, solar: plan.solar, parked: plan.parked, edgeLamps: plan.edgeLamps,
-    yardOk: plan.yardOk, siteOk, groundColor: GROUND, plan, seed, surveyedUsed, skipLots: skip, roadnet: net.stats,
+    yardOk: plan.yardOk, siteOk, treeOk: (x, y) => siteOk(x, y) && keepTree(x, y), groundColor: GROUND, plan, seed, surveyedUsed, skipLots: skip, roadnet: net.stats,
   };
 }
 
@@ -265,6 +286,33 @@ export function buildEngineModel(canh, opts = {}) {
  * Lô (mã) đã có mô hình công trình đặt sẵn: chỗ đặt (không chờ đặt) của mẫu loại 'cong-trinh' — lô chính lo[0].
  * → Set<mã lô>.
  */
+/**
+ * Bộ lọc cây cho lô TRỐNG (ruộng, ao, đất trống — không có chỗ đặt GLB): bỏ cây nằm trong lô và trong dải `band` m quanh ranh (cây
+ * hàng rào, vỉa hè lô). Cây dọc đường trục / ngoài dải giữ. → (x, y) => boolean (true = giữ). Dùng chung trang sửa và dựng tile.
+ */
+export function treeKeeperForEmptyLots(canh, proj, band = 12) {
+  const withGlb = lotsWithModels(canh);
+  const rings = [];
+  for (const l of canh.lo || []) {
+    if (withGlb.has(String(l.ma))) continue;
+    for (const poly of polysOf(l.geom)) {
+      const r = cleanRing(poly[0].map(c => proj.toXY(c[0], c[1])));
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+      rings.push({ r, x0: x0 - band, x1: x1 + band, y0: y0 - band, y1: y1 + band });
+    }
+  }
+  const seg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; const t = L > 0 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0; return Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y); };
+  return (x, y) => {
+    for (const { r, x0, x1, y0, y1 } of rings) {
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      if (pointInPolygon(x, y, [r])) return false;
+      for (let i = 0, n = r.length; i < n; i++) if (seg(x, y, r[i], r[(i + 1) % n]) <= band) return false;
+    }
+    return true;
+  };
+}
+
 export function lotsWithModels(canh) {
   const assets = new Map((canh.thuVien || []).map(a => [a.id, a]));
   const ma = new Map((canh.lo || []).map(l => [l.id, l.ma]));

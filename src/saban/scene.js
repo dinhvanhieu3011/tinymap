@@ -38,7 +38,7 @@ function pushRingEdges(ring, y, out) {
 }
 
 /**
- * Dựng sa bàn trên `world` (một World). opts: { surveyed: GeoJSON features khảo sát | null, density, treeDensity }.
+ * Dựng sa bàn trên `world` (một World). opts: { surveyed: GeoJSON features khảo sát | null, density, treeDensity, engineBuildings: true = vẽ cả nhà bộ dựng không có GLB (mặc định bỏ) }.
  * Trả { proj, localLots, lotMeshes: Map<lotId, { start, count }>, highlight, updateLabels, home, probe, dispose, areaRing, R,
  *   setNen, getNen, engine (số liệu bộ dựng), footprintsInLot(lotId) → vành đáy nhà của bộ dựng (khảo sát + ước tính) trong lô,
  *   buildingsInLot(lotId) → bản ghi nhà, skipLots }.
@@ -72,9 +72,11 @@ function construct(world, canh, res, opts) {
   const tModel = performance.now() - t0;
   const { proj, areaRing } = M;
   const built = world.setModel({
-    areaRing, osm: M.osm, buildings: M.buildings, pois: [], seed: M.seed,
+    // công trình chỉ hiện khi gán lô + file GLB (lớp công trình đặt mẫu): nhà bộ dựng (khảo sát/ước tính), pin mặt trời, xe đỗ KHÔNG vẽ.
+    // M.buildings vẫn giữ làm vết chân tham chiếu khi đặt mẫu (footprintsInLot) và cho đường nội bộ.
+    areaRing, osm: M.osm, buildings: opts.engineBuildings ? M.buildings : [], pois: [], seed: M.seed,
     treeDensity: opts.treeDensity ?? 0.75, lampsOn: true, keepView: true, trafficProfile: 'industrial',
-    groundColor: M.groundColor, yardOk: M.yardOk, siteOk: M.siteOk, solar: M.solar, parked: M.parked, extraLamps: M.edgeLamps, proj,
+    groundColor: M.groundColor, yardOk: M.yardOk, siteOk: M.siteOk, treeOk: M.treeOk, solar: opts.engineBuildings ? M.solar : [], parked: opts.engineBuildings ? M.parked : [], extraLamps: M.edgeLamps, proj,
   });
   world.setTrafficOverlay(false);
   const engine = { ...built, buildings: M.buildings.length, survey: M.buildings.filter(b => b.source === 'survey').length, skipLots: skipLots.size, modelMs: Math.round(tModel), setModelMs: Math.round(performance.now() - t0 - tModel) };
