@@ -32,7 +32,8 @@ const EDGE_Y = 0.07; // viền lô cao hơn mặt lô (0,15 m) → 0,22 m như t
 // Thiết lập bộ nạp (xem báo cáo task 11). errorTarget 24 px: lá chi tiết (cột đèn, nửa số cây, xe đỗ, chi tiết nhà; cha
 // geometricError 28 m) nạp khi cách camera ≲ 1,6 km ở màn 860 px — gần bằng ngưỡng 'nhìn gần' của trang sửa (_lodChunk ≥ 900 m,
 // ô 700 m → 1,8 km); mặc định 16 px nạp tới ~2,5 km, gấp đôi dữ liệu so với trang sửa thấy.
-const ERROR_TARGET = 24;
+// 2026-12-09: chủ dự án muốn thấy chi tiết ngay từ lúc vào (toàn cảnh) → 1 px: mọi ô đều nạp tới mức chi tiết nhất (cả khu nhỏ vài chục MB).
+const ERROR_TARGET = 1;
 
 const xem = {
   ready: false, error: null, nen: null, duAn: null, rev: null,
@@ -96,7 +97,7 @@ async function getJson(url) {
 /** Bộ nạp tile: lỗi HTTP ném Error không kèm đường dẫn (thư viện in lỗi tileset gốc kèm URL — có thể mang khoá). */
 // Thứ tự tải: ô lớp cay-den (cây, đèn, xe đỗ — Sông Khoai: 2,2 MB ở mức xa, gấp 5 lần nhà + đường + công trình cộng lại) chờ tới
 // khung hình đầu có nhà (hoặc tối đa DEFER_MS), để băng thông đầu dành cho nhà, đường, nước, công trình. Không đổi dữ liệu.
-const DEFER_MS = 4000;
+const DEFER_MS = 0; // chi tiết ngay từ đầu: không chờ nhà rồi mới tải cây/đèn
 let releaseDeferred = null;
 const deferred = new Promise(r => { releaseDeferred = r; });
 setTimeout(() => releaseDeferred(), DEFER_MS);
