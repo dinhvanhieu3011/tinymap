@@ -1,0 +1,30 @@
+{
+  "ma": "CC-01",
+  "ten": "Khu điều hành (hiện trạng)",
+  "truc": 59.5,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô. Hiện trạng: phần tây lô có cụm công trình (nhà dài mái xanh chạy chéo dọc đường nội bộ, 2 nhà giữa vườn, dãy nhà lưới/vườn ươm, nhà tạm cạnh cổng tây bắc), đường bê tông vòng chữ L, vườn cỏ cây; phần đông lô là đất trống san lấp. Chưa thấy nhà điều hành Amata hoàn chỉnh trên ảnh. Chiều cao ước lượng.",
+  "nen": null,
+  "khoi": [
+    { "ten": "dat_trong_dong", "kieu": "san", "vanh": [[-50,100],[130,100],[130,-62],[16,-62],[16,-44],[10,-44],[-24,32],[-45,45]], "mau": "#b8a585" },
+    { "ten": "vuon_co", "kieu": "co", "vanh": [[-80,-60],[-30,-60],[-30,-47],[-5,-44],[-44,28],[-72,28],[-82,20]], "mau": "#4f6b3f" },
+    { "ten": "duong_tay", "kieu": "duong", "vanh": [[-82,-57],[-71,-57],[-71,18],[-62,26],[-46,28],[-50,38],[-68,36],[-82,24]], "mau": "#c8b99c" },
+    { "ten": "san_cong_tay_bac", "kieu": "san", "vanh": [[-82,24],[-68,36],[-50,38],[-46,28],[-38,30],[-30,40],[-45,52],[-72,46],[-82,36]], "mau": "#c2b294" },
+    { "ten": "duong_cheo", "kieu": "duong", "hcn": [-20.5,-11,86,10,-61.7], "mau": "#cdbf9f" },
+    { "ten": "duong_nam", "kieu": "duong", "vanh": [[-55,-49],[-5,-49],[-5,-43],[-55,-43]], "mau": "#c2b496" },
+    { "ten": "bai_dat_toi_nam", "kieu": "bai_xe", "vanh": [[-80,-60],[16,-60],[16,-49],[-80,-49]], "mau": "#4a4f47" },
+
+    { "ten": "nha_dai_mai_xanh", "kieu": "nha", "hcn": [-13,-6.5,88,8.5,-61.7], "cao": 6, "mai": "doc", "doc": 0.12, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_giua_a", "kieu": "nha", "vanh": [[-53,-7],[-41,-1],[-35,-11],[-47,-15]], "cao": 7, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_giua_b", "kieu": "nha", "vanh": [[-51,-14],[-31,-14],[-31,-25],[-51,-25]], "cao": 6, "mai": "doc", "doc": 0.1 },
+    { "ten": "nha_luoi_1", "kieu": "mai_che", "vanh": [[-70,-2],[-58,-2],[-58,-21],[-70,-21]], "cao": 3, "tuongMai": false },
+    { "ten": "nha_luoi_2", "kieu": "mai_che", "vanh": [[-70,-22],[-56,-22],[-56,-32],[-70,-32]], "cao": 3, "tuongMai": false },
+    { "ten": "nha_luoi_3", "kieu": "mai_che", "vanh": [[-70,-34],[-55,-34],[-55,-43],[-70,-43]], "cao": 3, "tuongMai": false },
+    { "ten": "nha_nho_vuon", "kieu": "nha", "vanh": [[-27,-29],[-21,-29],[-21,-33],[-27,-33]], "cao": 3.5 },
+    { "ten": "nha_tam_tay_bac", "kieu": "nha", "hcn": [-62.5,41.5,24,5,27.6], "cao": 3.5 },
+    { "ten": "container_1", "kieu": "nha", "hcn": [-45.5,41.5,4,9,-10], "cao": 2.8 },
+    { "ten": "container_2", "kieu": "nha", "hcn": [-39.5,41.5,3,7,-10], "cao": 2.8 },
+    { "ten": "nha_bao_ve_bac", "kieu": "nha", "vanh": [[-36,27],[-31,27],[-31,33],[-36,33]], "cao": 3.5 },
+    { "ten": "bon_trang", "kieu": "nha", "hcn": [-22.5,32,5,3,-15], "cao": 3 }
+  ]
+}

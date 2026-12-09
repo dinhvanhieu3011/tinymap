@@ -1,0 +1,14 @@
+{
+  "ma": "CN-S-09",
+  "ten": "Lô CN-S-09 (hiện trạng đang san lấp)",
+  "truc": -3.0,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô. ĐANG SAN LẤP: phần lớn lô là cát mới đổ (vàng cam, có vệt bánh xe), góc tây bắc và nửa đông bắc còn đất cỏ dại/đất trũng tối màu chưa lấp. Không có công trình. Mép bãi cát đọc trên ảnh, sai ~3 m.",
+  "nen": null,
+  "khoi": [
+    { "ten": "cat_san_lap", "kieu": "san", "vanh": [[-104,-56],[80,-56],[94,-22],[82,-10],[62,0],[40,8],[22,22],[0,38],[-15,48],[-60,52],[-75,38],[-104,30]], "mau": "#bb9d73" },
+    { "ten": "dat_co_tay_bac", "kieu": "co", "vanh": [[-104,30],[-75,38],[-60,52],[-104,52]], "mau": "#76705a" },
+    { "ten": "dat_co_dong_bac", "kieu": "co", "vanh": [[-15,48],[0,38],[22,22],[40,8],[62,0],[82,-10],[94,-22],[130,-22],[130,52],[-15,52]], "mau": "#4f5646" },
+    { "ten": "vet_cat_sang_tay", "kieu": "duong", "vanh": [[-90,25],[-85,26],[-55,-30],[-58,-36]], "mau": "#d6bf98" }
+  ]
+}

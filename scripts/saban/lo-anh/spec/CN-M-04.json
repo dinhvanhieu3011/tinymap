@@ -1,0 +1,441 @@
+{
+ "ma": "CN-M-04",
+ "ten": "Xưởng chính mái tôn + dãy nhà phụ phía đông (hiện trạng)",
+ "truc": -3,
+ "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+ "ghiChu": "Toạ độ u/v theo trục lô (−3° từ Đông). Xưởng chính mái tôn hai mái (nóc dọc v, nửa tây xám / nửa đông trắng do nắng), dải mái thấp phía bắc xưởng, bóng đổ phía bắc. Dãy nhà phụ phía đông (u 52–67): nhà mái tôn hai màu, nhà nhỏ, khu kho có bạt, 3 nhà mái trắng phía nam. Phía tây xưởng: dãy mái đỏ dài (container/nhà tạm), lán trắng hẹp, nhà nhỏ góc tây-nam, lán và bạt tím phía bắc. Nửa tây lô (u < −22) là đất trống cỏ dại. Nhà bảo vệ ở cổng bắc. Chiều cao ước lượng.",
+ "nen": "co",
+ "khoi": [
+  {
+   "ten": "san_be_tong",
+   "kieu": "san",
+   "vanh": [
+    [
+     -22,
+     -66
+    ],
+    [
+     72,
+     -66
+    ],
+    [
+     72,
+     66
+    ],
+    [
+     -22,
+     66
+    ]
+   ],
+   "mau": "#a89a7a"
+  },
+  {
+   "ten": "dat_trong_tay",
+   "kieu": "co",
+   "vanh": [
+    [
+     -80,
+     -66
+    ],
+    [
+     -22,
+     -66
+    ],
+    [
+     -22,
+     66
+    ],
+    [
+     -80,
+     66
+    ]
+   ],
+   "mau": "#6a6a4c"
+  },
+  {
+   "ten": "bai_dat_tay_bac",
+   "kieu": "san",
+   "vanh": [
+    [
+     -75,
+     20
+    ],
+    [
+     -30,
+     20
+    ],
+    [
+     -30,
+     62
+    ],
+    [
+     -75,
+     62
+    ]
+   ],
+   "mau": "#7d7a5e"
+  },
+  {
+   "ten": "bong_bac_xuong",
+   "kieu": "bai_xe",
+   "vanh": [
+    [
+     -6,
+     42
+    ],
+    [
+     43,
+     42
+    ],
+    [
+     43,
+     53
+    ],
+    [
+     -6,
+     53
+    ]
+   ],
+   "mau": "#3a3c36"
+  },
+  {
+   "ten": "xuong_chinh",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -5,
+     -62
+    ],
+    [
+     41,
+     -62
+    ],
+    [
+     42,
+     32
+    ],
+    [
+     -5,
+     32
+    ]
+   ],
+   "cao": 12,
+   "mai": "doc",
+   "doc": 0.1,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "mai_thap_bac_xuong",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -3,
+     32
+    ],
+    [
+     43,
+     32
+    ],
+    [
+     43,
+     42
+    ],
+    [
+     -3,
+     42
+    ]
+   ],
+   "cao": 6,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "lan_trang_tay_xuong",
+   "kieu": "mai_che",
+   "vanh": [
+    [
+     -8,
+     -32
+    ],
+    [
+     -4,
+     -32
+    ],
+    [
+     -4,
+     -8
+    ],
+    [
+     -8,
+     -8
+    ]
+   ],
+   "cao": 4,
+   "mau": "#e2e2de"
+  },
+  {
+   "ten": "day_mai_do_tay",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -20,
+     -48
+    ],
+    [
+     -15,
+     -48
+    ],
+    [
+     -15,
+     22
+    ],
+    [
+     -20,
+     22
+    ]
+   ],
+   "cao": 3,
+   "mau": "#8a4a3a"
+  },
+  {
+   "ten": "nha_nho_tay_nam",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -34,
+     -64
+    ],
+    [
+     -18,
+     -64
+    ],
+    [
+     -18,
+     -50
+    ],
+    [
+     -34,
+     -50
+    ]
+   ],
+   "cao": 4,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "lan_tay_bac",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -33,
+     31
+    ],
+    [
+     -22,
+     31
+    ],
+    [
+     -22,
+     38
+    ],
+    [
+     -33,
+     38
+    ]
+   ],
+   "cao": 3.5
+  },
+  {
+   "ten": "bat_tim",
+   "kieu": "mai_che",
+   "vanh": [
+    [
+     -18,
+     25
+    ],
+    [
+     -12,
+     25
+    ],
+    [
+     -12,
+     35
+    ],
+    [
+     -18,
+     35
+    ]
+   ],
+   "cao": 2.5,
+   "mau": "#6a5a8a"
+  },
+  {
+   "ten": "nha_bao_ve_cong_bac",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -4,
+     62
+    ],
+    [
+     4,
+     62
+    ],
+    [
+     4,
+     66
+    ],
+    [
+     -4,
+     66
+    ]
+   ],
+   "cao": 3.5,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_dong_1",
+   "kieu": "nha",
+   "vanh": [
+    [
+     52,
+     2
+    ],
+    [
+     67,
+     2
+    ],
+    [
+     67,
+     33
+    ],
+    [
+     52,
+     33
+    ]
+   ],
+   "cao": 8,
+   "mai": "doc",
+   "doc": 0.1,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_dong_2",
+   "kieu": "nha",
+   "vanh": [
+    [
+     52,
+     34
+    ],
+    [
+     67,
+     34
+    ],
+    [
+     67,
+     42
+    ],
+    [
+     52,
+     42
+    ]
+   ],
+   "cao": 5,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "kho_bat_dong_bac",
+   "kieu": "mai_che",
+   "vanh": [
+    [
+     53,
+     43
+    ],
+    [
+     68,
+     43
+    ],
+    [
+     68,
+     55
+    ],
+    [
+     53,
+     55
+    ]
+   ],
+   "cao": 3.5,
+   "mau": "#9a8f9a"
+  },
+  {
+   "ten": "nha_phu_dong_3",
+   "kieu": "nha",
+   "vanh": [
+    [
+     54,
+     -45
+    ],
+    [
+     67,
+     -45
+    ],
+    [
+     67,
+     -32
+    ],
+    [
+     54,
+     -32
+    ]
+   ],
+   "cao": 5,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_dong_4",
+   "kieu": "nha",
+   "vanh": [
+    [
+     55,
+     -57
+    ],
+    [
+     67,
+     -57
+    ],
+    [
+     67,
+     -46
+    ],
+    [
+     55,
+     -46
+    ]
+   ],
+   "cao": 5,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_dong_5",
+   "kieu": "nha",
+   "vanh": [
+    [
+     58,
+     -65
+    ],
+    [
+     67,
+     -65
+    ],
+    [
+     67,
+     -59
+    ],
+    [
+     58,
+     -59
+    ]
+   ],
+   "cao": 4,
+   "mauTuong": "#d8d8d4"
+  }
+ ]
+}

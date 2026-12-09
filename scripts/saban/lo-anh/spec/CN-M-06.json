@@ -1,0 +1,144 @@
+{
+ "ma": "CN-M-06",
+ "ten": "Lô CN-M-06 (hiện trạng)",
+ "truc": 57.7,
+ "anh": "Esri World Imagery z18 + Apple Maps (khoanh tay 2026-12-09)",
+ "ghiChu": "Toạ độ u/v theo trục lô 57,7°; nhà lệch trục lô ~6°. Khoanh theo Esri (nền ảnh kiểm). Xưởng chính mái trắng 2 khối (dải bắc + khối chính), khối phụ trợ phía tây (mái trắng, 2 nhà nhỏ đầu bắc nối mái che), nhà phụ góc tây nam, nhà nhỏ đông bắc; sân nhựa quanh xưởng, cỏ viền. Apple khác Esri ở khối phía tây (Apple không thấy khối phụ trợ tây) — nghi do ngày chụp, lấy theo Esri. Chiều cao ước lượng.",
+ "nen": "co",
+ "khoi": [
+  {
+   "ten": "co_vien",
+   "kieu": "co",
+   "vanh": [[-82,-70],
+    [75,-70],
+    [78,78],
+    [-78,62]],
+   "mau": "#55693c"
+  },
+  {
+   "ten": "san_nhua_quanh_xuong",
+   "kieu": "bai_xe",
+   "hcn": [1.5,-5,128,132,6],
+   "mau": "#4a4e4d"
+  },
+  {
+   "ten": "san_tay",
+   "kieu": "bai_xe",
+   "vanh": [[-83,-62],
+    [-58,-62],
+    [-58,50],
+    [-83,50]],
+   "mau": "#4f5352"
+  },
+  {
+   "ten": "duong_cong_bac",
+   "kieu": "duong",
+   "vanh": [[-63,52],
+    [-52,52],
+    [-52,63],
+    [-63,63]],
+   "mau": "#9a978e"
+  },
+  {
+   "ten": "duong_cong_dong_bac",
+   "kieu": "duong",
+   "vanh": [[55,58],
+    [68,60],
+    [68,76],
+    [55,74]],
+   "mau": "#9a978e"
+  },
+  {
+   "ten": "xuong_dai_bac",
+   "kieu": "nha",
+   "cao": 12,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4",
+   "vanh": [[-52.7,43.8],
+    [44.8,53],
+    [46.5,28],
+    [-51.5,18.5]]
+  },
+  {
+   "ten": "xuong_chinh",
+   "kieu": "nha",
+   "cao": 12,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4",
+   "vanh": [[-51.5,18.5],
+    [46.5,28],
+    [57.3,-48],
+    [-43.5,-59.5]]
+  },
+  {
+   "ten": "nha_ky_thuat_dong",
+   "kieu": "nha",
+   "cao": 6,
+   "mau": "#5c605f",
+   "vanh": [[46.5,40],
+    [51,40],
+    [62,-46],
+    [57.3,-48]],
+   "mai": "phang"
+  },
+  {
+   "ten": "khoi_phu_tro_tay",
+   "kieu": "nha",
+   "cao": 8,
+   "mauTuong": "#d8d8d4",
+   "hcn": [-69.75,8.5,17.5,29,0]
+  },
+  {
+   "ten": "nha_nho_tay_bac_1",
+   "kieu": "nha",
+   "cao": 6,
+   "hcn": [-78,37,6,17,0]
+  },
+  {
+   "ten": "nha_nho_tay_bac_2",
+   "kieu": "nha",
+   "cao": 6,
+   "hcn": [-68.5,37.5,8.4,16,0]
+  },
+  {
+   "ten": "mai_che_noi_tay",
+   "kieu": "mai_che",
+   "cao": 4.5,
+   "mau": "#e8e8e4",
+   "tuongMai": false,
+   "hcn": [-66.3,27.6,27,2.7,0]
+  },
+  {
+   "ten": "nha_tay_nam",
+   "kieu": "nha",
+   "cao": 6,
+   "hcn": [-64,-52,17.5,8.5,0]
+  },
+  {
+   "ten": "san_tay_nam",
+   "kieu": "san",
+   "mau": "#c9c0a8",
+   "hcn": [-65.6,-38.6,15.8,18.3,0]
+  },
+  {
+   "ten": "nha_dong_bac",
+   "kieu": "nha",
+   "cao": 4,
+   "hcn": [61.8,53,7.7,15,0]
+  },
+  {
+   "ten": "nha_bao_ve_bac",
+   "kieu": "nha",
+   "cao": 3.5,
+   "hcn": [30,55,8,4,0]
+  },
+  {
+   "ten": "nha_phu_nam",
+   "kieu": "nha",
+   "hcn": [19,-55,37,6,6.5],
+   "cao": 6
+  }
+ ]
+}

@@ -1,0 +1,372 @@
+{
+ "ma": "CN-M-08",
+ "ten": "Hai khối nhà xưởng nhiều tầng đang hoàn thiện + đất trống phía đông (hiện trạng)",
+ "truc": -21.7,
+ "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+ "ghiChu": "Toạ độ u/v theo trục lô (−21,7° từ Đông). Nửa tây: 2 khối nhà nhiều tầng mái bằng bê tông (bóng đổ ~12 m về phía bắc ⇒ cao ~20–25 m), mái còn vật tư rải rác ⇒ đang hoàn thiện. Ảnh chụp xiên: thấy mặt đứng phía bắc (dải xám có ô cửa v 31…45), mái lệch về nam ~13 m; vành khoanh gồm cả mái + mặt đứng bắc để khớp ảnh nhìn xuống. Khối tây chồm ra ngoài ranh lô phía tây ~13 m (theo ảnh). Nửa đông: đất trống cỏ dại + bãi đất san, 1 lán trắng, 1 container xanh, vũng nước. Chiều cao ước lượng.",
+ "nen": "co",
+ "khoi": [
+  {
+   "ten": "san_quanh_xuong",
+   "kieu": "san",
+   "vanh": [
+    [
+     -85,
+     -63
+    ],
+    [
+     20,
+     -63
+    ],
+    [
+     20,
+     50
+    ],
+    [
+     -85,
+     50
+    ]
+   ],
+   "mau": "#9d9a8e"
+  },
+  {
+   "ten": "co_dai_bac",
+   "kieu": "co",
+   "vanh": [
+    [
+     -85,
+     50
+    ],
+    [
+     20,
+     50
+    ],
+    [
+     20,
+     61
+    ],
+    [
+     -85,
+     61
+    ]
+   ],
+   "mau": "#3f5f34"
+  },
+  {
+   "ten": "dat_co_dai_dong",
+   "kieu": "co",
+   "vanh": [
+    [
+     20,
+     -63
+    ],
+    [
+     84,
+     -63
+    ],
+    [
+     84,
+     61
+    ],
+    [
+     20,
+     61
+    ]
+   ],
+   "mau": "#5f6a45"
+  },
+  {
+   "ten": "bai_dat_san_giua",
+   "kieu": "san",
+   "vanh": [
+    [
+     34,
+     -36
+    ],
+    [
+     45,
+     -22
+    ],
+    [
+     42,
+     -6
+    ],
+    [
+     44,
+     10
+    ],
+    [
+     56,
+     20
+    ],
+    [
+     70,
+     14
+    ],
+    [
+     78,
+     8
+    ],
+    [
+     74,
+     -8
+    ],
+    [
+     62,
+     -22
+    ],
+    [
+     54,
+     -36
+    ],
+    [
+     46,
+     -44
+    ]
+   ],
+   "mau": "#a89c7e"
+  },
+  {
+   "ten": "dai_xa_bang_tay",
+   "kieu": "san",
+   "vanh": [
+    [
+     21,
+     -40
+    ],
+    [
+     29,
+     -40
+    ],
+    [
+     29,
+     46
+    ],
+    [
+     21,
+     46
+    ]
+   ],
+   "mau": "#b7b3a2"
+  },
+  {
+   "ten": "bai_vat_tu_nam",
+   "kieu": "san",
+   "vanh": [
+    [
+     24,
+     -62
+    ],
+    [
+     42,
+     -62
+    ],
+    [
+     42,
+     -50
+    ],
+    [
+     24,
+     -50
+    ]
+   ],
+   "mau": "#c3bfb2"
+  },
+  {
+   "ten": "vung_nuoc_dong",
+   "kieu": "ho",
+   "vanh": [
+    [
+     44,
+     -8
+    ],
+    [
+     56,
+     -8
+    ],
+    [
+     56,
+     -2
+    ],
+    [
+     44,
+     -2
+    ]
+   ],
+   "sau": 0.3,
+   "bo": 0.5,
+   "nuoc": "#5b7d86",
+   "mauBo": "#a89c7e"
+  },
+  {
+   "ten": "khoi_tay_mai",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -98,
+     -62
+    ],
+    [
+     -47,
+     -62
+    ],
+    [
+     -47,
+     32
+    ],
+    [
+     -98,
+     32
+    ]
+   ],
+   "cao": 24,
+   "mauTuong": "#d8d6cf"
+  },
+  {
+   "ten": "khoi_tay_mat_bac",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -96,
+     32
+    ],
+    [
+     -47,
+     32
+    ],
+    [
+     -47,
+     45
+    ],
+    [
+     -96,
+     45
+    ]
+   ],
+   "cao": 24,
+   "mau": "#7e8482",
+   "mauTuong": "#d8d6cf"
+  },
+  {
+   "ten": "khoi_giua_mai_tay",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -38,
+     -66
+    ],
+    [
+     -12,
+     -66
+    ],
+    [
+     -12,
+     31
+    ],
+    [
+     -38,
+     31
+    ]
+   ],
+   "cao": 24,
+   "mauTuong": "#d8d6cf"
+  },
+  {
+   "ten": "khoi_giua_mai_dong",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -12,
+     -66
+    ],
+    [
+     15,
+     -66
+    ],
+    [
+     15,
+     31
+    ],
+    [
+     -12,
+     31
+    ]
+   ],
+   "cao": 24,
+   "mauTuong": "#d8d6cf"
+  },
+  {
+   "ten": "khoi_giua_mat_bac",
+   "kieu": "nha",
+   "vanh": [
+    [
+     -38,
+     31
+    ],
+    [
+     16,
+     31
+    ],
+    [
+     16,
+     45
+    ],
+    [
+     -38,
+     45
+    ]
+   ],
+   "cao": 24,
+   "mau": "#7a807e",
+   "mauTuong": "#d8d6cf"
+  },
+  {
+   "ten": "lan_trai_trang",
+   "kieu": "nha",
+   "vanh": [
+    [
+     69,
+     3
+    ],
+    [
+     77,
+     3
+    ],
+    [
+     77,
+     11
+    ],
+    [
+     69,
+     11
+    ]
+   ],
+   "cao": 3,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "container_xanh",
+   "kieu": "nha",
+   "vanh": [
+    [
+     19,
+     -55
+    ],
+    [
+     24,
+     -55
+    ],
+    [
+     24,
+     -42
+    ],
+    [
+     19,
+     -42
+    ]
+   ],
+   "cao": 3,
+   "mau": "#3e9a63"
+  }
+ ]
+}

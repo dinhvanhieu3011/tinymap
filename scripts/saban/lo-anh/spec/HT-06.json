@@ -1,0 +1,34 @@
+{
+  "ma": "HT-06",
+  "ten": "Trạm biến áp 110 kV số 2 (hiện trạng, đang hoàn thiện)",
+  "truc": -24.1,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô (−24,1° từ Đông). Tây lô: nhà điều khiển mái xám (bóng đổ phía tây/bắc), 2 thảm cỏ phía tây-bắc, khu cỏ phía tây-nam có nhà nhỏ, đường nội bộ chữ thập. Giữa: sân phân phối ngoài trời rải đá (u −62…40) có 2 máy biến áp phía bắc, thiết bị/xà cổng phía nam, móng thiết bị và sân bê tông sáng (u 0…38). Đông lô (u > 40): còn trống, sỏi + cỏ dại, chưa lắp thiết bị. Xà cổng/cột thép dạng giàn không dựng được (bộ dựng chưa có kiểu này). Chiều cao ước lượng.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "dat_trong_dong", "kieu": "san", "vanh": [[40,-40],[125,-40],[125,37],[40,37]], "mau": "#8f927f" },
+    { "ten": "san_vun_dong_nam", "kieu": "san", "vanh": [[42,-36],[66,-36],[66,-14],[42,-14]], "mau": "#aaa99e" },
+    { "ten": "san_phan_phoi", "kieu": "san", "vanh": [[-62,-38],[40,-38],[40,37],[-62,37]], "mau": "#9fa095" },
+    { "ten": "san_be_tong_mong", "kieu": "san", "vanh": [[-1,3],[38,3],[38,33],[-1,33]], "mau": "#b5b3a6" },
+    { "ten": "duong_bao_bac", "kieu": "duong", "vanh": [[-118,32],[40,32],[40,37],[-118,37]], "mau": "#c2b89e" },
+    { "ten": "duong_ngang", "kieu": "duong", "vanh": [[-118,-4],[42,-4],[42,2],[-118,2]], "mau": "#c4bba2" },
+    { "ten": "duong_doc_tay", "kieu": "duong", "vanh": [[-91,-30],[-85,-30],[-85,32],[-91,32]], "mau": "#c4bba2" },
+    { "ten": "duong_doc_giua", "kieu": "duong", "vanh": [[-64,-38],[-60,-38],[-60,32],[-64,32]], "mau": "#c2b89e" },
+    { "ten": "co_tay_bac", "kieu": "co", "vanh": [[-113,3],[-92,3],[-92,31],[-113,31]], "mau": "#4f6a3c" },
+    { "ten": "co_tay_nam", "kieu": "co", "vanh": [[-117,-38],[-64,-38],[-64,-5],[-117,-5]], "mau": "#3f5a32" },
+    { "ten": "co_sang_tay_nam", "kieu": "co", "vanh": [[-93,-29],[-85,-29],[-85,-5],[-93,-5]], "mau": "#6f9a5f" },
+
+    { "ten": "nha_dieu_khien", "kieu": "nha", "vanh": [[-82,3],[-65,3],[-65,32],[-82,32]], "cao": 8, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_nho_tay_nam", "kieu": "nha", "vanh": [[-115,-15],[-109,-15],[-109,-7],[-115,-7]], "cao": 3.5, "mauTuong": "#d8d8d4" },
+    { "ten": "may_bien_ap_1", "kieu": "nha", "vanh": [[-51,23],[-41,23],[-41,31],[-51,31]], "cao": 5, "mau": "#4a4e4c", "mauTuong": "#5a5e5c" },
+    { "ten": "may_bien_ap_2", "kieu": "nha", "vanh": [[-31,23],[-21,23],[-21,31],[-31,31]], "cao": 5, "mau": "#4a4e4c", "mauTuong": "#5a5e5c" },
+    { "ten": "thiet_bi_phan_phoi_bac", "kieu": "mai_che", "vanh": [[-58,5],[-8,5],[-8,20],[-58,20]], "cao": 3, "mau": "#7d807c", "tuongMai": false },
+    { "ten": "thiet_bi_phan_phoi_nam", "kieu": "mai_che", "vanh": [[-56,-12],[-10,-12],[-10,-6],[-56,-6]], "cao": 3, "mau": "#7d807c", "tuongMai": false },
+    { "ten": "tu_thiet_bi_nam_1", "kieu": "nha", "vanh": [[-50,-24],[-40,-24],[-40,-16],[-50,-16]], "cao": 3, "mau": "#6e5a50" },
+    { "ten": "tu_thiet_bi_nam_2", "kieu": "nha", "vanh": [[-48,-37],[-38,-37],[-38,-31],[-48,-31]], "cao": 2.5, "mau": "#5a5450" },
+    { "ten": "tu_thiet_bi_nam_3", "kieu": "nha", "vanh": [[-36,-37],[-28,-37],[-28,-31],[-36,-31]], "cao": 2.5, "mau": "#5a5450" },
+    { "ten": "mong_thiet_bi_1", "kieu": "nha", "vanh": [[2,21],[14,21],[14,30],[2,30]], "cao": 0.6, "mau": "#8a8d84" },
+    { "ten": "mong_thiet_bi_2", "kieu": "nha", "vanh": [[16,21],[28,21],[28,30],[16,30]], "cao": 0.6, "mau": "#8a8d84" },
+    { "ten": "thiet_bi_dong_bac", "kieu": "nha", "vanh": [[63,31],[73,31],[73,36],[63,36]], "cao": 2.5, "mau": "#d6d6d2" }
+  ]
+}

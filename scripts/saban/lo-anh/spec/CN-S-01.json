@@ -1,0 +1,26 @@
+{
+  "ma": "CN-S-01",
+  "ten": "Lô CN-S-01 (hiện trạng nhà máy)",
+  "truc": 88.4,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô. Nhà máy đã xây: xưởng chính phía nam (mái trắng, có dải cửa mái), hai xưởng phía bắc, hành lang mái che xanh nối giữa, cầu thang/khối kỹ thuật trắng, hai nhà phụ phía đông, nhà bảo vệ cổng tây; đường nội bộ bê tông vòng quanh, cỏ ven rào. Xưởng chính trên ảnh vượt ranh nam lô ~13 m, ở đây cắt tại ranh lô. Chiều cao ước lượng.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "duong_vong_nam", "kieu": "duong", "vanh": [[-60,-46],[45,-46],[45,15],[-60,15]], "mau": "#5a625c" },
+    { "ten": "san_bac", "kieu": "san", "vanh": [[-58,12],[40,12],[40,46],[-58,46]], "mau": "#59625a" },
+    { "ten": "san_dong", "kieu": "san", "vanh": [[40,-46],[70,-46],[70,-4],[40,-4]], "mau": "#5b635d" },
+    { "ten": "san_cong_tay", "kieu": "san", "vanh": [[-70,14],[-58,14],[-58,34],[-70,34]], "mau": "#b9b4a4" },
+
+    { "ten": "xuong_chinh_nam", "kieu": "nha", "vanh": [[-50,-45.5],[37,-45.5],[37,0],[-50,0]], "cao": 12, "mai": "doc", "doc": 0.08 },
+    { "ten": "khoi_phu_tay_bac_xuong", "kieu": "nha", "vanh": [[-50,-8],[-40,-8],[-40,-1],[-50,-1]], "cao": 6, "mau": "#3e4a46" },
+    { "ten": "xuong_bac_tay", "kieu": "nha", "vanh": [[-52,18],[-2,18],[-2,45],[-52,45]], "cao": 11, "mai": "doc", "doc": 0.1 },
+    { "ten": "xuong_bac_dong", "kieu": "nha", "vanh": [[5,16],[35,16],[35,39],[5,39]], "cao": 10, "mai": "doc", "doc": 0.1 },
+    { "ten": "khoi_ky_thuat_trang_1", "kieu": "nha", "vanh": [[-1,28],[3,28],[3,38],[-1,38]], "cao": 12, "mau": "#f2f2f0" },
+    { "ten": "khoi_ky_thuat_trang_2", "kieu": "nha", "vanh": [[-1,16],[3,16],[3,22],[-1,22]], "cao": 12, "mau": "#f2f2f0" },
+    { "ten": "hanh_lang_mai_xanh", "kieu": "mai_che", "vanh": [[-48,2],[35,2],[35,12],[-48,12]], "cao": 5, "mau": "#3d5650", "mauTuong": "#c9cfcc" },
+    { "ten": "tram_dien", "kieu": "nha", "vanh": [[16,3],[26,3],[26,8],[16,8]], "cao": 3, "mau": "#d4d8d4" },
+    { "ten": "nha_phu_dong_1", "kieu": "nha", "vanh": [[46,-27],[66,-27],[66,-10],[46,-10]], "cao": 8, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_phu_dong_2", "kieu": "nha", "vanh": [[46,-45.5],[63,-45.5],[63,-35],[46,-35]], "cao": 6 },
+    { "ten": "nha_bao_ve_tay", "kieu": "nha", "vanh": [[-69.5,19],[-64,19],[-64,31],[-69.5,31]], "cao": 3.5 }
+  ]
+}

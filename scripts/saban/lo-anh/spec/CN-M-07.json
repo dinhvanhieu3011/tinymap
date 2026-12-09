@@ -1,0 +1,22 @@
+{
+  "ma": "CN-M-07",
+  "ten": "Lô CN-M-07 (hiện trạng: đất trống)",
+  "truc": 87,
+  "anh": "Apple Maps (ưu tiên) + Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Lô chưa xây: đất san lấp để lâu, cỏ dại mọc phần lớn, nhiều mảng đất trơ (đỏ ở mép bắc/tây và đông, xám nhạt ở giữa), hai vệt đường đất hình chữ V ngược ở phía đông. Không có công trình. Mặt đất khoanh theo ảnh Apple.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "co_dai_nen", "kieu": "co", "vanh": [[-110,-52],[90,-52],[130,10],[100,52],[-110,52]], "mau": "#5c5f43" },
+    { "ten": "dat_do_bac_tay", "kieu": "san", "vanh": [[-108,22],[-70,18],[-40,25],[-10,30],[20,38],[40,48],[-108,48]], "mau": "#93705a" },
+    { "ten": "dat_do_tay", "kieu": "san", "vanh": [[-108,-5],[-80,-8],[-62,2],[-55,15],[-80,18],[-108,16]], "mau": "#8a7260" },
+    { "ten": "dat_do_bac_giua", "kieu": "san", "vanh": [[40,30],[90,30],[95,48],[45,48]], "mau": "#8c6a54" },
+    { "ten": "dat_xam_tay_nam", "kieu": "san", "vanh": [[-100,-48],[-60,-48],[-50,-30],[-70,-20],[-100,-25]], "mau": "#7f7c6a" },
+    { "ten": "dat_xam_giua", "kieu": "san", "vanh": [[-30,-35],[-5,-38],[20,-20],[45,-5],[52,20],[30,25],[0,15],[-20,5],[-35,-15]], "mau": "#9a9684" },
+    { "ten": "dat_xam_giua_bac", "kieu": "san", "vanh": [[-5,5],[30,8],[45,22],[20,28],[-10,22]], "mau": "#8f8a76" },
+    { "ten": "dat_do_dong", "kieu": "san", "vanh": [[85,-25],[110,-10],[122,10],[118,30],[100,48],[88,40],[90,10]], "mau": "#8f6a52" },
+    { "ten": "dat_xam_dong_bac", "kieu": "san", "vanh": [[65,25],[95,30],[100,40],[70,38]], "mau": "#9c9886" },
+    { "ten": "vet_duong_dat_tay", "kieu": "duong", "vanh": [[30,-50],[40,-50],[64,15],[66,25],[58,25],[54,15]], "mau": "#a9a594" },
+    { "ten": "vet_duong_dat_dong", "kieu": "duong", "vanh": [[58,22],[66,22],[90,-30],[86,-50],[76,-50],[78,-30]], "mau": "#a5a090" },
+    { "ten": "dat_xam_dong_nam", "kieu": "san", "vanh": [[55,-50],[75,-50],[70,-30],[58,-35]], "mau": "#8e8a78" }
+  ]
+}

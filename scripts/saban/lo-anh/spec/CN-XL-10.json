@@ -1,0 +1,655 @@
+{
+ "ma": "CN-XL-10",
+ "ten": "Lô CN-XL-10 (hiện trạng)",
+ "truc": -30.5,
+ "anh": "Esri World Imagery z18 + Apple Maps (khoanh tay 2026-12-09)",
+ "ghiChu": "Toạ độ u/v theo trục lô −30,5°. Vị trí nhà đo trên ảnh Esri (ổn định giữa các lần chụp, cũng là nền ảnh kiểm); Apple dùng nhận dạng nhà mới: hai xưởng mới phía tây bắc (chỉ có trên Apple, Esri còn là công trường) đặt theo Apple, sai số vị trí ~±5 m. Cụm đông: 2 xưởng lớn mái trắng (bắc có dải mái kỹ thuật thấp phía bắc), dãy nhà phụ dọc đường bắc, khu kỹ thuật + bồn phía đông, sân bê tông, đảo cỏ. Giữa: sân cỏ dại, nhà dài 2 bên, mái che dài, nhà bảo vệ nam. Tây nam: xưởng mái trắng có mái che dọc tây, sân nhựa, bãi xe, hành lang có mái, nhà dài, nhà nhỏ. Chiều cao ước lượng.",
+ "nen": null,
+ "khoi": [
+  {
+   "ten": "co_dai_tay_bac",
+   "kieu": "co",
+   "vanh": [
+    [-295,0],
+    [-10,0],
+    [-10,290],
+    [-295,290]
+   ],
+   "mau": "#6a684b"
+  },
+  {
+   "ten": "co_dai_dong_bac",
+   "kieu": "co",
+   "vanh": [
+    [-10,48],
+    [340,48],
+    [340,290],
+    [-10,290]
+   ],
+   "mau": "#6a684b"
+  },
+  {
+   "ten": "co_khu_tay_nam",
+   "kieu": "co",
+   "vanh": [
+    [-295,-290],
+    [-20,-290],
+    [-20,0],
+    [-295,0]
+   ],
+   "mau": "#566b3e"
+  },
+  {
+   "ten": "co_dai_giua",
+   "kieu": "co",
+   "vanh": [
+    [-20,-290],
+    [85,-290],
+    [85,48],
+    [-20,48]
+   ],
+   "mau": "#66654a"
+  },
+  {
+   "ten": "co_cum_dong",
+   "kieu": "co",
+   "vanh": [
+    [85,-290],
+    [340,-290],
+    [340,48],
+    [85,48]
+   ],
+   "mau": "#5a6b40"
+  },
+  {
+   "ten": "san_quanh_xuong_tb1",
+   "kieu": "san",
+   "hcn": [-212.5,77.8,128,110,-6.9],
+   "mau": "#5f6060"
+  },
+  {
+   "ten": "san_quanh_xuong_tb2",
+   "kieu": "san",
+   "hcn": [-83.2,74,106,86,-6.9],
+   "mau": "#5f6060"
+  },
+  {
+   "ten": "dat_cong_truong_tay",
+   "kieu": "san",
+   "vanh": [
+    [-295,-290],
+    [-242,-290],
+    [-242,0],
+    [-295,0]
+   ],
+   "mau": "#8c7f63"
+  },
+  {
+   "ten": "nhua_duong_tay",
+   "kieu": "bai_xe",
+   "vanh": [
+    [-242,-250],
+    [-214,-250],
+    [-214,-5],
+    [-242,-5]
+   ],
+   "mau": "#4c4f50"
+  },
+  {
+   "ten": "nhua_quanh_xuong_tay",
+   "kieu": "bai_xe",
+   "vanh": [
+    [-152,-195],
+    [-5,-195],
+    [-5,-5],
+    [-152,-5]
+   ],
+   "mau": "#4c4f50"
+  },
+  {
+   "ten": "nhua_bac_san_co",
+   "kieu": "bai_xe",
+   "vanh": [
+    [-214,-22],
+    [-152,-22],
+    [-152,-5],
+    [-214,-5]
+   ],
+   "mau": "#4c4f50"
+  },
+  {
+   "ten": "nhua_nam_san_co",
+   "kieu": "bai_xe",
+   "vanh": [
+    [-214,-195],
+    [-152,-195],
+    [-152,-148],
+    [-214,-148]
+   ],
+   "mau": "#4c4f50"
+  },
+  {
+   "ten": "bai_do_xe_nam",
+   "kieu": "bai_xe",
+   "vanh": [
+    [-126,-216],
+    [-35,-216],
+    [-35,-195],
+    [-126,-195]
+   ],
+   "mau": "#55585a"
+  },
+  {
+   "ten": "duong_cong_nam_tay",
+   "kieu": "duong",
+   "vanh": [
+    [-42,-252],
+    [-30,-252],
+    [-30,-216],
+    [-42,-216]
+   ],
+   "mau": "#55585a"
+  },
+  {
+   "ten": "duong_doc_giua",
+   "kieu": "duong",
+   "vanh": [
+    [17,20],
+    [27,20],
+    [42,-225],
+    [32,-225]
+   ],
+   "mau": "#c3bba8"
+  },
+  {
+   "ten": "duong_bac_giua",
+   "kieu": "duong",
+   "vanh": [
+    [17,16],
+    [100,24],
+    [100,31],
+    [17,23]
+   ],
+   "mau": "#c3bba8"
+  },
+  {
+   "ten": "bai_xe_giua_nam",
+   "kieu": "bai_xe",
+   "vanh": [
+    [40,-210],
+    [100,-203],
+    [101,-214],
+    [41,-221]
+   ],
+   "mau": "#9a978e"
+  },
+  {
+   "ten": "san_bt_bac_dong",
+   "kieu": "san",
+   "vanh": [
+    [85,22],
+    [305,22],
+    [305,50],
+    [85,50]
+   ],
+   "mau": "#bcb5a5"
+  },
+  {
+   "ten": "san_bt_quanh_xuong_dong",
+   "kieu": "san",
+   "vanh": [
+    [85,-215],
+    [263,-215],
+    [263,22],
+    [85,22]
+   ],
+   "mau": "#bcb5a5"
+  },
+  {
+   "ten": "san_bt_dong_nam",
+   "kieu": "san",
+   "vanh": [
+    [263,-200],
+    [305,-200],
+    [305,-19],
+    [263,-19]
+   ],
+   "mau": "#bcb5a5"
+  },
+  {
+   "ten": "san_bt_giua_dao_co",
+   "kieu": "san",
+   "vanh": [
+    [276,-19],
+    [286,-19],
+    [286,22],
+    [276,22]
+   ],
+   "mau": "#bcb5a5"
+  },
+  {
+   "ten": "san_bt_tren_dao_1",
+   "kieu": "san",
+   "vanh": [
+    [263,0],
+    [276,0],
+    [276,22],
+    [263,22]
+   ],
+   "mau": "#bcb5a5"
+  },
+  {
+   "ten": "san_bt_ven_dong",
+   "kieu": "san",
+   "vanh": [
+    [301,-19],
+    [305,-19],
+    [305,22],
+    [301,22]
+   ],
+   "mau": "#bcb5a5"
+  },
+  {
+   "ten": "xuong_dong_bac",
+   "kieu": "nha",
+   "hcn": [187.2,-37.7,182.6,116.9,4.5],
+   "cao": 14,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "mai_ky_thuat_bac_xuong_dong",
+   "kieu": "nha",
+   "hcn": [182.2,26.5,182.6,12,4.5],
+   "cao": 7,
+   "mauTuong": "#c9cac6"
+  },
+  {
+   "ten": "xuong_dong_nam",
+   "kieu": "nha",
+   "hcn": [208.6,-149.6,197.1,98.2,6.6],
+   "cao": 14,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "cum_thiet_bi_giua_2_xuong_1",
+   "kieu": "mai_che",
+   "hcn": [160,-100,26,9,6],
+   "cao": 4,
+   "mau": "#8c9092",
+   "tuongMai": false
+  },
+  {
+   "ten": "cum_thiet_bi_giua_2_xuong_2",
+   "kieu": "mai_che",
+   "hcn": [215,-93,14,8,6],
+   "cao": 3.5,
+   "mau": "#8c9092",
+   "tuongMai": false
+  },
+  {
+   "ten": "nha_phu_bac_1",
+   "kieu": "nha",
+   "hcn": [88.5,33,7,8,6],
+   "cao": 4
+  },
+  {
+   "ten": "nha_phu_bac_2",
+   "kieu": "nha",
+   "hcn": [109,34.5,19,9,6],
+   "cao": 5
+  },
+  {
+   "ten": "nha_phu_bac_3",
+   "kieu": "nha",
+   "hcn": [129.5,37,9,8,6],
+   "cao": 4.5
+  },
+  {
+   "ten": "nha_phu_bac_4",
+   "kieu": "nha",
+   "hcn": [150.5,39.5,9,8,6],
+   "cao": 4.5
+  },
+  {
+   "ten": "nha_phu_bac_5",
+   "kieu": "nha",
+   "hcn": [178.5,43,13,8.5,6],
+   "cao": 5
+  },
+  {
+   "ten": "nha_dai_bac_dong",
+   "kieu": "nha",
+   "hcn": [227,48,54,10,6],
+   "cao": 6,
+   "mai": "doc",
+   "doc": 0.15
+  },
+  {
+   "ten": "nha_phu_bac_6",
+   "kieu": "nha",
+   "hcn": [264.5,39,6,9,6],
+   "cao": 4
+  },
+  {
+   "ten": "nha_ky_thuat_bac",
+   "kieu": "nha",
+   "hcn": [72,34,12,9,6],
+   "cao": 4,
+   "mau": "#7d7f7c"
+  },
+  {
+   "ten": "nha_phu_dong",
+   "kieu": "nha",
+   "hcn": [267,-4,10,28,5],
+   "cao": 6
+  },
+  {
+   "ten": "khu_ky_thuat_dong",
+   "kieu": "nha",
+   "hcn": [281,-50,21,35,5],
+   "cao": 5,
+   "mauTuong": "#bdbdb6"
+  },
+  {
+   "ten": "san_bon_dong",
+   "kieu": "san",
+   "hcn": [300,-50,14,34,5],
+   "mau": "#a9a597"
+  },
+  {
+   "ten": "bon_khi_1",
+   "kieu": "nha",
+   "hcn": [298.8,-51,3,20,5],
+   "cao": 3.5,
+   "mau": "#e6e6e2",
+   "mai": "doc",
+   "doc": 0.6
+  },
+  {
+   "ten": "bon_khi_2",
+   "kieu": "nha",
+   "hcn": [303.3,-51,3,20,5],
+   "cao": 3.5,
+   "mau": "#e6e6e2",
+   "mai": "doc",
+   "doc": 0.6
+  },
+  {
+   "ten": "nha_dai_bac_giua",
+   "kieu": "nha",
+   "hcn": [31,25.5,51,11,6],
+   "cao": 6,
+   "mai": "doc",
+   "doc": 0.15
+  },
+  {
+   "ten": "nha_dai_tay_giua",
+   "kieu": "nha",
+   "vanh": [
+    [0.5,-4],
+    [13.5,-4],
+    [16,-60],
+    [5,-60]
+   ],
+   "cao": 7
+  },
+  {
+   "ten": "nha_kho_nho_giua",
+   "kieu": "nha",
+   "hcn": [8.5,-65,13,8,4],
+   "cao": 4,
+   "mau": "#6f7676"
+  },
+  {
+   "ten": "nha_dai_nam_giua",
+   "kieu": "nha",
+   "hcn": [23,-179,11.5,81,6.4],
+   "cao": 7,
+   "mai": "doc",
+   "doc": 0.15
+  },
+  {
+   "ten": "mai_che_dai_nam",
+   "kieu": "mai_che",
+   "hcn": [70,-197,61,3,6],
+   "cao": 4,
+   "mau": "#e2e2de",
+   "tuongMai": false
+  },
+  {
+   "ten": "nha_bao_ve_nam",
+   "kieu": "nha",
+   "hcn": [90,-207,13,10,6],
+   "cao": 4,
+   "mauTuong": "#d0d0cc"
+  },
+  {
+   "ten": "mai_che_tay_xuong_tay",
+   "kieu": "mai_che",
+   "hcn": [-115.7,-76.5,9,113,4.7],
+   "cao": 7,
+   "mau": "#eef0ee",
+   "tuongMai": false
+  },
+  {
+   "ten": "xuong_tay",
+   "kieu": "nha",
+   "hcn": [-60.3,-88.6,85.3,150.7,4.7],
+   "cao": 12,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_goc_xuong_tay",
+   "kieu": "nha",
+   "hcn": [-17.5,-164,7,6,4.7],
+   "cao": 4
+  },
+  {
+   "ten": "nha_dai_tay_nam",
+   "kieu": "nha",
+   "vanh": [
+    [-205,-172.5],
+    [-133.75,-170],
+    [-133.75,-150.5],
+    [-205,-153.75]
+   ],
+   "cao": 7,
+   "mai": "doc",
+   "doc": 0.12
+  },
+  {
+   "ten": "hanh_lang_mai_che_doc",
+   "kieu": "mai_che",
+   "vanh": [
+    [-75,-168],
+    [-69,-168],
+    [-69,-207],
+    [-75,-207]
+   ],
+   "cao": 3.5,
+   "mau": "#e8e8e4",
+   "tuongMai": false
+  },
+  {
+   "ten": "hanh_lang_mai_che_ngang",
+   "kieu": "mai_che",
+   "vanh": [
+    [-75,-215],
+    [-37,-215],
+    [-37,-207],
+    [-75,-207]
+   ],
+   "cao": 3.5,
+   "mau": "#e8e8e4",
+   "tuongMai": false
+  },
+  {
+   "ten": "hanh_lang_mai_che_cong",
+   "kieu": "mai_che",
+   "vanh": [
+    [-44,-224],
+    [-36,-224],
+    [-36,-215],
+    [-44,-215]
+   ],
+   "cao": 3.5,
+   "mau": "#e8e8e4",
+   "tuongMai": false
+  },
+  {
+   "ten": "nha_nam_1",
+   "kieu": "nha",
+   "hcn": [-14.5,-185.5,27,9,3],
+   "cao": 5
+  },
+  {
+   "ten": "nha_nam_2",
+   "kieu": "nha",
+   "hcn": [-11,-215,28,10,3],
+   "cao": 5
+  },
+  {
+   "ten": "nha_bao_ve_cong_tay_nam",
+   "kieu": "nha",
+   "hcn": [-18.5,-240.5,11,11,3],
+   "cao": 4
+  },
+  {
+   "ten": "nha_bac_tay_1",
+   "kieu": "nha",
+   "hcn": [-109,12,36.5,9.5,2],
+   "cao": 5,
+   "mai": "doc",
+   "doc": 0.15
+  },
+  {
+   "ten": "nha_bac_tay_2",
+   "kieu": "nha",
+   "hcn": [-64,13.5,27.5,8.5,2],
+   "cao": 5,
+   "mai": "doc",
+   "doc": 0.15
+  },
+  {
+   "ten": "nha_goc_tay_1",
+   "kieu": "nha",
+   "hcn": [-261,18.5,20,11,0],
+   "cao": 5
+  },
+  {
+   "ten": "nha_goc_tay_2",
+   "kieu": "nha",
+   "hcn": [-274,18,4,11,0],
+   "cao": 4,
+   "mau": "#9a5a4a"
+  },
+  {
+   "ten": "nha_goc_tay_3",
+   "kieu": "nha",
+   "hcn": [-240.5,18,17,10,0],
+   "cao": 5
+  },
+  {
+   "ten": "nha_bien_tay",
+   "kieu": "nha",
+   "hcn": [-284.5,-11,9,17,0],
+   "cao": 6
+  },
+  {
+   "ten": "xuong_moi_tay_bac_1",
+   "kieu": "nha",
+   "hcn": [-212.5,77.8,114.1,95.9,-6.9],
+   "cao": 12,
+   "mai": "doc",
+   "doc": 0.08,
+   "mau": "#efeeea",
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "xuong_moi_tay_bac_2",
+   "kieu": "nha",
+   "hcn": [-83.2,74,95.5,73.1,-6.9],
+   "cao": 12,
+   "mai": "doc",
+   "doc": 0.08,
+   "mau": "#efeeea",
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_bac_xtb1_a",
+   "kieu": "nha",
+   "hcn": [-265,138,7,5,-7],
+   "cao": 4,
+   "mau": "#e8e8e4"
+  },
+  {
+   "ten": "nha_phu_bac_xtb1_b",
+   "kieu": "nha",
+   "hcn": [-250,133,10,5,-7],
+   "cao": 4,
+   "mau": "#b9b8b2"
+  },
+  {
+   "ten": "nha_phu_bac_xtb1_c",
+   "kieu": "nha",
+   "hcn": [-208,130,20,5,-7],
+   "cao": 4,
+   "mau": "#b9b8b2"
+  },
+  {
+   "ten": "nha_phu_bac_xtb1_d",
+   "kieu": "nha",
+   "hcn": [-157,122,8,5,-7],
+   "cao": 4,
+   "mau": "#d8d6d0"
+  },
+  {
+   "ten": "nha_phu_bac_xtb2_a",
+   "kieu": "nha",
+   "hcn": [-123,119,10,4,-7],
+   "cao": 4,
+   "mau": "#d8d6d0"
+  },
+  {
+   "ten": "nha_phu_bac_xtb2_b",
+   "kieu": "nha",
+   "hcn": [-80.5,113.5,19,5,-7],
+   "cao": 4,
+   "mau": "#b9b8b2"
+  },
+  {
+   "ten": "nha_phu_bac_xtb2_c",
+   "kieu": "nha",
+   "hcn": [-38,108.5,10,5,-7],
+   "cao": 4,
+   "mau": "#d8d6d0"
+  },
+  {
+   "ten": "nha_phu_dong_xtb2_a",
+   "kieu": "nha",
+   "hcn": [-26.5,86,6,12,-7],
+   "cao": 5,
+   "mau": "#8f9294"
+  },
+  {
+   "ten": "nha_phu_dong_xtb2_b",
+   "kieu": "nha",
+   "hcn": [-26.5,72,7,16,-7],
+   "cao": 5,
+   "mau": "#eeeeea"
+  },
+  {
+   "ten": "nha_phu_dong_xtb2_c",
+   "kieu": "nha",
+   "hcn": [-28,55.5,8,11,-7],
+   "cao": 4,
+   "mau": "#d8d6d0"
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+  "ma": "CN-S-15",
+  "ten": "Xưởng chung CN-S-15/CN-S-13 — phần nam (hiện trạng)",
+  "truc": 87,
+  "anh": "Esri World Imagery z18 (vị trí) + Apple Maps (chi tiết) — khoanh tay 2026-12-09",
+  "ghiChu": "Trục 87° (u ≈ Bắc, v ≈ Tây). Một nhà xưởng mái trắng dài ~170 m chạy bắc–nam vắt qua ranh CN-S-15/CN-S-13; spec này dựng phần trong CN-S-15 (u −53..62), phần bắc (gồm mái che nâu đầu hồi bắc) ở spec CN-S-13, nối đúng tại ranh lô. Khối phụ đầu hồi nam (trắng + mái tối), mái hắt dọc hai cạnh dài, mái che dài phía tây, nhà bảo vệ ở cổng bắc… (cổng phía tây lô, theo v dương). Sân nhựa vòng quanh xưởng, dải cỏ + cây ven rào. Vị trí theo Esri (Apple lệch 5–7 m giữa các lần chụp). Chiều cao ước lượng, soát ảnh 360 số 4.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "san_nhua_quanh_xuong", "kieu": "duong", "vanh": [[-66,-43],[62,-43],[62,38],[-58,38],[-66,30]], "mau": "#4a4c48" },
+    { "ten": "loi_vao_cong", "kieu": "duong", "vanh": [[-34,38],[-20,38],[-20,48],[-34,48]], "mau": "#4f514d" },
+    { "ten": "dai_co_bac_tay", "kieu": "co", "vanh": [[-14,38],[62,38],[62,48],[-14,48]], "mau": "#3f5a30" },
+    { "ten": "dai_co_nam", "kieu": "co", "vanh": [[-66,-50],[62,-50],[62,-43],[-66,-43]], "mau": "#43592f" },
+
+    { "ten": "xuong_chinh_phan_nam", "kieu": "nha", "vanh": [[-53,-31],[62,-31],[62,26.5],[-53,26.5]], "cao": 10, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "mai_hat_canh_dong", "kieu": "mai_che", "vanh": [[-50,-36],[62,-36],[62,-31],[-50,-31]], "cao": 4.5, "mau": "#c9c9c4", "tuongMai": false },
+    { "ten": "mai_che_canh_tay", "kieu": "mai_che", "vanh": [[16,26.5],[43,26.5],[43,30.5],[16,30.5]], "cao": 4.5, "mau": "#d9d9d6", "tuongMai": false },
+    { "ten": "khoi_phu_dau_hoi_nam", "kieu": "nha", "vanh": [[-53,26.5],[-45,26.5],[-45,32],[-53,32]], "cao": 5, "mauTuong": "#d8d8d4" },
+    { "ten": "mai_che_toi_dau_hoi_nam", "kieu": "mai_che", "vanh": [[-45,26.5],[-39,26.5],[-39,31],[-45,31]], "cao": 4, "mau": "#3e403d", "tuongMai": false },
+    { "ten": "sanh_dau_hoi_nam", "kieu": "nha", "vanh": [[-56,-15],[-53,-15],[-53,-5],[-56,-5]], "cao": 4, "mauTuong": "#d8d8d4" },
+    { "ten": "khoi_phu_goc_dong_nam", "kieu": "nha", "vanh": [[-53,-36],[-47,-36],[-47,-31],[-53,-31]], "cao": 4, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_bao_ve_cong", "kieu": "nha", "vanh": [[-41,43],[-33,43],[-33,48],[-41,48]], "cao": 3.5, "mauTuong": "#d8d8d4" }
+  ]
+}

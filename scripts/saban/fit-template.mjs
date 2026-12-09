@@ -211,7 +211,9 @@ export async function fitTemplateGlb(buf, lot, roads, opts = {}) {
   const { xf } = fit;
   // ma trận đặt: thế giới mẫu → GLB ra (gốc = điểm đặt)
   const c = Math.cos(xf.xoay * Math.PI / 180), sn = Math.sin(xf.xoay * Math.PI / 180), s = xf.s;
-  const ox = xf.ox - origin[0], oy = xf.oy - origin[1];
+  // opts.dich [dE, dN] (m): dời lõi mẫu sau khi khớp (khớp ảnh vệ tinh); nền/sân dựng lại theo lô nên không bị dời
+  const [dE, dN] = opts.dich || [0, 0];
+  const ox = xf.ox - origin[0] + dE, oy = xf.oy - origin[1] + dN;
   const P = [s * c, 0, s * sn, 0, 0, s, 0, 0, -s * sn, 0, s * c, 0, ox, 0, -oy, 1];
   // bỏ khối thừa
   const bo = { nha: [...fit.bo.nha], tuong: [...fit.bo.tuong, ...info.fenceNodes.map(n => n.getName())], khac: [...fit.bo.khac], cay: site.dropTrees };
@@ -287,7 +289,7 @@ export async function fitTemplateGlb(buf, lot, roads, opts = {}) {
   const out = Buffer.from(await io.writeBinary(doc));
   const keptCore = info.items.filter(i => fit.keep.has(i.name) && (i.kind === 'nha' || i.kind === 'loi')).map(i => i.name);
   // đáy lõi (cục bộ) cho mật độ trên trang
-  const coreRings = info.items.filter(i => keptCore.includes(i.name)).map(i => { const [x0, y0, x1, y1] = i.rect; return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => xf.fwd(p)); });
+  const coreRings = info.items.filter(i => keptCore.includes(i.name)).map(i => { const [x0, y0, x1, y1] = i.rect; return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => { const q = xf.fwd(p); return [q[0] + (opts.dich?.[0] || 0), q[1] + (opts.dich?.[1] || 0)]; }); });
   return { ok: true, buf: out, origin, fit: { xoay: xf.xoay, s, roadDist: fit.roadDist, edge: fit.edge?.i, main: fit.main, candidates: fit.candidates }, site, extras, keptCore, coreRings, bo };
 }
 

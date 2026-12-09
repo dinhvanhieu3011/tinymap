@@ -1,0 +1,322 @@
+{
+ "ma": "CN-XL-05",
+ "ten": "Lô CN-XL-05 (hiện trạng)",
+ "truc": 59.5,
+ "anh": "Apple Maps (khoanh tay 2026-12-09); Esri z18 còn là đất trống",
+ "ghiChu": "Toạ độ u/v theo trục lô 59,5°. Esri cũ cho thấy phần lớn đất trống; ảnh Apple mới cho thấy đã xây: 2 xưởng rất lớn mái nâu nhạt phía đông bắc (lệch trục ~−7,6°, dải thiết bị dọc hai bên), cụm xưởng mái trắng phía tây nam (3 khối + nhà phụ dọc đông), dãy nhà nhỏ mái trắng dọc đường giữa, sân bê tông bắc. Dải giữa−nam là đất san lấp, có nhà mái xanh lá, nhà mái xanh dương + nhà dài trắng góc đông. Góc tây bắc là đất cỏ trống. Vì vị trí lấy theo Apple nên ảnh kiểm (nền Esri) sẽ không khớp phần xưởng mới; sai số ước ±3–5 m. Chiều cao ước lượng.",
+ "nen": null,
+ "khoi": [
+  {
+   "ten": "dat_san_lap",
+   "kieu": "san",
+   "vanh": [[-305,-260],
+    [330,-260],
+    [330,250],
+    [-305,250]],
+   "mau": "#7d6d50"
+  },
+  {
+   "ten": "co_tay_bac",
+   "kieu": "co",
+   "vanh": [[-300,-25],
+    [-25,-25],
+    [-25,250],
+    [-300,250]],
+   "mau": "#4c5636"
+  },
+  {
+   "ten": "co_ven_bac_tay",
+   "kieu": "co",
+   "vanh": [[-25,30],
+    [0,30],
+    [0,250],
+    [-25,250]],
+   "mau": "#3f5a33"
+  },
+  {
+   "ten": "san_bt_bac",
+   "kieu": "san",
+   "vanh": [[-25,0],
+    [300,0],
+    [300,38],
+    [-25,38]],
+   "mau": "#b7ab92"
+  },
+  {
+   "ten": "san_dai_thiet_bi_1",
+   "kieu": "san",
+   "vanh": [[-20,51],
+    [-2.2,49.3],
+    [24.2,247],
+    [5,247]],
+   "mau": "#8f8572"
+  },
+  {
+   "ten": "san_dai_thiet_bi_2",
+   "kieu": "san",
+   "vanh": [[99.2,35.8],
+    [125.2,31.6],
+    [149.3,247],
+    [127.4,247]],
+   "mau": "#8f8572"
+  },
+  {
+   "ten": "san_dai_thiet_bi_3",
+   "kieu": "san",
+   "vanh": [[278.5,14.4],
+    [292,13],
+    [318,247],
+    [304.6,247]],
+   "mau": "#8f8572"
+  },
+  {
+   "ten": "san_cum_tay",
+   "kieu": "san",
+   "vanh": [[-280,-256],
+    [-55,-256],
+    [-55,-50],
+    [-280,-50]],
+   "mau": "#9a8f78"
+  },
+  {
+   "ten": "bai_xe_bac_cum_tay",
+   "kieu": "bai_xe",
+   "vanh": [[-250,-75],
+    [-100,-75],
+    [-100,-52],
+    [-250,-52]],
+   "mau": "#4f5150"
+  },
+  {
+   "ten": "xuong_dong_bac_1",
+   "kieu": "nha",
+   "vanh": [[-2.2,49.3],
+    [99.2,35.8],
+    [127.4,247],
+    [24.2,247]],
+   "cao": 14,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "xuong_dong_bac_2",
+   "kieu": "nha",
+   "vanh": [[125.2,31.6],
+    [278.5,14.4],
+    [304.6,247],
+    [149.3,247]],
+   "cao": 14,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "cau_noi_2_xuong",
+   "kieu": "nha",
+   "hcn": [133,215,22,11,-7.6],
+   "cao": 8,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "mai_che_cua_1",
+   "kieu": "mai_che",
+   "hcn": [70,36,22,3,-7.6],
+   "cao": 5,
+   "mau": "#e8e8e4",
+   "tuongMai": false
+  },
+  {
+   "ten": "mai_che_cua_2",
+   "kieu": "mai_che",
+   "hcn": [190,23,55,3,-7.6],
+   "cao": 5,
+   "mau": "#e8e8e4",
+   "tuongMai": false
+  },
+  {
+   "ten": "nha_phu_cua_1",
+   "kieu": "nha",
+   "hcn": [112,37,8,7,-7.6],
+   "cao": 4
+  },
+  {
+   "ten": "nha_phu_cua_2",
+   "kieu": "nha",
+   "hcn": [279,12,8,7,-7.6],
+   "cao": 4
+  },
+  {
+   "ten": "nha_phu_dai_tb_1",
+   "kieu": "nha",
+   "hcn": [1,230,7,14,-7.6],
+   "cao": 4
+  },
+  {
+   "ten": "xuong_tay_bac",
+   "kieu": "nha",
+   "vanh": [[-268,-128],
+    [-76,-128],
+    [-76,-74],
+    [-268,-74]],
+   "cao": 12,
+   "mai": "doc",
+   "doc": 0.08,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_dong_xtb",
+   "kieu": "nha",
+   "vanh": [[-76,-125],
+    [-68,-125],
+    [-68,-74],
+    [-76,-74]],
+   "cao": 8
+  },
+  {
+   "ten": "xuong_tay_chinh",
+   "kieu": "nha",
+   "vanh": [[-242,-231],
+    [-80,-231],
+    [-80,-128],
+    [-242,-128]],
+   "cao": 13,
+   "mai": "doc",
+   "doc": 0.06,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_phu_dong_xtc",
+   "kieu": "nha",
+   "vanh": [[-78,-205],
+    [-63,-205],
+    [-63,-140],
+    [-78,-140]],
+   "cao": 8
+  },
+  {
+   "ten": "xuong_tay_nam",
+   "kieu": "nha",
+   "vanh": [[-248,-256],
+    [-118,-256],
+    [-118,-233],
+    [-248,-233]],
+   "cao": 12,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "mai_che_tay_cum",
+   "kieu": "mai_che",
+   "vanh": [[-276,-225],
+    [-270,-225],
+    [-270,-115],
+    [-276,-115]],
+   "cao": 4,
+   "mau": "#c4c0b6",
+   "tuongMai": false
+  },
+  {
+   "ten": "nha_nho_giua_1",
+   "kieu": "nha",
+   "hcn": [-36,-37,12,22,0],
+   "cao": 5
+  },
+  {
+   "ten": "nha_nho_giua_2",
+   "kieu": "nha",
+   "hcn": [-32,-100,18,22,0],
+   "cao": 6
+  },
+  {
+   "ten": "nha_nho_giua_3",
+   "kieu": "nha",
+   "hcn": [-30,-170,14,16,0],
+   "cao": 5
+  },
+  {
+   "ten": "nha_nho_giua_4",
+   "kieu": "nha",
+   "hcn": [-29,-195,13,16,0],
+   "cao": 5
+  },
+  {
+   "ten": "nha_nho_giua_5",
+   "kieu": "nha",
+   "hcn": [-26,-222,13,14,0],
+   "cao": 5
+  },
+  {
+   "ten": "nha_nho_giua_6",
+   "kieu": "nha",
+   "hcn": [-20,-247,10,10,0],
+   "cao": 4
+  },
+  {
+   "ten": "nha_bao_ve_tay",
+   "kieu": "nha",
+   "hcn": [-291,-48,12,7,0],
+   "cao": 3.5
+  },
+  {
+   "ten": "nha_mai_xanh_la",
+   "kieu": "nha",
+   "vanh": [[116,-97],
+    [132,-97],
+    [132,-37],
+    [118,-37]],
+   "cao": 7,
+   "mau": "#2f5a3f",
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "san_cong_truong_giua",
+   "kieu": "san",
+   "vanh": [[132,-100],
+    [148,-100],
+    [148,-37],
+    [132,-37]],
+   "mau": "#c9bca0"
+  },
+  {
+   "ten": "nha_mai_xanh_dau",
+   "kieu": "nha",
+   "vanh": [[200,-57],
+    [220,-57],
+    [220,-35],
+    [200,-35]],
+   "cao": 5,
+   "mau": "#3c6866",
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_mai_xanh_duong",
+   "kieu": "nha",
+   "vanh": [[266,-86],
+    [284,-86],
+    [284,-47],
+    [266,-47]],
+   "cao": 7,
+   "mau": "#2a56a8",
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_dai_trang_dong",
+   "kieu": "nha",
+   "vanh": [[249,-104],
+    [263,-104],
+    [263,-59],
+    [249,-59]],
+   "cao": 6
+  },
+  {
+   "ten": "lan_dong_nam",
+   "kieu": "nha",
+   "vanh": [[263,-105],
+    [282,-105],
+    [282,-87],
+    [263,-87]],
+   "cao": 4,
+   "mau": "#9aa3a8"
+  }
+ ]
+}

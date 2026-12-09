@@ -1,0 +1,339 @@
+{
+ "ma": "HT-07",
+ "ten": "Hồ điều hoà + cụm xử lý nước (hiện trạng)",
+ "truc": -21.7,
+ "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+ "ghiChu": "Toạ độ u/v theo trục lô (−21,7° từ Đông). Hồ lớn phía tây-nam (có sục khí giữa hồ), đường bê tông dọc giữa lô, sân đất trống phía tây-bắc, dải cỏ cắt sọc phía tây, đất cỏ dại phía đông-bắc; góc đông-nam là cụm xử lý: nhà mái nâu, nhà mái trắng, bể lắng tròn, bể chữ nhật nước xanh, sân phơi bùn. Không thấy sân bóng. Chiều cao ước lượng.",
+ "nen": "co",
+ "khoi": [
+  {
+   "ten": "dai_co_tay",
+   "kieu": "co",
+   "vanh": [
+    [
+     -73,
+     10
+    ],
+    [
+     -52,
+     10
+    ],
+    [
+     -52,
+     51
+    ],
+    [
+     -73,
+     51
+    ]
+   ],
+   "mau": "#3d6a30"
+  },
+  {
+   "ten": "san_dat_tay_bac",
+   "kieu": "san",
+   "vanh": [
+    [
+     -52,
+     13
+    ],
+    [
+     4,
+     13
+    ],
+    [
+     4,
+     51
+    ],
+    [
+     -52,
+     51
+    ]
+   ],
+   "mau": "#b9a789"
+  },
+  {
+   "ten": "vung_dat_dong_bac",
+   "kieu": "san",
+   "vanh": [
+    [
+     14,
+     -17
+    ],
+    [
+     70,
+     -17
+    ],
+    [
+     70,
+     51
+    ],
+    [
+     14,
+     51
+    ]
+   ],
+   "mau": "#8f8a6c"
+  },
+  {
+   "ten": "duong_doc_giua",
+   "kieu": "duong",
+   "vanh": [
+    [
+     6,
+     -53
+    ],
+    [
+     12,
+     -53
+    ],
+    [
+     12,
+     51
+    ],
+    [
+     6,
+     51
+    ]
+   ],
+   "mau": "#b5b6ae"
+  },
+  {
+   "ten": "duong_ngang_tren_ho",
+   "kieu": "duong",
+   "vanh": [
+    [
+     -73,
+     9
+    ],
+    [
+     6,
+     9
+    ],
+    [
+     6,
+     12
+    ],
+    [
+     -73,
+     12
+    ]
+   ],
+   "mau": "#c8c8c0"
+  },
+  {
+   "ten": "ho_dieu_hoa",
+   "kieu": "ho",
+   "vanh": [
+    [
+     -72,
+     -51
+    ],
+    [
+     4,
+     -51
+    ],
+    [
+     4,
+     8
+    ],
+    [
+     -72,
+     8
+    ]
+   ],
+   "sau": 2.5,
+   "bo": 2,
+   "nuoc": "#142a1c",
+   "mauBo": "#c9c9c0"
+  },
+  {
+   "ten": "san_cum_xu_ly",
+   "kieu": "san",
+   "vanh": [
+    [
+     12,
+     -53
+    ],
+    [
+     71,
+     -53
+    ],
+    [
+     71,
+     -19
+    ],
+    [
+     12,
+     -19
+    ]
+   ],
+   "mau": "#b3ae9e"
+  },
+  {
+   "ten": "nha_mai_nau",
+   "kieu": "nha",
+   "vanh": [
+    [
+     14,
+     -29
+    ],
+    [
+     37,
+     -29
+    ],
+    [
+     37,
+     -22
+    ],
+    [
+     14,
+     -22
+    ]
+   ],
+   "cao": 5,
+   "mai": "doc",
+   "doc": 0.12,
+   "mauTuong": "#d6d2c8",
+   "mau": "#8e6f5a"
+  },
+  {
+   "ten": "dai_co_giua",
+   "kieu": "bai_xe",
+   "vanh": [
+    [
+     37,
+     -30
+    ],
+    [
+     50,
+     -30
+    ],
+    [
+     50,
+     -23
+    ],
+    [
+     37,
+     -23
+    ]
+   ],
+   "mau": "#4d7a45"
+  },
+  {
+   "ten": "nha_mai_trang",
+   "kieu": "nha",
+   "vanh": [
+    [
+     51,
+     -30
+    ],
+    [
+     69,
+     -30
+    ],
+    [
+     69,
+     -22
+    ],
+    [
+     51,
+     -22
+    ]
+   ],
+   "cao": 6,
+   "mauTuong": "#dcdcd6"
+  },
+  {
+   "ten": "san_phoi_bun_a",
+   "kieu": "be",
+   "vanh": [
+    [
+     15,
+     -51
+    ],
+    [
+     24.5,
+     -51
+    ],
+    [
+     24.5,
+     -30
+    ],
+    [
+     15,
+     -30
+    ]
+   ],
+   "cao": 1.2,
+   "nuoc": "#a58a6c",
+   "mucNuoc": 0.3
+  },
+  {
+   "ten": "san_phoi_bun_b",
+   "kieu": "be",
+   "vanh": [
+    [
+     25.5,
+     -51
+    ],
+    [
+     34,
+     -51
+    ],
+    [
+     34,
+     -30
+    ],
+    [
+     25.5,
+     -30
+    ]
+   ],
+   "cao": 1.2,
+   "nuoc": "#ad9377",
+   "mucNuoc": 0.3
+  },
+  {
+   "ten": "be_lang_tron",
+   "kieu": "be_tron",
+   "tron": [
+    43,
+    -43,
+    8.5
+   ],
+   "cao": 2.8,
+   "nuoc": "#3a2a22",
+   "cau": [
+    43,
+    -43,
+    36,
+    -37
+   ]
+  },
+  {
+   "ten": "be_nuoc_xanh",
+   "kieu": "be",
+   "vanh": [
+    [
+     52.5,
+     -51.5
+    ],
+    [
+     70,
+     -51.5
+    ],
+    [
+     70,
+     -31
+    ],
+    [
+     52.5,
+     -31
+    ]
+   ],
+   "cao": 2,
+   "nuoc": "#2f6142"
+  }
+ ]
+}

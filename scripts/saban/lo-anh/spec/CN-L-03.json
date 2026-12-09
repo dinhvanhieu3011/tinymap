@@ -1,0 +1,17 @@
+{
+  "ma": "CN-L-03",
+  "ten": "Lô CN-L-03 (hiện trạng chưa xây)",
+  "truc": -3.0,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô. CHƯA XÂY: đất đã san lấp, phủ cỏ dại/cây bụi lốm đốm (nâu xám xen xanh), vài mảng cát trống phía tây, dải cát đỏ cam sát rào phía bắc–đông bắc (giáp đường cong + kênh). Không có công trình, không có nước đọng rõ trong ranh. Mảng đất chỉ gần đúng (ranh mảng mờ, sai ~5 m).",
+  "nen": null,
+  "khoi": [
+    { "ten": "co_dai_cay_bui", "kieu": "co", "vanh": [[-120,-135],[165,-135],[165,130],[-120,130]], "mau": "#6c6a55" },
+    { "ten": "cat_tay_giua", "kieu": "san", "vanh": [[-92,-5],[-72,-8],[-62,-30],[-66,-60],[-80,-72],[-92,-60]], "mau": "#a89a7c" },
+    { "ten": "cat_tay_bac", "kieu": "san", "vanh": [[-112,60],[-95,62],[-82,80],[-88,105],[-112,108]], "mau": "#9f9175" },
+    { "ten": "cat_tay_nam", "kieu": "san", "vanh": [[-112,-40],[-100,-40],[-96,-90],[-104,-125],[-112,-125]], "mau": "#988b6f" },
+    { "ten": "cat_rao_bac", "kieu": "san", "vanh": [[-114,112],[0,114],[40,113],[70,106],[95,93],[130,70],[160,55],[160,130],[-114,130]], "mau": "#b48a66" },
+    { "ten": "mang_bui_toi_dong", "kieu": "co", "vanh": [[60,50],[80,55],[90,42],[75,30],[60,35]], "mau": "#4f5340" },
+    { "ten": "mang_bui_toi_giua", "kieu": "co", "vanh": [[-52,30],[-40,35],[-35,10],[-45,-5],[-55,5]], "mau": "#535641" }
+  ]
+}

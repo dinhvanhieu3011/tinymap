@@ -1,0 +1,258 @@
+{
+ "ma": "HT-02",
+ "ten": "Trạm cấp nước sạch (hiện trạng)",
+ "truc": -30.4,
+ "anh": "Esri World Imagery z18 + Apple Maps (khoanh tay 2026-12-09)",
+ "ghiChu": "Toạ độ u/v theo trục lô −30,4°. Khoanh theo ảnh Apple (khớp Esri ~1–2 m). Hồ chứa nước thô tây bắc + hồ chứa bắc giữa, cụm lọc bắc, 3 cụm bể lọc/lắng (tây trên sân bê tông, giữa, đông), dãy bể ngăn đông, nhà bơm/nhà điều hành mái xanh phía đông, dãy 5 nhà mái xanh phía nam (nhà bơm, nhà hoá chất, kho), sân + bãi cỏ cổng nam. Chiều cao ước lượng.",
+ "nen": "co",
+ "khoi": [
+  {
+   "ten": "dat_tay",
+   "kieu": "san",
+   "vanh": [[-79,22],
+    [-42,22],
+    [-42,-57],
+    [-68,-57]],
+   "mau": "#7a6a4f"
+  },
+  {
+   "ten": "dat_giua",
+   "kieu": "san",
+   "vanh": [[-6,27],
+    [52,27],
+    [52,-22],
+    [-6,-22]],
+   "mau": "#5e5137"
+  },
+  {
+   "ten": "dat_dong",
+   "kieu": "san",
+   "vanh": [[52,34],
+    [80,34],
+    [78,6],
+    [52,6]],
+   "mau": "#7a6a4f"
+  },
+  {
+   "ten": "san_be_tong_tay",
+   "kieu": "san",
+   "vanh": [[-35.7,-30],
+    [-1,-26.1],
+    [-6.9,25.8],
+    [-41.6,21.8]],
+   "mau": "#d2c7ad"
+  },
+  {
+   "ten": "duong_doc_tay",
+   "kieu": "duong",
+   "vanh": [[-17,44.5],
+    [-8,45.5],
+    [-1,-27],
+    [-8,-28]],
+   "mau": "#d8cfba"
+  },
+  {
+   "ten": "duong_nam_tay",
+   "kieu": "duong",
+   "vanh": [[-1,-28],
+    [10,-28],
+    [10,-47],
+    [-1,-47]],
+   "mau": "#d8cfba"
+  },
+  {
+   "ten": "duong_doc_dong",
+   "kieu": "duong",
+   "vanh": [[49,34],
+    [55,34],
+    [55,-20],
+    [49,-20]],
+   "mau": "#cbbfa5"
+  },
+  {
+   "ten": "san_nam_dong",
+   "kieu": "san",
+   "vanh": [[12,-33],
+    [62,-33],
+    [62,-40],
+    [12,-40]],
+   "mau": "#cbbfa5"
+  },
+  {
+   "ten": "co_cong_nam",
+   "kieu": "co",
+   "vanh": [[33,-40],
+    [60,-40],
+    [60,-50],
+    [33,-52]],
+   "mau": "#3f6232"
+  },
+  {
+   "ten": "ho_chua_tay_bac",
+   "kieu": "be",
+   "vanh": [[-78.1,44.4],
+    [-50.3,47.3],
+    [-48,25.5],
+    [-73.6,20.8]],
+   "cao": 1.5,
+   "nuoc": "#2f5a3c",
+   "mauTuong": "#e6e4dc"
+  },
+  {
+   "ten": "nha_van_hanh_ho_tay",
+   "kieu": "nha",
+   "hcn": [-41,31,10,10,6],
+   "cao": 3.5
+  },
+  {
+   "ten": "cum_loc_bac",
+   "kieu": "be",
+   "vanh": [[-6.8,43.9],
+    [14.1,46.1],
+    [15.8,29.1],
+    [-5.1,26.9]],
+   "cao": 4,
+   "nuoc": "#2f5a44",
+   "mauTuong": "#c9cfcb"
+  },
+  {
+   "ten": "ho_chua_bac",
+   "kieu": "be",
+   "vanh": [[15.4,41.8],
+    [47.7,45.2],
+    [49.1,31.7],
+    [16.8,28.3]],
+   "cao": 1.5,
+   "nuoc": "#2f5a3c",
+   "mauTuong": "#dedbd2"
+  },
+  {
+   "ten": "kho_mai_xanh_bac_dong",
+   "kieu": "nha",
+   "vanh": [[51.6,45],
+    [69.5,46.9],
+    [70.4,37.5],
+    [52.5,35.6]],
+   "cao": 3.5
+  },
+  {
+   "ten": "day_be_ngan_dong",
+   "kieu": "be",
+   "vanh": [[54,31.3],
+    [65.5,32.5],
+    [68.5,4.2],
+    [57,3]],
+   "cao": 3,
+   "nuoc": "#2c3f3a",
+   "mauTuong": "#bcbcb4"
+  },
+  {
+   "ten": "nha_bom_dong",
+   "kieu": "nha",
+   "vanh": [[57.6,2.2],
+    [71.5,3.7],
+    [72.9,-14.8],
+    [59.5,-16.2]],
+   "cao": 7,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "cum_be_loc_tay",
+   "kieu": "be",
+   "vanh": [[-32.3,-2.4],
+    [-15.9,-0.7],
+    [-13.2,-26.6],
+    [-29.6,-28.3]],
+   "cao": 4,
+   "nuoc": "#2a3d42",
+   "mauTuong": "#c3c6c3"
+  },
+  {
+   "ten": "cum_be_loc_giua",
+   "kieu": "be",
+   "vanh": [[3,4.3],
+    [23.4,6.5],
+    [26.5,-22.3],
+    [6.1,-24.5]],
+   "cao": 4,
+   "nuoc": "#2a3d42",
+   "mauTuong": "#c3c6c3"
+  },
+  {
+   "ten": "cum_be_loc_dong",
+   "kieu": "be",
+   "vanh": [[33.6,6.6],
+    [50,8.3],
+    [52.9,-18.6],
+    [36.5,-20.3]],
+   "cao": 4,
+   "nuoc": "#2a3d42",
+   "mauTuong": "#c3c6c3"
+  },
+  {
+   "ten": "hanh_lang_ong",
+   "kieu": "mai_che",
+   "vanh": [[6,8],
+    [43.7,13],
+    [44,10.5],
+    [6.3,5.5]],
+   "cao": 4.5,
+   "mau": "#c8ccc8",
+   "tuongMai": false
+  },
+  {
+   "ten": "nha_bom_nam_1",
+   "kieu": "nha",
+   "vanh": [[-29.5,-30.7],
+    [-7.1,-28.4],
+    [-6,-39.3],
+    [-28.4,-41.6]],
+   "cao": 6,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_nam_2",
+   "kieu": "nha",
+   "vanh": [[-1.6,-29.2],
+    [10.8,-27.9],
+    [12.1,-40.8],
+    [-0.3,-42.1]],
+   "cao": 5,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_hoa_chat_nam_3",
+   "kieu": "nha",
+   "vanh": [[10.7,-27.4],
+    [27.1,-25.7],
+    [28.8,-41.6],
+    [12.4,-43.3]],
+   "cao": 6,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_dieu_hanh_nam_4",
+   "kieu": "nha",
+   "vanh": [[31.5,-23.5],
+    [58.8,-20.6],
+    [60,-32],
+    [32.7,-34.9]],
+   "cao": 6,
+   "mai": "doc",
+   "doc": 0.12,
+   "mauTuong": "#d8d8d4"
+  },
+  {
+   "ten": "nha_nam_5",
+   "kieu": "nha",
+   "vanh": [[61.6,-21],
+    [71,-20.1],
+    [72.9,-38],
+    [63.5,-38.9]],
+   "cao": 6,
+   "mai": "doc",
+   "doc": 0.12,
+   "mauTuong": "#d8d8d4"
+  }
+ ]
+}

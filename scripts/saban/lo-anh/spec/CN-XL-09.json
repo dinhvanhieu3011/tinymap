@@ -1,0 +1,25 @@
+{
+  "ma": "CN-XL-09",
+  "ten": "Xưởng lớn mái kem 7 nhịp (hiện trạng)",
+  "truc": -24.1,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô (−24,1° từ Đông). Xưởng chính mái kem 7 nhịp ~26 m (u −103…79, v −125…101, ~41 000 m²), bóng đổ phía bắc và tây. Sân bê tông/đường vòng quanh xưởng, bãi rộng phía tây. Nhà bảo vệ góc tây-nam, khu tường rào trống phía đông-bắc (chưa rõ mái). Phần đông lô ngoài đường vòng là đất trống + cỏ. Chiều cao ước lượng.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "dat_trong_dong", "kieu": "san", "vanh": [[100,0],[165,0],[165,124],[100,124]], "mau": "#8c7a5c" },
+    { "ten": "san_vong_quanh_xuong", "kieu": "san", "vanh": [[-136,-137],[101,-137],[101,118],[-112,118],[-112,106],[-136,106]], "mau": "#8a8b86" },
+    { "ten": "bai_tay", "kieu": "bai_xe", "vanh": [[-134,-123],[-108,-123],[-108,100],[-134,100]], "mau": "#7e807b" },
+    { "ten": "hang_xe_bac", "kieu": "bai_xe", "vanh": [[-112,107],[-30,107],[-30,116],[-112,116]], "mau": "#7a6f66" },
+    { "ten": "san_rao_dong_bac", "kieu": "san", "vanh": [[106,69],[131,69],[131,98],[106,98]], "mau": "#b3b0a4" },
+    { "ten": "xuong_nhip_1", "kieu": "nha", "vanh": [[-77,-125.1],[-77,101.1],[-103,101],[-103,-125]], "cao": 12, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "xuong_nhip_2", "kieu": "nha", "vanh": [[-51,-125.1],[-51,101.1],[-77,101],[-77,-125]], "cao": 12, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "xuong_nhip_3", "kieu": "nha", "vanh": [[-25,-125.1],[-25,101.1],[-51,101],[-51,-125]], "cao": 12, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "xuong_nhip_4", "kieu": "nha", "vanh": [[1,-125.1],[1,101.1],[-25,101],[-25,-125]], "cao": 12, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "xuong_nhip_5", "kieu": "nha", "vanh": [[27,-125.1],[27,101.1],[1,101],[1,-125]], "cao": 12, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "xuong_nhip_6", "kieu": "nha", "vanh": [[53,-125.1],[53,101.1],[27,101],[27,-125]], "cao": 12, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "xuong_nhip_7", "kieu": "nha", "vanh": [[79,-125.1],[79,101.1],[53,101],[53,-125]], "cao": 12, "mai": "doc", "doc": 0.1, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_bao_ve_tay_nam", "kieu": "nha", "vanh": [[-137,-116],[-127,-116],[-127,-103],[-137,-103]], "cao": 3.5, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_nho_tay_nam", "kieu": "nha", "vanh": [[-141,-133],[-133,-133],[-133,-126],[-141,-126]], "cao": 3, "mauTuong": "#d8d8d4" },
+    { "ten": "nha_bao_ve_tay_bac", "kieu": "nha", "vanh": [[-135,98],[-129,98],[-129,110],[-135,110]], "cao": 3.5, "mauTuong": "#d8d8d4" }
+  ]
+}

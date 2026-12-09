@@ -1,0 +1,16 @@
+{
+  "ma": "CN-M-03",
+  "ten": "Lô CN-M-03 (hiện trạng chưa xây)",
+  "truc": -3.0,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô. CHƯA XÂY: đất san lấp phủ cỏ dại/cây bụi (xanh xám nâu), mảng cát trống ở góc tây bắc, dải cát của bãi san lấp lân cận lấn vào góc tây nam, mảng cát lốm đốm phía đông nam; dải cát sát đường trục phía tây. Không có công trình. Ranh mảng gần đúng (~5 m).",
+  "nen": null,
+  "khoi": [
+    { "ten": "co_dai_cay_bui", "kieu": "co", "vanh": [[-130,-55],[155,-55],[155,52],[-130,52]], "mau": "#5f6450" },
+    { "ten": "cat_ven_duong_tay", "kieu": "san", "vanh": [[-130,-55],[-118,-55],[-118,52],[-130,52]], "mau": "#b39572" },
+    { "ten": "cat_tay_bac", "kieu": "san", "vanh": [[-118,20],[-100,25],[-90,40],[-95,52],[-118,52]], "mau": "#a39276" },
+    { "ten": "cat_tay_nam", "kieu": "san", "vanh": [[-125,-35],[-100,-28],[-80,-32],[-65,-45],[-62,-55],[-125,-55]], "mau": "#ad9878" },
+    { "ten": "cat_dong_nam", "kieu": "san", "vanh": [[52,-20],[62,-5],[80,2],[100,-2],[104,-20],[92,-40],[75,-52],[55,-48],[50,-35]], "mau": "#9c9278" },
+    { "ten": "mang_cat_bac_giua", "kieu": "san", "vanh": [[52,45],[62,47],[68,38],[60,30],[52,35]], "mau": "#948c76" }
+  ]
+}

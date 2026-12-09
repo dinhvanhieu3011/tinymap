@@ -1,0 +1,17 @@
+{
+  "ma": "CN-S-11",
+  "ten": "Lô CN-S-11 (hiện trạng: đất trống)",
+  "truc": 87,
+  "anh": "Apple Maps (ưu tiên) + Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Lô chưa xây: đất san lấp, cỏ dại sẫm phía bắc và đông, mảng đất trơ sáng phía tây bắc, dải đất xám nhạt chạy chéo từ tây sang nam giữa lô. Không có công trình.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "co_dai_nen", "kieu": "co", "vanh": [[-55,-50],[55,-50],[55,50],[-55,50]], "mau": "#4d4a38" },
+    { "ten": "dat_sang_tay_bac", "kieu": "san", "vanh": [[-55,10],[-40,12],[-25,16],[-15,22],[-18,30],[-35,30],[-55,28]], "mau": "#b49a78" },
+    { "ten": "dat_do_tay", "kieu": "san", "vanh": [[-55,0],[-30,2],[-10,10],[0,8],[-8,16],[-28,14],[-55,10]], "mau": "#8a6a52" },
+    { "ten": "dat_xam_dong_bac", "kieu": "san", "vanh": [[10,10],[30,14],[45,22],[55,22],[55,8],[40,5],[25,3]], "mau": "#8d8472" },
+    { "ten": "dat_do_mep_bac", "kieu": "san", "vanh": [[20,40],[45,40],[50,50],[20,50]], "mau": "#8a6a52" },
+    { "ten": "dat_xam_cheo", "kieu": "san", "vanh": [[-55,-35],[-30,-30],[-25,-15],[-10,-10],[0,-20],[10,-35],[15,-50],[-55,-50]], "mau": "#988e7c" },
+    { "ten": "dat_xam_tay_giua", "kieu": "san", "vanh": [[-50,-12],[-35,-8],[-25,-2],[-40,0],[-50,-4]], "mau": "#9a9282" }
+  ]
+}

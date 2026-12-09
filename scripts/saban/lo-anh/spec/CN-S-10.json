@@ -1,0 +1,17 @@
+{
+  "ma": "CN-S-10",
+  "ten": "Lô CN-S-10 (hiện trạng: đất trống)",
+  "truc": -3,
+  "anh": "Apple Maps (ưu tiên) + Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Lô chưa xây: đất san lấp phủ cỏ dại xanh sẫm, dải đất đỏ trơ dọc mép tây, vài mảng đất trơ nhạt ở giữa và phía nam. Không có công trình (vật trắng nhỏ ~3 m ở mép đông u≈45, v≈23 bỏ qua).",
+  "nen": "co",
+  "khoi": [
+    { "ten": "co_dai_nen", "kieu": "co", "vanh": [[-50,-50],[50,-50],[50,50],[-50,50]], "mau": "#4f5a3e" },
+    { "ten": "dat_do_mep_tay", "kieu": "san", "vanh": [[-50,-30],[-40,-28],[-36,0],[-38,30],[-30,50],[-50,50]], "mau": "#7d6550" },
+    { "ten": "dat_tron_tay_bac", "kieu": "san", "vanh": [[-30,30],[-15,32],[-12,45],[-28,48]], "mau": "#7a6e58" },
+    { "ten": "dat_tron_giua", "kieu": "san", "vanh": [[5,-2],[25,0],[28,12],[12,15],[3,8]], "mau": "#7d6c58" },
+    { "ten": "dat_tron_bac_giua", "kieu": "san", "vanh": [[5,25],[20,28],[18,38],[6,36]], "mau": "#6f7060" },
+    { "ten": "dat_tron_tay_nam", "kieu": "san", "vanh": [[-40,-50],[-20,-50],[-18,-35],[-30,-25],[-40,-30]], "mau": "#78705c" },
+    { "ten": "dat_tron_nam_giua", "kieu": "san", "vanh": [[-5,-50],[20,-50],[15,-35],[0,-30],[-5,-40]], "mau": "#7d7562" }
+  ]
+}

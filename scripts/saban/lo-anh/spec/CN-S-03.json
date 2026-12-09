@@ -1,0 +1,24 @@
+{
+  "ma": "CN-S-03",
+  "ten": "Lô CN-S-03 (hiện trạng nhà máy)",
+  "truc": 52.3,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô. Một xưởng lớn mái trắng dốc hai mái (nóc dọc trục u), mái hiên phía tây, hai khối thang/hành lang trắng nối sang nhà máy lô bên bắc, khối kỹ thuật trên mái phía nam; sân bê tông tối phía bắc, bãi đất + lán vật tư phía tây, nửa nam lô còn trống (cỏ dại lẫn đất). Chiều cao ước lượng.",
+  "nen": null,
+  "khoi": [
+    { "ten": "dat_co_nam", "kieu": "co", "vanh": [[-96,-56],[100,-56],[100,-24],[-96,-24]], "mau": "#7a7352" },
+    { "ten": "ranh_thoat_nuoc_nam", "kieu": "duong", "vanh": [[-96,-25],[95,-25],[95,-21],[-96,-21]], "mau": "#3f433c" },
+    { "ten": "bai_dat_tay", "kieu": "san", "vanh": [[-96,-21],[-60,-21],[-60,53],[-96,53]], "mau": "#bba684" },
+    { "ten": "duong_dat_tay", "kieu": "duong", "vanh": [[-91,-2],[-85,-2],[-85,53],[-91,53]], "mau": "#d6cbb6" },
+    { "ten": "san_bac", "kieu": "san", "vanh": [[-60,38],[100,38],[100,53],[-60,53]], "mau": "#3d4842" },
+    { "ten": "dai_dong", "kieu": "san", "vanh": [[86,-21],[100,-21],[100,38],[86,38]], "mau": "#9c9a8e" },
+
+    { "ten": "xuong_chinh", "kieu": "nha", "vanh": [[-58,-21],[87,-21],[87,39.5],[-58,39.5]], "cao": 12, "mai": "doc", "doc": 0.08 },
+    { "ten": "mai_hien_tay", "kieu": "mai_che", "vanh": [[-62,-3],[-58,-3],[-58,30],[-62,30]], "cao": 6, "mau": "#f0f0ee" },
+    { "ten": "khoi_ky_thuat_mai_nam", "kieu": "nha", "vanh": [[21,-21],[29,-21],[29,-9],[21,-9]], "cao": 14, "mau": "#e8e8e6" },
+    { "ten": "hanh_lang_bac_tay", "kieu": "nha", "vanh": [[-44,39.5],[-39.5,39.5],[-39.5,52],[-44,52]], "cao": 9, "mau": "#f2f2f0" },
+    { "ten": "hanh_lang_bac_dong", "kieu": "nha", "vanh": [[65.5,39.5],[71,39.5],[71,52],[65.5,52]], "cao": 9, "mau": "#f2f2f0" },
+    { "ten": "lan_vat_tu_tay", "kieu": "mai_che", "vanh": [[-83,22],[-74,22],[-74,45],[-83,45]], "cao": 3.5, "mau": "#8a9a9c" },
+    { "ten": "lan_vat_tu_tay_2", "kieu": "mai_che", "vanh": [[-84,8],[-76,8],[-76,18],[-84,18]], "cao": 3, "mau": "#6f6650" }
+  ]
+}

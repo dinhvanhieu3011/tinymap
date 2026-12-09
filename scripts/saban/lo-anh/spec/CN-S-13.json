@@ -1,0 +1,19 @@
+{
+  "ma": "CN-S-13",
+  "ten": "Xưởng chung CN-S-15/CN-S-13 — phần bắc (hiện trạng)",
+  "truc": -3,
+  "anh": "Esri World Imagery z18 (vị trí) + Apple Maps (chi tiết) — khoanh tay 2026-12-09",
+  "ghiChu": "Trục −3° (u ≈ Đông, v ≈ Bắc). Phần bắc của nhà xưởng mái trắng chung với CN-S-15 (phần nam ở spec CN-S-15, nối tại ranh lô v = −40). Phần này dài ~53 m nên để mái phẳng (bộ dựng đặt nóc theo cạnh dài, ở đây nóc thật chạy bắc–nam theo v, nếu dùng mái dốc sẽ sai hướng). Đầu hồi bắc có mái che nâu đỏ (dock bốc hàng) + khối trắng nhỏ giữa; khối phụ trắng ở góc đông nam. Sân nhựa vòng quanh xưởng; dải cỏ ven rào tây/đông/bắc; góc đông bắc có lán nhỏ mới (theo Apple). Vị trí theo Esri (Apple lệch 2–5 m). Chiều cao ước lượng.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "san_nhua_quanh_xuong", "kieu": "duong", "vanh": [[-38,-40],[40,-40],[40,22],[33,29],[-31,29],[-38,22]], "mau": "#4a4c48" },
+    { "ten": "dat_tron_dong_bac", "kieu": "san", "vanh": [[8,29],[50,29],[50,38],[8,38]], "mau": "#7d7563" },
+
+    { "ten": "xuong_chinh_phan_bac", "kieu": "nha", "vanh": [[-26.5,-40],[31,-40],[31,13],[-26.5,13]], "cao": 11.4, "mauTuong": "#d8d8d4" },
+    { "ten": "mai_che_dock_bac", "kieu": "mai_che", "vanh": [[-26.5,13],[32,13],[32,21],[-26.5,21]], "cao": 6, "mau": "#6b4a3c", "tuongMai": false },
+    { "ten": "khoi_trang_dock_bac", "kieu": "nha", "vanh": [[3,13],[12,13],[12,19],[3,19]], "cao": 6.5, "mau": "#e2e2de" },
+    { "ten": "khoi_phu_goc_dong_nam", "kieu": "nha", "vanh": [[31,-40],[35,-40],[35,-33],[31,-33]], "cao": 4, "mauTuong": "#d8d8d4" },
+    { "ten": "mai_hat_canh_dong", "kieu": "mai_che", "vanh": [[31,-33],[34,-33],[34,10],[31,10]], "cao": 4, "mau": "#5a5c58", "tuongMai": false },
+    { "ten": "lan_nho_dong_bac", "kieu": "nha", "vanh": [[12,30],[16,30],[16,34],[12,34]], "cao": 3, "mau": "#e8e8e6" }
+  ]
+}

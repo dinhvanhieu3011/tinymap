@@ -1,0 +1,21 @@
+{
+  "ma": "CN-S-12",
+  "ten": "Lô CN-S-12 (hiện trạng: đất trống, lán nhỏ góc tây nam)",
+  "truc": 87,
+  "anh": "Apple Maps (ưu tiên) + Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Lô gần như chưa xây: đất san lấp phủ cỏ dại, mảng đất trơ nhạt rải rác (bắc giữa, đông bắc, nam giữa). Rào/rãnh bắc–nam ở u≈−37. Góc tây nam: sân bê tông + lán mái tôn xám (u −59..−41, chỉ dựng phần trong ranh lô u ≥ −55); container/nhà tạm trắng ~4×10 m ở u≈−48, v≈26. Chiều cao ước lượng.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "co_dai_nen", "kieu": "co", "vanh": [[-55,-50],[55,-50],[55,50],[-55,50]], "mau": "#4c4a37" },
+    { "ten": "dat_tron_bac", "kieu": "san", "vanh": [[-15,15],[0,22],[15,28],[30,35],[42,40],[50,30],[35,22],[20,18],[0,12]], "mau": "#8a7c66" },
+    { "ten": "dat_tron_dong_bac", "kieu": "san", "vanh": [[28,45],[40,48],[45,38],[35,32],[25,38]], "mau": "#9a8a72" },
+    { "ten": "dat_tron_dong", "kieu": "san", "vanh": [[42,5],[55,5],[55,28],[45,25]], "mau": "#7d6a56" },
+    { "ten": "dat_tron_nam_giua", "kieu": "san", "vanh": [[-5,-45],[12,-45],[15,-32],[5,-30],[-5,-35]], "mau": "#857a64" },
+    { "ten": "dat_tron_giua", "kieu": "san", "vanh": [[5,-18],[20,-18],[20,-8],[5,-8]], "mau": "#7e6c58" },
+    { "ten": "dat_tron_dong_nam", "kieu": "san", "vanh": [[35,-30],[55,-28],[55,-15],[40,-18]], "mau": "#858070" },
+    { "ten": "ranh_rao_bac_nam", "kieu": "duong", "vanh": [[-38,-50],[-36,-50],[-36,50],[-38,50]], "mau": "#3e3d33" },
+    { "ten": "san_be_tong_tay_nam", "kieu": "san", "vanh": [[-55,-50],[-40,-50],[-40,-24],[-55,-24]], "mau": "#cfc6b0" },
+    { "ten": "lan_mai_ton", "kieu": "nha", "vanh": [[-55,-48],[-41,-48],[-41,-36],[-55,-36]], "cao": 5, "mai": "doc", "doc": 0.12, "mauTuong": "#c8c8c2" },
+    { "ten": "nha_tam_container", "kieu": "nha", "vanh": [[-50,21],[-45.5,21],[-45.5,31],[-50,31]], "cao": 2.8, "mau": "#e8ecec" }
+  ]
+}

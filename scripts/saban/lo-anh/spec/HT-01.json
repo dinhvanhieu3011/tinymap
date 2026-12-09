@@ -1,0 +1,41 @@
+{
+  "ma": "HT-01",
+  "ten": "Trạm xử lý nước thải số 2 (hiện trạng)",
+  "truc": -23.6,
+  "anh": "Esri World Imagery z18 (khoanh tay 2026-12-09)",
+  "ghiChu": "Toạ độ u/v theo trục lô (u dọc cạnh dài, −23,6° từ Đông). 3 dây chuyền (bể lắng tròn + bể chữ nhật + sân phơi bùn), dãy nhà vận hành mái xanh, hồ sinh học phía đông. Chiều cao ước lượng.",
+  "nen": "co",
+  "khoi": [
+    { "ten": "san_cong_nghe", "kieu": "san", "vanh": [[-73,-56],[-13,-56],[-13,48],[-73,48]], "mau": "#b9b5a6" },
+    { "ten": "duong_noi_bo_doc", "kieu": "duong", "vanh": [[-16,-56],[-9,-56],[-9,52],[-16,52]], "mau": "#c4bba6" },
+    { "ten": "san_quanh_nha", "kieu": "san", "vanh": [[-9,-53],[10,-53],[10,47],[-9,47]], "mau": "#a9a79c" },
+
+    { "ten": "be_hieu_khi_1", "kieu": "be", "vanh": [[-71,13],[-58,13],[-58,44],[-71,44]], "cao": 2.2, "nuoc": "#2f5b3c" },
+    { "ten": "be_lang_tron_1", "kieu": "be_tron", "tron": [-48,26,8], "cao": 2.8, "nuoc": "#2e2924", "cau": [-48,26,-56,22] },
+    { "ten": "be_dau_1", "kieu": "be", "vanh": [[-57,43],[-40,43],[-40,48],[-57,48]], "cao": 2.0, "nuoc": "#355e40" },
+    { "ten": "san_phoi_bun_1a", "kieu": "be", "vanh": [[-38,31],[-16,31],[-16,46],[-38,46]], "cao": 1.2, "nuoc": "#a58a6c", "mucNuoc": 0.3 },
+    { "ten": "san_phoi_bun_1b", "kieu": "be", "vanh": [[-38,14],[-16,14],[-16,29],[-38,29]], "cao": 1.2, "nuoc": "#ad9377", "mucNuoc": 0.3 },
+
+    { "ten": "be_hieu_khi_2", "kieu": "be", "vanh": [[-70,-21],[-58,-21],[-58,4],[-70,4]], "cao": 2.2, "nuoc": "#2f5b3c" },
+    { "ten": "be_lang_tron_2", "kieu": "be_tron", "tron": [-46.5,3,7.5], "cao": 2.8, "nuoc": "#30403a", "cau": [-46.5,3,-41,-5] },
+    { "ten": "be_thieu_khi_2", "kieu": "be", "vanh": [[-56,-19],[-38,-19],[-38,-6],[-56,-6]], "cao": 2.2, "nuoc": "#294a36" },
+    { "ten": "be_khu_trung_2a", "kieu": "be", "vanh": [[-37,-4],[-18,-4],[-18,8],[-37,8]], "cao": 2.0, "nuoc": "#2f5b3c" },
+    { "ten": "be_khu_trung_2b", "kieu": "be", "vanh": [[-37,-19],[-18,-19],[-18,-6],[-37,-6]], "cao": 2.0, "nuoc": "#2c5338" },
+
+    { "ten": "be_hieu_khi_3", "kieu": "be", "vanh": [[-69,-52],[-58,-52],[-58,-33],[-69,-33]], "cao": 2.2, "nuoc": "#2f5b3c" },
+    { "ten": "be_lang_tron_3", "kieu": "be_tron", "tron": [-48,-33,8], "cao": 2.8, "nuoc": "#2e2924", "cau": [-48,-33,-56,-31] },
+    { "ten": "be_thieu_khi_3", "kieu": "be", "vanh": [[-56,-52],[-38,-52],[-38,-43],[-56,-43]], "cao": 2.2, "nuoc": "#294a36" },
+    { "ten": "san_phoi_bun_3", "kieu": "be", "vanh": [[-38,-53],[-16,-53],[-16,-23],[-38,-23]], "cao": 1.2, "nuoc": "#ad9377", "mucNuoc": 0.3 },
+
+    { "ten": "nha_thiet_bi_1", "kieu": "nha", "vanh": [[-31,12],[-25,12],[-25,15],[-31,15]], "cao": 3.5, "mauTuong": "#c9cfd4" },
+    { "ten": "nha_dieu_hanh", "kieu": "nha", "vanh": [[-8,23],[4,23],[4,33],[14,33],[14,45],[-8,45]], "cao": 7, "mauTuong": "#dcdcd6" },
+    { "ten": "kho_hoa_chat", "kieu": "nha", "vanh": [[15,31],[21,31],[21,38],[15,38]], "cao": 4, "mau": "#e4e4e0" },
+    { "ten": "mai_che_thiet_bi", "kieu": "mai_che", "vanh": [[-7,12],[9,12],[9,23],[-7,23]], "cao": 4.5, "mau": "#b7b9b8", "tuongMai": false },
+    { "ten": "nha_may_thoi_khi", "kieu": "nha", "vanh": [[-7,7],[5,7],[5,13],[-7,13]], "cao": 6, "mau": "#3e4446" },
+    { "ten": "nha_xu_ly_bun", "kieu": "nha", "vanh": [[-7,-8],[5,-8],[5,7],[-7,7]], "cao": 8, "mai": "doc", "doc": 0.12 },
+    { "ten": "nha_ep_bun", "kieu": "nha", "vanh": [[-6,-37],[5,-37],[5,-9],[-6,-9]], "cao": 7, "mai": "doc", "doc": 0.12 },
+    { "ten": "mai_che_bun", "kieu": "mai_che", "vanh": [[-6,-50],[5,-50],[5,-37],[-6,-37]], "cao": 4, "mau": "#a8aaa8", "tuongMai": false },
+
+    { "ten": "ho_sinh_hoc", "kieu": "ho", "vanh": [[11,-47],[69,-47],[69,29],[11,29]], "sau": 2.0, "bo": 2.0, "nuoc": "#2c5a3b", "mauBo": "#b5b4a8" }
+  ]
+}
