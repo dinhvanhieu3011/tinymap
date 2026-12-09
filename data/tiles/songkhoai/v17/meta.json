@@ -1,0 +1,237 @@
+{
+  "rev": 17,
+  "ngayDung": "2026-12-09T04:39:30.373Z",
+  "goc": {
+    "lon": 106.82580465999999,
+    "lat": 20.9803584185
+  },
+  "caoDo": {
+    "geoidN": -25.19,
+    "sanNen": 0,
+    "nguon": "EGM2008 (pyproj/PROJ us_nga_egm08_25 tại goc, N=-25.190 m); sanNen tạm, chờ số liệu thiết kế"
+  },
+  "vung": {
+    "tay": 106.7953207128399,
+    "nam": 20.967146729000707,
+    "dong": 106.85631859019084,
+    "bac": 20.99359687846634,
+    "thap": -39.19,
+    "cao": 5.313059476613997
+  },
+  "layers": {
+    "duong-nuoc": {
+      "bytes": 452548,
+      "files": 68,
+      "tiles": 108,
+      "box": {
+        "min": [
+          -3100.716552734375,
+          0,
+          -1392.5902099609375
+        ],
+        "max": [
+          3144.224853515625,
+          5.599999904632568,
+          1419.011962890625
+        ]
+      },
+      "boundingVolume": {
+        "box": [
+          -1726466.256292171,
+          5700642.885278264,
+          2273219.612041221,
+          -5360.259673330128,
+          -1620.9923610155556,
+          0,
+          580.3928905774272,
+          -1919.2296526928753,
+          5228.738053564317,
+          -0.7567628837712532,
+          2.502445826216411,
+          1.002534068034335
+        ]
+      },
+      "geometricError": 89600
+    },
+    "cay-den": {
+      "bytes": 496948,
+      "files": 50,
+      "tiles": 78,
+      "box": {
+        "min": [
+          -3023.1044838077187,
+          0,
+          -1079.1780285123725
+        ],
+        "max": [
+          3057.3126896887725,
+          17.161674339403817,
+          1306.9188625574204
+        ]
+      },
+      "boundingVolume": {
+        "box": [
+          -1726467.8186932846,
+          5700648.051789769,
+          2273221.681857775,
+          -5360.259673330128,
+          -1620.9923610155556,
+          0,
+          580.3928905774272,
+          -1919.2296526928753,
+          5228.738053564317,
+          -2.319163997250547,
+          7.668957330874131,
+          3.0723506219223493
+        ]
+      },
+      "geometricError": 89600
+    },
+    "mat-phang": {
+      "bytes": 371664,
+      "files": 96,
+      "tiles": 145,
+      "box": {
+        "min": [
+          -3169.837646484375,
+          -14,
+          -1465.71435546875
+        ],
+        "max": [
+          3172.955322265625,
+          0.020999999716877937,
+          1462.7506103515625
+        ]
+      },
+      "boundingVolume": {
+        "box": [
+          -1726463.6104599065,
+          5700634.136101938,
+          2273216.106931443,
+          -5360.259673330128,
+          -1620.9923610155556,
+          0,
+          580.3928905774272,
+          -1919.2296526928753,
+          5228.738053564317,
+          -1.894745102471332,
+          6.265498843963631,
+          2.510094715536939
+        ]
+      },
+      "geometricError": 89600
+    },
+    "lo": {
+      "bytes": 309992,
+      "files": 71,
+      "tiles": 110,
+      "box": {
+        "min": [
+          -3088.899658203125,
+          0.15000000596046448,
+          -1382.796875
+        ],
+        "max": [
+          3090.527099609375,
+          0.15000000596046448,
+          1382.4044189453125
+        ]
+      },
+      "boundingVolume": {
+        "box": [
+          -1726465.5400701584,
+          5700640.516892043,
+          2273218.6632143385,
+          -5360.259673330128,
+          -1620.9923610155556,
+          0,
+          580.3928905774272,
+          -1919.2296526928753,
+          5228.738053564317,
+          0,
+          0,
+          0
+        ]
+      },
+      "geometricError": 89600
+    },
+    "cong-trinh": {
+      "bytes": 13202256,
+      "files": 60,
+      "tiles": 68,
+      "box": {
+        "min": [
+          -2467.5577923580354,
+          -3.6399916908264163,
+          -1281.8944399448726
+        ],
+        "max": [
+          3048.1766078157716,
+          30.503059476614,
+          1315.5383923196455
+        ]
+      },
+      "boundingVolume": {
+        "box": [
+          -1724763.1907060305,
+          5702142.179876465,
+          2270792.4442587206,
+          -2712.2616224627786,
+          -820.2131312710093,
+          0,
+          295.29552808752146,
+          -976.4763542319223,
+          2660.306474847514,
+          -4.613963268257765,
+          15.257345954162236,
+          6.112423672307971
+        ]
+      },
+      "geometricError": 44800
+    }
+  },
+  "tatCa": [
+    "duong-nuoc",
+    "cay-den",
+    "cong-trinh"
+  ],
+  "dauVao": {
+    "du-an/songkhoai/du-an.json": 1796787172489.0403,
+    "du-an/songkhoai/nen.json": 1796748139376.5764,
+    "du-an/songkhoai/lo.json": 1796748139343.879,
+    "du-an/songkhoai/cong-trinh.json": 1796791144505.2764,
+    "du-an/songkhoai/khao-sat.json": 1796748139514.0432,
+    "mo-hinh/thu-vien.json": 1796791144449.9548
+  },
+  "canhBao": [
+    "EXT_mesh_gpu_instancing",
+    "kiểm: cong-trinh/tileset.json: /meshes/0/primitives/1/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/1/primitives/2/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/2/primitives/0/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/2/primitives/1/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/3/primitives/0/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/3/primitives/1/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/5/primitives/2/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/7/primitives/2/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/8/primitives/0/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/6/primitives/0/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/12/primitives/1/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/13/primitives/2/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/14/primitives/0/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/14/primitives/1/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/15/primitives/0/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/15/primitives/1/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/17/primitives/2/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/23/primitives/1/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/24/primitives/2/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: cong-trinh/tileset.json: /meshes/25/primitives/0/material CONTENT_VALIDATION_WARNING: Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations.",
+    "kiểm: tổng 101 cảnh báo, chỉ giữ 20"
+  ],
+  "stats": {
+    "clipFailed": 0,
+    "triFailed": 0,
+    "droppedLots": 0
+  },
+  "boQua": 0,
+  "thoiGianMs": 17829
+}
